@@ -818,6 +818,8 @@ Matches already:
 
 ### 4. Song rows (album and playlist)
 
+- [ ] **Votes on a playlist's rows.** YouTube Music (seen signed in on the owner's own playlists, 8 November 2026): each row has a third line under the artist, an up arrow, a count and a down arrow (`engagement-bar-view-model` > `voting-view-model`, rows `is-cairo-voting-enabled`), and the rows are 80 high. YTFast: no votes, rows as before. A feature (reading the votes from the reply and sending them), left for the owner to choose.
+
 Matches already:
 - Rows 68 high, 8 apart, r 8, padding 0 16.
 - A 48 box at the left (number or cover), 16 before the text.

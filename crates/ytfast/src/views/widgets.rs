@@ -1662,8 +1662,14 @@ pub fn card_with_text(app: &App, ui: &mut egui::Ui, card: &Card, size: f32, text
         pressed |= more.clicked();
         theme::menu_popup(&more).show(|ui| card_menu(app, ui, card));
     }
-    if lit > 0.0 && card.play.is_some() && !card.round && card.look.wide {
-        // A video's: a play icon 48 in the middle, without a disc.
+    // A song's or a video's card: a play icon 48 in the middle, without a
+    // disc, shown also without the pointer, as YouTube Music says
+    // (`play_centered`; measured signed in, 8 November 2026). Premium, a
+    // look of YTFast's own, keeps its button at the corner.
+    let always = card.look.play_centered && !theme::premium();
+    let centered = card.look.wide || always;
+    let shown = if always { 1.0 } else { lit };
+    if centered && shown > 0.0 && card.play.is_some() && !card.round {
         let button = Rect::from_center_size(art.center(), Vec2::splat(48.0));
         let play = ui.interact(button, response.id.with("play"), Sense::click());
         play.widget_info(|| {
@@ -1678,7 +1684,7 @@ pub fn card_with_text(app: &App, ui: &mut egui::Ui, card: &Card, size: f32, text
             Icon::Play,
             button,
             48.0,
-            Color32::from_white_alpha((255.0 * lit) as u8),
+            Color32::from_white_alpha((255.0 * shown) as u8),
         );
         if play.clicked()
             && let Some(target) = card.play.clone()
@@ -1686,7 +1692,7 @@ pub fn card_with_text(app: &App, ui: &mut egui::Ui, card: &Card, size: f32, text
             pressed = true;
             app.act(Action::Play(target, card.song()));
         }
-    } else if shade > 0.0 && card.play.is_some() && !card.round {
+    } else if !centered && shade > 0.0 && card.play.is_some() && !card.round {
         let button =
             Rect::from_center_size(art.right_bottom() - vec2(32.0, 32.0), Vec2::splat(40.0));
         let play = ui.interact(button, response.id.with("play"), Sense::click());

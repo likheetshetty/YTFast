@@ -781,7 +781,8 @@ struct Shared {
     demo: bool,
     signed_in: RwLock<Option<Preparer>>,
     prepared: Mutex<(HashMap<String, PreparedCell>, VecDeque<String>)>,
-    images: Semaphore,
+    /// Covers waiting to be downloaded, the newest first ([`PictureLine`]).
+    pictures: PictureLine,
     /// Covers as YouTube sent them, so one the window let go of comes back
     /// from memory ([`PictureFiles`]).
     picture_files: std::sync::Mutex<PictureFiles>,
@@ -798,9 +799,6 @@ struct Shared {
     /// Where the next results of the last few searches of one kind come
     /// from, by page and loading ([`Request::MoreResults`]).
     more_results: std::sync::Mutex<VecDeque<(Route, u64, Continuation)>>,
-    /// Counts the pictures asked for, so one asked for long ago (it
-    /// scrolled past while others waited) is skipped.
-    pictures_asked: std::sync::atomic::AtomicU64,
     /// Counts sign-ins and sign-outs: a session's renewer reads the
     /// browser again only while its sign-in is the current one.
     sign_ins: Arc<std::sync::atomic::AtomicU64>,
@@ -846,14 +844,13 @@ async fn serve(
         demo,
         signed_in: RwLock::new(None),
         prepared: Mutex::new((HashMap::new(), VecDeque::new())),
-        images: Semaphore::new(6),
+        pictures: PictureLine::default(),
         picture_files: std::sync::Mutex::new(PictureFiles::default()),
         decodes: Semaphore::new(4),
         download: net::download_client(),
         details: Mutex::new(HashMap::new()),
         loads: std::sync::Mutex::new(HashMap::new()),
         more_results: std::sync::Mutex::new(VecDeque::new()),
-        pictures_asked: std::sync::atomic::AtomicU64::new(0),
         sign_ins: Arc::new(std::sync::atomic::AtomicU64::new(0)),
         musixmatch,
         deezer: (!demo).then(|| ytfast_core::deezer::Deezer::new(net::api_client())),
@@ -876,6 +873,10 @@ async fn serve(
                 }
             }
         });
+    }
+    // Covers download a few at a time, the newest asked for first.
+    for _ in 0..PICTURES_AT_ONCE {
+        tokio::spawn(picture_worker(Arc::clone(&shared)));
     }
     // Changes to the account go to YouTube one at a time, in the order they
     // were made: a quick like and unlike must end unliked.
@@ -1906,7 +1907,10 @@ async fn report(shared: &Shared, url: String) {
 
 /// How many pictures may be asked for after one, while it waits, before it
 /// is taken for scrolled past: more than a window shows at once.
-const STALE_PICTURES: u64 = 40;
+const STALE_PICTURES: usize = 40;
+
+/// How many covers download at once.
+const PICTURES_AT_ONCE: usize = 6;
 
 /// The largest side a picture is kept at. Covers are drawn at most this
 /// big (the player page's); larger pictures only cost memory.
@@ -2453,17 +2457,63 @@ async fn image(shared: &Shared, url: String) {
         shared.send(Event::Image(url, picture));
         return;
     }
-    use std::sync::atomic::Ordering;
-    let asked = shared.pictures_asked.fetch_add(1, Ordering::AcqRel) + 1;
-    let Ok(_permit) = shared.images.acquire().await else {
-        return;
-    };
-    // Many pictures asked for since this one, while it waited its turn:
-    // it scrolled past. The window asks again if it shows once more.
-    if shared.pictures_asked.load(Ordering::Acquire) - asked > STALE_PICTURES {
-        shared.send(Event::ImageSkipped(url));
-        return;
+    for skipped in shared.pictures.add(url) {
+        shared.send(Event::ImageSkipped(skipped));
     }
+}
+
+/// Covers waiting to be downloaded, taken the newest first: after a fast
+/// scroll, the covers on screen (asked for last) come before those
+/// scrolled past, which waited behind them before (a second, on the
+/// owner's Home, with the page still). One that more than
+/// [`STALE_PICTURES`] newer ones have passed has scrolled past and is
+/// skipped: the window asks again if it shows once more.
+#[derive(Default)]
+struct PictureLine {
+    /// In the order they were asked for.
+    waiting: std::sync::Mutex<Vec<String>>,
+    more: tokio::sync::Notify,
+}
+
+impl PictureLine {
+    /// Puts `url` in line; the ones it pushes out of the line, skipped.
+    fn add(&self, url: String) -> Vec<String> {
+        let mut skipped = Vec::new();
+        if let Ok(mut waiting) = self.waiting.lock() {
+            waiting.push(url);
+            let over = waiting.len().saturating_sub(STALE_PICTURES);
+            skipped.extend(waiting.drain(..over));
+        }
+        self.more.notify_one();
+        skipped
+    }
+
+    /// The cover asked for last, if any waits.
+    fn take(&self) -> Option<String> {
+        self.waiting.lock().ok()?.pop()
+    }
+}
+
+/// One of the [`PICTURES_AT_ONCE`] downloads of covers, for as long as
+/// YTFast runs: each takes the newest cover waiting. A download that stops
+/// part way does not stop the ones after it.
+async fn picture_worker(shared: Arc<Shared>) {
+    loop {
+        let Some(url) = shared.pictures.take() else {
+            shared.pictures.more.notified().await;
+            continue;
+        };
+        let worker = Arc::clone(&shared);
+        if let Err(e) = tokio::spawn(async move { download_picture(&worker, url).await }).await
+            && e.is_panic()
+        {
+            log::error!("a cover's download stopped part way: {e}");
+        }
+    }
+}
+
+/// Downloads the cover at `url`, decodes it and hands it to the window.
+async fn download_picture(shared: &Shared, url: String) {
     let bytes = match shared
         .download
         .get(&url)
@@ -2557,6 +2607,30 @@ mod tests {
         // Another problem is never put down to it.
         let other = failed("ERROR: Sign in to confirm you're not a bot");
         assert!(!sign_in_problem(&other, Browser::Chrome, Some(false)).contains("Full Disk"));
+    }
+
+    /// Covers download the newest asked for first: after a fast scroll the
+    /// ones on screen come before those scrolled past. More than
+    /// [`STALE_PICTURES`] waiting push the oldest out, skipped.
+    #[test]
+    fn covers_download_the_newest_first_and_the_oldest_are_skipped() {
+        let line = PictureLine::default();
+        for n in 0..STALE_PICTURES {
+            assert!(line.add(format!("c{n}")).is_empty());
+        }
+        // One more pushes out the first asked for.
+        assert_eq!(line.add("on screen".into()), ["c0"]);
+        assert_eq!(line.take().as_deref(), Some("on screen"));
+        let last = STALE_PICTURES - 1;
+        assert_eq!(line.take(), Some(format!("c{last}")));
+        // The rest, newest first, then nothing.
+        let mut rest = Vec::new();
+        while let Some(url) = line.take() {
+            rest.push(url);
+        }
+        assert_eq!(rest.len(), STALE_PICTURES - 2);
+        assert_eq!(rest.first().map(String::as_str), Some("c38"));
+        assert_eq!(rest.last().map(String::as_str), Some("c1"));
     }
 
     /// Covers' files are kept up to their budget; over it, the one used

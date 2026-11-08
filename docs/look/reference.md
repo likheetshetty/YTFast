@@ -124,6 +124,12 @@ YTFast today: `page_margin(width) = clamp(width × 0.09, 24, 100)`
     icon 18.7, 16 apart; the one that cannot move is at opacity 0.4.
     (Some shelves have a "More" button there too.)
   - Cards start 16 under the header.
+  - Under the cards, the carousel's own margin of 24
+    (`ytmusic-carousel`, `margin: 16px 0 24px`), before the shelf's 24;
+    on Windows Chrome also keeps 15 there for the row's scroll bar
+    (`overflow-x: scroll`, the bar hidden), and 15 under Home's chips.
+    So a shelf's cards end 95 above the next shelf's title (15 + 24 + 24
+    + 32). Measured signed in, 8 November 2026.
 - Cards (`ytmusic-two-row-item-renderer`, medium size): **the cover's width
   is set so that a whole number of cards fill the content**: 5 across at
   1280 (180 wide with the menu closed, 146.4 with it open), 24 apart.
@@ -133,6 +139,11 @@ YTFast today: `page_margin(width) = clamp(width × 0.09, 24, 100)`
     (`#000000@0.60`, icon 24) whose centre is 32 in from the cover's right
     and bottom; a ⋮ button 36×36 (r 18) 4 from the right and 8 from the
     top. (Their opacity goes from 0 to 1.)
+  - A song's or a video's card (its overlay `CONTENT_POSITION_CENTERED`,
+    `DISPLAY_STYLE_PERSISTENT`): a white play arrow 48 (no disc, no
+    shadow) in the middle of the cover, shown also without the pointer;
+    under the pointer the gradient and ⋮ join it. Measured signed in,
+    8 November 2026.
   - Title 16 under the cover: 14/500/16.8 white, up to 2 lines.
   - Subtitle 3 under the title: 14/400/16.8 `#ffffff@0.70`, up to 2 lines.
 - The page's top: the chips start right under the top bar; Home has a

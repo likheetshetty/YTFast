@@ -37,6 +37,8 @@ pub struct Look {
     pub above_title: f32,
     /// The space after each shelf but the last.
     pub between: f32,
+    /// The space under a shelf that scrolls sideways ([`carousel_foot`]).
+    pub carousel_foot: f32,
 }
 
 impl Look {
@@ -72,6 +74,7 @@ impl Look {
             column_gap: grid.song_column_gap(),
             above_title: grid.above_title(),
             between: grid.between_shelves(),
+            carousel_foot: carousel_foot(),
         }
     }
 
@@ -87,7 +90,28 @@ impl Look {
         column_gap: 16.0,
         above_title: 32.0,
         between: 24.0,
+        carousel_foot: 0.0,
     };
+}
+
+/// The room Chrome keeps on Windows under a row that scrolls sideways,
+/// for its scroll bar (YouTube Music's rows scroll with `overflow-x:
+/// scroll`; the bar is hidden, its room is not). A Mac's scroll bars take
+/// no room.
+const CHROME_SCROLL_BAR: f32 = if cfg!(windows) { 15.0 } else { 0.0 };
+
+/// The space under a page's shelf that scrolls sideways, beyond the 24
+/// after every shelf: the carousel's own margin (`ytmusic-carousel`,
+/// `margin: 16px 0 24px`) and [`CHROME_SCROLL_BAR`]. Measured signed in on
+/// Home, 8 November 2026: a shelf's cards ended 95 above the next title
+/// (15 + 24 + 24 + 32), where YTFast had 56. Premium keeps its own
+/// spacing.
+fn carousel_foot() -> f32 {
+    if theme::premium() {
+        0.0
+    } else {
+        24.0 + CHROME_SCROLL_BAR
+    }
 }
 
 /// The space between cards in a grid that wraps (the Library).
@@ -2245,6 +2269,7 @@ fn section_block(
                         );
                     }
                 });
+                ui.add_space(look.carousel_foot);
             }
             // The Moods & genres page: each section a grid of the same
             // striped buttons, 4 across (5 from a window 1578 wide), 16
@@ -2276,6 +2301,11 @@ fn section_block(
                             widgets::chip(app, ui, card);
                         }
                     });
+                    // The chips' row scrolls sideways as a shelf does
+                    // (`ytmusic-chip-cloud-renderer`).
+                    if !theme::premium() {
+                        ui.add_space(CHROME_SCROLL_BAR);
+                    }
                 } else {
                     // Elsewhere (over Liked Music's songs, measured signed
                     // in): one row, 32 high, 12 apart, that scrolls
@@ -2297,6 +2327,7 @@ fn section_block(
                         widgets::card(app, ui, card, look.card);
                     }
                 });
+                ui.add_space(look.carousel_foot);
             }
             Shape::Grid => {
                 // The Library's grid keeps its words 14 at every width
@@ -2360,6 +2391,7 @@ fn section_block(
                 );
             }
         });
+        ui.add_space(look.carousel_foot);
         return;
     }
     let style = look.rows;

@@ -337,7 +337,8 @@ fn liked_music() -> Card {
 /// click opens its card's menu, as in the Library (YTFast's own: YouTube
 /// Music's menu has none).
 fn playlist_item(app: &App, ui: &mut egui::Ui, card: &Card, route: Route) {
-    let (title, subtitle, thumbnail) = (&card.title, &card.subtitle, card.thumbnail.as_ref());
+    let (title, thumbnail) = (&card.title, card.thumbnail.as_ref());
+    let subtitle = who_made(&card.subtitle);
     let premium = theme::premium();
     let height = if premium { 52.0 } else { 56.0 };
     let (slot, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
@@ -458,5 +459,28 @@ fn playlist_item(app: &App, ui: &mut egui::Ui, card: &Card, route: Route) {
     );
     if response.clicked() && !pressed {
         app.act(Action::Navigate(route));
+    }
+}
+
+/// What YouTube Music's menu says under a playlist: who made it, without
+/// the Library's count of songs (measured signed in, 8 November 2026:
+/// "Likheet Shetty", where the Library says "Likheet Shetty • 177
+/// tracks"; Liked Music's "Auto playlist").
+fn who_made(subtitle: &str) -> &str {
+    subtitle.split(" \u{2022} ").next().unwrap_or(subtitle)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_playlist_says_who_made_it_without_its_count() {
+        assert_eq!(
+            who_made("Likheet Shetty \u{2022} 177 tracks"),
+            "Likheet Shetty"
+        );
+        assert_eq!(who_made("Auto playlist"), "Auto playlist");
+        assert_eq!(who_made(""), "");
     }
 }

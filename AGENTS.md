@@ -529,7 +529,10 @@ Paolino), as `audio.rs` does.
   arrives, as a long document scrolls on (a hold there, until 11 October
   2026, made scrolling pause and slow at each batch). Covers that arrive
   together go to the graphics card at most 1 MB a frame
-  (`images::UPLOAD_PER_FRAME`), so no frame takes long. A whole Home's
+  (`images::UPLOAD_PER_FRAME`), so no frame takes long. Covers download
+  six at a time, the newest asked for first (`backend::PictureLine`):
+  after a fast scroll the covers on screen come before those scrolled
+  past (oldest first, they came about a second late). A whole Home's
   covers stay (room for 64 MB, `images::BUDGET`: at 150% a Home of 15
   shelves takes about 45 to 50 MB), and one let go of comes back from
   the backend's memory (16 MB of covers as YouTube sent them,
@@ -1757,9 +1760,48 @@ in a window drawn in a test). Not yet tested: with the owner's account
 (YouTube taking a chip's list and pins from a header, the badge on real
 cards), and the Mac.
 
+Then (8 November 2026, version 1.10.1), at the owner's word, still with
+GitHub suspended (committed on the laptop only, installed by hand): fast
+two-finger scrolls on Home stuck and went on again. Measured on the
+owner's laptop with their account (a temporary probe, not committed,
+played a touchpad's messages into the window off the screen; only Home
+was loaded, nothing played): every frame took about 6 ms (the screen's
+165 Hz), and three things stood out. The covers on screen waited behind
+those scrolled past, six at a time, oldest first: at the end of a fast
+scroll they came about a second late. They now download newest first
+(above), and came at once. A fast scroll reached the end of Home's loaded
+part before YouTube's next part arrived (0.3 to 0.4 s each) and stopped
+there for 0.2 to 0.3 s; asking sooner would loosen a limit (Requests),
+which the owner did not choose: it stays. And with a touchpad's sideways
+messages between its up and down ones, the page stood still for 40 or
+more frames in each flick: fastframe-scroll's axis lock decides each
+frame on its own for wheel lines (every Windows touchpad sends lines) and
+drops that frame's vertical scrolling when the frame held only a
+sideways message. Left as it is, at the owner's word (the fix belongs in
+fastframe-scroll, or in skipping its lock on Windows). Then, compared
+side by side with music.youtube.com on the owner's account (the built-in
+browser at 1280 by 820, its rules read from the live page): song and
+video cards keep YouTube's play arrow (48, white, no disc) in the middle
+of their cover without the pointer (`CardLook::play_centered`, YouTube's
+`CONTENT_POSITION_CENTERED` and `DISPLAY_STYLE_PERSISTENT`; albums keep
+their corner button under the pointer); a shelf that scrolls sideways has
+its carousel's own 24 under it, and on Windows the 15 Chrome keeps for
+its hidden scroll bar, under Home's chips too (`page::carousel_foot`,
+`CHROME_SCROLL_BAR`; Premium unchanged): a shelf's cards ended 95 above
+the next title there, 56 in YTFast; the menu's playlists say only who
+made them (`sidebar::who_made`). Tested on the owner's Windows laptop:
+the unit tests (451, among them covers newest first and the oldest
+pushed out, a video's card read as centered and an album's not, and the
+menu's words), the measurements above, and pictures of the installed
+copy beside YouTube Music's page. Not yet tested: the Mac. Seen and left
+for the owner to choose: YouTube Music's playlist rows now carry votes
+(an up arrow, a count and a down arrow under the artist; rows 80 high),
+which YTFast has not; YouTube Sans; colour emoji (egui draws one colour).
+
 Where the look still differs from YouTube Music's (the rest is in
 `docs/look/gaps.md`): YouTube Sans is not shipped (Roboto Bold stands in);
-there is no Comments tab; back and forward arrows sit beside the account
+a playlist's rows have no votes (YouTube Music's newer rows do);
+emoji are one colour; there is no Comments tab; back and forward arrows sit beside the account
 (a browser has its own); on Windows the window's own buttons take the
 top bar's right corner, so the account and the arrows stand 16 before
 them when the content would reach there; History and Settings are in the

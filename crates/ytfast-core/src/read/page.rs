@@ -235,6 +235,11 @@ pub struct CardLook {
     pub explicit: bool,
     /// Pinned to Listen again (YouTube's pin before its subtitle).
     pub pinned: bool,
+    /// Its play button stays in the middle of its cover, shown also
+    /// without the pointer (YouTube's `CONTENT_POSITION_CENTERED` and
+    /// `DISPLAY_STYLE_PERSISTENT`: a song's or a video's card); else it
+    /// shows at the bottom right, under the pointer (an album's).
+    pub play_centered: bool,
 }
 
 impl Card {
@@ -881,6 +886,22 @@ fn play_button(node: &Value) -> Option<Target> {
         .and_then(Target::from_endpoint)
 }
 
+/// A card's play button kept in the middle of its cover, shown with or
+/// without the pointer ([`CardLook::play_centered`]).
+fn play_centered(overlay: &Value) -> bool {
+    let Some(overlay) = find_key(overlay, "musicItemThumbnailOverlayRenderer") else {
+        return false;
+    };
+    let says = |key: &str, value: &str| overlay.get(key).and_then(Value::as_str) == Some(value);
+    says(
+        "contentPosition",
+        "MUSIC_ITEM_THUMBNAIL_OVERLAY_CONTENT_POSITION_CENTERED",
+    ) && says(
+        "displayStyle",
+        "MUSIC_ITEM_THUMBNAIL_OVERLAY_DISPLAY_STYLE_PERSISTENT",
+    )
+}
+
 fn is_round(node: &Value) -> bool {
     find_key(node, "thumbnailCrop").and_then(Value::as_str) == Some("MUSIC_THUMBNAIL_CROP_CIRCLE")
 }
@@ -901,6 +922,7 @@ fn two_row_card(row: &Value) -> Option<Card> {
                 == Some("MUSIC_TWO_ROW_ITEM_THUMBNAIL_ASPECT_RATIO_RECTANGLE_16_9"),
             explicit: row.get("subtitleBadges").is_some_and(super::is_explicit),
             pinned: row.get("subtitleBadges").is_some_and(super::is_pinned),
+            play_centered: row.get("thumbnailOverlay").is_some_and(play_centered),
             ..CardLook::default()
         },
         menu: super::menu_of(row),
@@ -1548,6 +1570,10 @@ mod tests {
             panic!("a card")
         };
         assert_eq!(album.song(), None);
+        // A video's play button stays in the middle of its cover; an
+        // album's shows at its corner under the pointer.
+        assert!(video.look.play_centered);
+        assert!(!album.look.play_centered);
     }
 
     #[test]

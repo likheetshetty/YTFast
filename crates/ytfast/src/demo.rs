@@ -199,6 +199,30 @@ fn video(i: usize) -> Item {
         podcast: None,
         look: CardLook {
             wide: true,
+            play_centered: true,
+            ..CardLook::default()
+        },
+    })
+}
+
+/// A song's tile, as on a signed-in Home's "Listen again": its cover, the
+/// song and its artist, its play button always in the middle.
+fn song_tile(i: usize) -> Item {
+    let track = song(i);
+    Item::Card(Card {
+        menu: None,
+        subtitle: format!("Song \u{2022} {}", track.artists),
+        title: track.title.clone(),
+        thumbnail: track.thumbnail.clone(),
+        round: false,
+        open: None,
+        play: Some(Target::Watch {
+            video_id: Some(track.video_id),
+            playlist_id: None,
+        }),
+        podcast: None,
+        look: CardLook {
+            play_centered: true,
             ..CardLook::default()
         },
     })
@@ -893,7 +917,9 @@ fn home() -> Page {
                 ..section(
                     "Listen again",
                     vec![
+                        song_tile(4),
                         album_card("Night Ferries"),
+                        song_tile(9),
                         card("Mara Sol", "Artist", PageKind::Artist),
                         album_card("Postcards"),
                         album_card("Signals"),
