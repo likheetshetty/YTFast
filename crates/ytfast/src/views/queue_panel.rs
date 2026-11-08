@@ -5,9 +5,9 @@
 
 use egui::{Color32, CornerRadius, Rect, Sense, pos2, vec2};
 
-use crate::app::{Action, App, Setting};
+use crate::app::{Action, App, Dialog, Setting};
 use crate::queue::Entry;
-use crate::theme::{self, PALETTE};
+use crate::theme::{self, Icon, PALETTE};
 use crate::views::widgets::{self, Row};
 
 /// The queue as a list.
@@ -24,11 +24,11 @@ pub fn list(app: &App, ui: &mut egui::Ui) {
         return;
     }
     let current = app.queue.current_index().unwrap_or(0);
-    let header = if app.queue.title.is_some() {
-        16.0 + 16.8 + theme::text_size(ui) * 1.2 + 16.0
-    } else {
-        16.0
-    };
+    let chips = radio_chips(app);
+    let header = 16.0
+        + header_height(ui, app.queue.title.is_some())
+        + 16.0
+        + if chips.is_some() { 32.0 + 16.0 } else { 0.0 };
     // The list opens at the playing song, the one before it still in
     // sight (or the header, for the first two), and moves on with it.
     let id = ui.id().with("queue-list");
@@ -54,8 +54,10 @@ pub fn list(app: &App, ui: &mut egui::Ui) {
     area.show(ui, |ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
         ui.add_space(16.0);
-        if let Some(title) = &app.queue.title {
-            playing_from(ui, title);
+        queue_header(app, ui, entries);
+        ui.add_space(16.0);
+        if let Some(chips) = chips {
+            radio_chip_row(app, ui, chips);
             ui.add_space(16.0);
         }
         let list = (ui.cursor().top(), ui.max_rect().x_range());
@@ -197,29 +199,117 @@ fn carry(
     Some(id)
 }
 
+/// The radio's chips for the queue playing, when it has some.
+fn radio_chips(app: &App) -> Option<&[ytfast_core::read::QueueChip]> {
+    match &app.radio_chips {
+        Some((queue, chips)) if *queue == app.queue.generation() && !chips.is_empty() => {
+            Some(chips)
+        }
+        _ => None,
+    }
+}
+
+/// A radio's chips under the header, as YouTube Music's
+/// (`subHeaderChipCloud`): "All", "Popular", "Discover", "Deep cuts"...,
+/// the one chosen white; one row, 32 high, 12 apart, that scrolls
+/// sideways. Another tunes the radio (its songs still to come change).
+fn radio_chip_row(app: &App, ui: &mut egui::Ui, chips: &[ytfast_core::read::QueueChip]) {
+    egui::ScrollArea::horizontal()
+        .id_salt("radio-chips")
+        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 12.0;
+                for chip in chips {
+                    if theme::chip(ui, &chip.title, chip.selected, 32.0).clicked() {
+                        app.act(Action::TuneRadio(chip.playlist_id.clone()));
+                    }
+                }
+            });
+        });
+}
+
+/// The header's height: "Playing from" over what the queue plays from,
+/// or the Save button's 32 alone.
+fn header_height(ui: &egui::Ui, titled: bool) -> f32 {
+    if titled {
+        (16.8 + theme::text_size(ui) * 1.2).max(32.0)
+    } else {
+        32.0
+    }
+}
+
+/// Up next's header (`ytmusic-queue-header-renderer`): at the left
 /// "Playing from" (12, white@0.70, on a 16.8 line) and under it what the
-/// queue plays from (14/500 white, 16 from a window 1364 wide)
-/// (`ytmusic-queue-header-renderer`).
-fn playing_from(ui: &mut egui::Ui, title: &str) {
+/// queue plays from (14/500 white, 16 from a window 1364 wide); at the
+/// right "Save", the queue saved to a playlist (YouTube Music's
+/// `saveQueueToPlaylistCommand`): a pill with no fill (`STYLE_TRANSPARENT`:
+/// padding 4 8, its icon 24, the words 14/500 8 after it and 7 before its
+/// end; white@0.2 under the pointer).
+fn queue_header(app: &App, ui: &mut egui::Ui, entries: &[Entry]) {
     let width = ui.available_width();
     let size = theme::text_size(ui);
-    let (rect, _) = ui.allocate_exact_size(vec2(width, 16.8 + size * 1.2), Sense::hover());
-    theme::paint_line(
-        ui,
-        rect.min,
-        "Playing from",
-        theme::regular(12.0),
-        PALETTE.secondary,
-        width,
+    let title = app.queue.title.as_deref();
+    let (rect, _) = ui.allocate_exact_size(
+        vec2(width, header_height(ui, title.is_some())),
+        Sense::hover(),
     );
-    theme::paint_line(
-        ui,
-        pos2(rect.left(), rect.top() + 16.8),
-        title,
-        theme::medium(size),
+    let words = ui
+        .painter()
+        .layout_no_wrap("Save".into(), theme::medium(14.0), PALETTE.text);
+    let save_width = 8.0 + 24.0 + 8.0 + words.size().x + 7.0 + 8.0;
+    let save = Rect::from_min_size(
+        pos2(rect.right() - save_width, rect.center().y - 16.0),
+        vec2(save_width, 32.0),
+    );
+    if let Some(title) = title {
+        let room = (save.left() - 8.0 - rect.left()).max(0.0);
+        theme::paint_line(
+            ui,
+            rect.min,
+            "Playing from",
+            theme::regular(12.0),
+            PALETTE.secondary,
+            room,
+        );
+        theme::paint_line(
+            ui,
+            pos2(rect.left(), rect.top() + 16.8),
+            title,
+            theme::medium(size),
+            PALETTE.text,
+            room,
+        );
+    }
+    let response = ui.interact(save, ui.id().with("save-queue"), Sense::click());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Save"));
+    theme::pointing(ui, &response);
+    if response.hovered() {
+        ui.painter()
+            .rect_filled(save, CornerRadius::same(16), Color32::from_white_alpha(51));
+    }
+    let icon = Rect::from_min_size(
+        pos2(save.left() + 8.0, save.center().y - 12.0),
+        vec2(24.0, 24.0),
+    );
+    theme::paint_icon(ui, Icon::SaveToPlaylist, icon, 24.0, PALETTE.text);
+    ui.painter().galley(
+        pos2(icon.right() + 8.0, save.center().y - words.size().y / 2.0),
+        words,
         PALETTE.text,
-        width,
     );
+    if response.clicked() {
+        // Greyed-out songs stay out, as they do of what plays.
+        let video_ids = entries
+            .iter()
+            .filter(|e| e.track.playable)
+            .map(|e| e.track.video_id.clone())
+            .collect();
+        app.act(Action::OpenDialog(Dialog::SaveToPlaylist {
+            video_ids,
+            source: None,
+        }));
+    }
 }
 
 /// After the queue's songs, as YouTube Music: "Autoplay" (14/500, 16 from

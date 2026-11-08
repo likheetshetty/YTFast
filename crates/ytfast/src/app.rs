@@ -485,6 +485,9 @@ pub enum Action {
     /// A playlist's songs in another order (its Sort menu); `None` is
     /// its own order, as YouTube keeps it.
     SortPlaylist(Route, Option<PlaylistSort>),
+    /// The radio playing tuned by one of its chips over Up next (the
+    /// chip's playlist): its songs still to come are replaced.
+    TuneRadio(String),
     /// Add songs to one of the account's playlists.
     AddToPlaylist {
         playlist_id: String,
@@ -923,6 +926,12 @@ pub struct App {
     pub selected: Vec<Track>,
     /// The order chosen for playlists in this run (their Sort menu).
     pub playlist_sort: HashMap<Route, PlaylistSort>,
+    /// The radio's chips over Up next ("All", "Popular", "Deep cuts"...),
+    /// for the queue they came with ([`crate::queue::Queue::generation`]).
+    pub radio_chips: Option<(u64, Vec<ytfast_core::read::QueueChip>)>,
+    /// Counts the chips chosen: only the answer for the last one is
+    /// taken.
+    tuning: u64,
     /// Past searches removed in this run (lowercase), kept out of answers
     /// asked for before the removal reached YouTube. One per click on a
     /// suggestion's bin, so it stays small.
@@ -1247,6 +1256,8 @@ impl App {
             suggestions: (String::new(), Default::default()),
             selected: Vec::new(),
             playlist_sort: HashMap::new(),
+            radio_chips: None,
+            tuning: 0,
             forgotten_searches: HashSet::new(),
             script_fonts,
             styled: None,
@@ -1956,6 +1967,20 @@ impl App {
                     queue,
                     result,
                 } => self.more_arrived(video_id, playlist_id, queue, result),
+                Event::QueueChips { queue, chips } => {
+                    // The first for its queue: later answers carry the same
+                    // chips, and the one chosen since must stay chosen.
+                    let kept = matches!(&self.radio_chips, Some((shown, _)) if *shown == queue);
+                    if queue == self.queue.generation() && !kept {
+                        self.radio_chips = Some((queue, chips));
+                    }
+                }
+                Event::RadioTuned {
+                    queue,
+                    ticket,
+                    playlist_id,
+                    result,
+                } => self.radio_tuned(queue, ticket, playlist_id, result),
                 Event::PlaylistQueue {
                     playlist_id,
                     mode,
@@ -2791,6 +2816,83 @@ impl App {
                 playlist_id: None,
                 queue,
             });
+        }
+    }
+
+    /// One of the radio's chips chosen: shown chosen at once, and the
+    /// radio's list tuned so asked for from the song playing (YouTube
+    /// Music's `queueUpdateCommand`).
+    fn tune_radio(&mut self, playlist_id: &str) {
+        let generation = self.queue.generation();
+        let Some(video_id) = self.queue.current().map(|e| e.track.video_id.clone()) else {
+            return;
+        };
+        let Some((_, chips)) = self
+            .radio_chips
+            .as_mut()
+            .filter(|(queue, _)| *queue == generation)
+        else {
+            return;
+        };
+        let Some(chip) = chips
+            .iter()
+            .find(|c| c.playlist_id == playlist_id && !c.selected)
+            .cloned()
+        else {
+            return;
+        };
+        for c in chips.iter_mut() {
+            c.selected = c.playlist_id == playlist_id;
+        }
+        self.tuning += 1;
+        self.backend.send(Request::TuneRadio {
+            video_id,
+            playlist_id: chip.playlist_id,
+            params: chip.params,
+            queue: generation,
+            ticket: self.tuning,
+        });
+    }
+
+    /// A tuned radio's songs arrived: they take the place of the songs
+    /// still to come (those lined up by hand stay; songs already in the
+    /// queue are not added again), and more come from the tuned radio as
+    /// they run out. A failure chooses the chip playing before again.
+    fn radio_tuned(
+        &mut self,
+        queue: u64,
+        ticket: u64,
+        playlist_id: String,
+        result: Result<Vec<Track>, String>,
+    ) {
+        if queue != self.queue.generation() || ticket != self.tuning {
+            return;
+        }
+        match result {
+            Ok(tracks) if !tracks.is_empty() => {
+                for track in &tracks {
+                    self.fill_in(track);
+                }
+                self.queue.take_coming(|_| true);
+                self.queue.source = Some(playlist_id);
+                self.playback.asked_more_for = None;
+                self.queue.append(tracks);
+                self.queue_grew();
+            }
+            failed => {
+                if let Err(e) = failed {
+                    log::warn!("tuning the radio failed: {e}");
+                }
+                let before = self.queue.source.clone();
+                if let Some((_, chips)) = self.radio_chips.as_mut() {
+                    let first = chips.first().map(|c| c.playlist_id.clone());
+                    let chosen = before.or(first);
+                    for c in chips.iter_mut() {
+                        c.selected = Some(&c.playlist_id) == chosen.as_ref();
+                    }
+                }
+                self.notify("Could not change the radio.");
+            }
         }
     }
 
@@ -4006,6 +4108,7 @@ impl App {
                 self.queue_grew();
                 self.selected.clear();
             }
+            Action::TuneRadio(playlist_id) => self.tune_radio(&playlist_id),
             Action::SortPlaylist(route, order) => match order {
                 Some(order) => {
                     self.playlist_sort.insert(route.clone(), order);
@@ -5003,12 +5106,18 @@ fn words(event: &Event) -> Vec<&str> {
             result: Ok((tracks, _)),
             ..
         }
+        | Event::RadioTuned {
+            result: Ok(tracks), ..
+        }
         | Event::PlaylistQueue {
             result: Ok(tracks), ..
         } => {
             for t in tracks {
                 track(t, &mut words);
             }
+        }
+        Event::QueueChips { chips, .. } => {
+            words.extend(chips.iter().map(|chip| chip.title.as_str()));
         }
         Event::Lyrics(_, Some(lyrics)) => {
             words.extend(lyrics.lines.iter().map(|line| line.text.as_str()));
@@ -8042,6 +8151,140 @@ mod tests {
         );
     }
 
+    /// A radio's chips over Up next ("All", "Popular"...): they come with
+    /// its Up next; one chosen shows at once and asks for its list from
+    /// the song playing, whose songs take the place of those still to come
+    /// (a song lined up by hand stays), more coming from it as they run
+    /// out. A late answer, or one for a queue replaced since, is dropped;
+    /// a failure chooses the chip playing before again.
+    #[test]
+    fn a_radios_chips_tune_it() {
+        use ytfast_core::read::QueueChip;
+        let mut h = Harness::new();
+        h.act(Action::Play(
+            Target::Watch {
+                video_id: Some("a".into()),
+                playlist_id: None,
+            },
+            None,
+        ));
+        let queue = h.app.queue.generation();
+        let chip = |title: &str, n: u32| QueueChip {
+            title: title.into(),
+            selected: n == 0,
+            playlist_id: format!("RDAT{n}a"),
+            params: Some(format!("p{n}")),
+        };
+        let chips = vec![chip("All", 0), chip("Popular", 1), chip("Deep cuts", 2)];
+        h.answer(Event::QueueChips {
+            queue,
+            chips: chips.clone(),
+        });
+        h.answer(Event::UpNext {
+            video_id: "a".into(),
+            playlist_id: None,
+            queue,
+            result: Ok((vec![song("a"), song("b"), song("c")], None)),
+        });
+        h.act(Action::PlayNext(song("x")));
+        h.requests();
+        let chosen = |h: &Harness| -> Vec<String> {
+            let (_, chips) = h.app.radio_chips.as_ref().unwrap();
+            chips
+                .iter()
+                .filter(|c| c.selected)
+                .map(|c| c.title.clone())
+                .collect()
+        };
+        let tuned = |requests: Vec<Request>| {
+            requests.into_iter().find_map(|r| match r {
+                Request::TuneRadio {
+                    video_id,
+                    playlist_id,
+                    params,
+                    queue,
+                    ticket,
+                } => Some((video_id, playlist_id, params, queue, ticket)),
+                _ => None,
+            })
+        };
+        let ids = |h: &Harness| -> Vec<String> {
+            h.app
+                .queue
+                .entries()
+                .iter()
+                .map(|e| e.track.video_id.clone())
+                .collect()
+        };
+
+        h.act(Action::TuneRadio("RDAT1a".into()));
+        assert_eq!(chosen(&h), ["Popular"], "shown chosen at once");
+        let (video_id, playlist_id, params, asked_for, ticket) =
+            tuned(h.requests()).expect("its list asked for");
+        assert_eq!(
+            (video_id.as_str(), playlist_id.as_str(), params.as_deref()),
+            ("a", "RDAT1a", Some("p1"))
+        );
+        assert_eq!(asked_for, queue);
+        // Chosen again: nothing more is asked.
+        h.act(Action::TuneRadio("RDAT1a".into()));
+        assert_eq!(tuned(h.requests()), None);
+        // Later chips for the same queue leave the one chosen alone.
+        h.answer(Event::QueueChips { queue, chips });
+        assert_eq!(chosen(&h), ["Popular"]);
+        // Its songs (the song playing first) replace b and c; x stays.
+        h.answer(Event::RadioTuned {
+            queue,
+            ticket,
+            playlist_id: "RDAT1a".into(),
+            result: Ok(vec![song("a"), song("p"), song("q")]),
+        });
+        assert_eq!(ids(&h), ["a", "x", "p", "q"]);
+        assert_eq!(h.app.queue.source.as_deref(), Some("RDAT1a"));
+
+        // Two chosen quickly: only the last one's answer counts.
+        h.act(Action::TuneRadio("RDAT2a".into()));
+        let first = tuned(h.requests()).unwrap().4;
+        h.act(Action::TuneRadio("RDAT0a".into()));
+        let second = tuned(h.requests()).unwrap().4;
+        h.answer(Event::RadioTuned {
+            queue,
+            ticket: first,
+            playlist_id: "RDAT2a".into(),
+            result: Ok(vec![song("a"), song("d")]),
+        });
+        assert_eq!(ids(&h), ["a", "x", "p", "q"], "a late answer is dropped");
+        // Failed: the chip playing before is chosen again.
+        h.answer(Event::RadioTuned {
+            queue,
+            ticket: second,
+            playlist_id: "RDAT0a".into(),
+            result: Err("offline".into()),
+        });
+        assert_eq!(chosen(&h), ["Popular"]);
+        assert_eq!(ids(&h), ["a", "x", "p", "q"]);
+
+        // A new queue: its old chips are not its own, and a late answer
+        // for the old one changes nothing.
+        h.act(Action::Play(
+            Target::Watch {
+                video_id: Some("z".into()),
+                playlist_id: None,
+            },
+            None,
+        ));
+        assert_ne!(h.app.queue.generation(), queue);
+        h.act(Action::TuneRadio("RDAT2a".into()));
+        assert_eq!(tuned(h.requests()), None, "no chips of its own yet");
+        h.answer(Event::RadioTuned {
+            queue,
+            ticket: second,
+            playlist_id: "RDAT0a".into(),
+            result: Ok(vec![song("z"), song("e")]),
+        });
+        assert_eq!(ids(&h), ["z"]);
+    }
+
     #[test]
     fn a_library_tab_loads_again_in_the_order_chosen() {
         let mut h = Harness::new();
@@ -8773,6 +9016,274 @@ mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    /// A playlist in the menu on the left opens its card's menu on a right
+    /// click, as in the Library: the account's own with Edit and Delete
+    /// (and no Save to library), Liked Music with its pin and without Save
+    /// to playlist or Share.
+    #[test]
+    fn the_menus_playlists_open_their_menu_on_a_right_click() {
+        use ytfast_core::read::{Card, CardLook, Menu, PageKind, Toggle};
+        let mut w = Window::new(crate::theme::Theme::YouTubeMusic);
+        let card = |title: &str, id: &str, subtitle: &str, pin: bool| Card {
+            title: title.into(),
+            subtitle: subtitle.into(),
+            thumbnail: None,
+            round: false,
+            open: Some(Target::Browse {
+                id: format!("VL{id}"),
+                kind: PageKind::Playlist,
+                params: None,
+            }),
+            play: Some(Target::Watch {
+                video_id: None,
+                playlist_id: Some(id.into()),
+            }),
+            podcast: None,
+            look: CardLook::default(),
+            menu: pin.then(|| {
+                Box::new(Menu {
+                    pin: Some(Toggle::new(
+                        false,
+                        format!("pin-{id}"),
+                        format!("unpin-{id}"),
+                    )),
+                    ..Menu::default()
+                })
+            }),
+        };
+        w.h.app.pages.insert(
+            Route::Library,
+            Loadable::Ready(Page {
+                sections: vec![Section {
+                    items: vec![
+                        Item::Card(card("Liked Music", "LM", "Auto playlist", true)),
+                        Item::Card(card(
+                            "Road trip",
+                            "PLown",
+                            "Playlist \u{2022} Listener \u{2022} 12 songs",
+                            false,
+                        )),
+                    ],
+                    ..Section::default()
+                }],
+                ..Page::default()
+            }),
+        );
+        w.point(egui::pos2(700.0, 400.0));
+        w.settle();
+        let own = w.find("Road trip", 0);
+        w.right_click(own.center());
+        let order = [
+            "Shuffle play",
+            "Start mix",
+            "Edit playlist",
+            "Play next",
+            "Add to queue",
+            "Save to playlist",
+            "Share",
+            "Delete playlist",
+        ];
+        let tops: Vec<f32> = order.iter().map(|name| w.find(name, 0).top()).collect();
+        assert!(
+            tops.windows(2).all(|t| t[0] < t[1]),
+            "{order:?} at {tops:?}"
+        );
+        assert!(!w.shows("Save playlist to library"));
+        assert!(!w.shows("Remove playlist from library"));
+        let shuffle = w.find("Shuffle play", 0);
+        w.click(shuffle.center());
+        assert!(w.h.requests().iter().any(|r| matches!(
+            r,
+            Request::PlaylistQueue { playlist_id, .. } if playlist_id == "PLown"
+        )));
+        w.settle();
+        let liked = w.find("Liked Music", 0);
+        w.right_click(liked.center());
+        assert!(w.shows("Shuffle play"));
+        assert!(w.shows("Pin to Listen again"));
+        assert!(!w.shows("Save to playlist"));
+        assert!(!w.shows("Share"));
+    }
+
+    /// An album's header has Share, and its ⋮ YouTube Music's entries in
+    /// its order (Start mix, Save to playlist, Go to artist, Share, Pin to
+    /// Listen again). The account's own playlist's ⋮ offers Find in
+    /// playlist: its bar keeps the songs it finds, says so when none, and
+    /// Cancel closes it.
+    #[test]
+    fn a_headers_menu_and_find_in_playlist() {
+        use ytfast_core::read::{Header, HeaderButtons, Menu, Toggle};
+        let mut w = Window::new(crate::theme::Theme::YouTubeMusic);
+        let open = |w: &mut Window, route: &Route, header: Header, ids: &[&str]| {
+            w.h.act(Action::Navigate(route.clone()));
+            let load =
+                w.h.requests()
+                    .into_iter()
+                    .find_map(|r| match r {
+                        Request::Page {
+                            route: asked, load, ..
+                        } if asked == *route => Some(load),
+                        _ => None,
+                    })
+                    .expect("the page is asked for");
+            let page = Page {
+                header: Some(header),
+                sections: vec![Section {
+                    items: ids.iter().map(|id| Item::Track(song(id))).collect(),
+                    ..Section::default()
+                }],
+                ..Page::default()
+            };
+            w.h.answer(Event::Page(route.clone(), load, Ok(page)));
+            w.point(egui::pos2(5.0, 5.0));
+            w.settle();
+        };
+        let menu = Menu {
+            pin: Some(Toggle::new(false, "pin-album", "unpin-album")),
+            artist: Some("UCartist".into()),
+            mix: Some("RDAMPLOLAKalbum".into()),
+            ..Menu::default()
+        };
+        let album = Route::browse("MPREb_album".into(), None);
+        let cover = Some(ytfast_core::read::Thumb {
+            url: "https://example.com/cover.jpg".into(),
+            width: 226,
+            height: 226,
+        });
+        let header = Header {
+            title: "Album".into(),
+            thumbnail: cover.clone(),
+            library_id: Some("OLAKalbum".into()),
+            saved: Some(false),
+            buttons: Some(Box::new(HeaderButtons {
+                menu: Some(Box::new(menu)),
+                ..HeaderButtons::default()
+            })),
+            ..Header::default()
+        };
+        open(&mut w, &album, header, &["a", "b"]);
+        let share_button = w.find("Share", 0);
+        let more = w.find("More", 0);
+        w.click(more.center());
+        // The menu's Share, not the button's.
+        let share = w
+            .named
+            .iter()
+            .find(|(name, rect)| name == "Share" && *rect != share_button)
+            .map(|(_, rect)| rect.top())
+            .expect("Share in the menu");
+        let order = [
+            "Shuffle play",
+            "Start mix",
+            "Play next",
+            "Add to queue",
+            "Save to playlist",
+            "Go to artist",
+            "Pin to Listen again",
+        ];
+        let tops: Vec<f32> = order.iter().map(|name| w.find(name, 0).top()).collect();
+        assert!(
+            tops.windows(2).all(|t| t[0] < t[1]),
+            "{order:?} at {tops:?}"
+        );
+        assert!(
+            tops[5] < share && share < tops[6],
+            "Share after Go to artist"
+        );
+        assert!(!w.shows("Find in playlist"), "not on an album");
+        let artist = w.find("Go to artist", 0);
+        w.click(artist.center());
+        assert_eq!(w.h.app.route, Route::browse("UCartist".into(), None));
+
+        // The account's own playlist.
+        let own = Route::browse("VLPLown".into(), None);
+        let header = Header {
+            title: "Road trip".into(),
+            thumbnail: cover,
+            editable: true,
+            library_id: Some("PLown".into()),
+            ..Header::default()
+        };
+        open(&mut w, &own, header, &["alpha", "bravo", "charlie"]);
+        let more = w.find("More", 0);
+        w.click(more.center());
+        let find = w.find("Find in playlist", 0);
+        w.click(find.center());
+        w.frame(vec![egui::Event::Text("RAV".into())]);
+        w.settle();
+        assert!(w.shows("BRAVO"));
+        assert!(!w.shows("ALPHA") && !w.shows("CHARLIE"));
+        w.frame(vec![egui::Event::Text("zz".into())]);
+        w.settle();
+        assert!(!w.shows("BRAVO"));
+        assert!(
+            w.says("No results for \"RAVzz\"") || w.shows("No results for \"RAVzz\""),
+            "says nothing was found"
+        );
+        let cancel = w.find("Cancel", 0);
+        w.click(cancel.center());
+        w.settle();
+        assert!(w.shows("ALPHA") && w.shows("BRAVO") && w.shows("CHARLIE"));
+    }
+
+    /// Up next's header: "Save" puts the queue's songs in Save to playlist
+    /// (greyed-out ones left out); a radio's chips show under it, and
+    /// another chip tunes the radio.
+    #[test]
+    fn up_next_saves_the_queue_and_shows_the_radios_chips() {
+        use ytfast_core::read::QueueChip;
+        let mut w = Window::new(crate::theme::Theme::YouTubeMusic);
+        w.h.act(Action::Play(
+            Target::Watch {
+                video_id: Some("a".into()),
+                playlist_id: None,
+            },
+            None,
+        ));
+        let queue = w.h.app.queue.generation();
+        let chip = |title: &str, n: u32| QueueChip {
+            title: title.into(),
+            selected: n == 0,
+            playlist_id: format!("RDAT{n}a"),
+            params: None,
+        };
+        w.h.answer(Event::QueueChips {
+            queue,
+            chips: vec![chip("All", 0), chip("Popular", 1)],
+        });
+        let mut grey = song("g");
+        grey.playable = false;
+        w.h.answer(Event::UpNext {
+            video_id: "a".into(),
+            playlist_id: None,
+            queue,
+            result: Ok((vec![song("a"), song("b"), grey], Some("A Mix".into()))),
+        });
+        w.h.requests();
+        w.h.app.now_playing = true;
+        w.h.app.np_tab = NpTab::UpNext;
+        w.point(egui::pos2(5.0, 5.0));
+        w.settle();
+        assert!(w.shows("All") && w.shows("Popular"));
+        let save = w.find("Save", 0);
+        w.click(save.center());
+        match &*w.h.app.dialog.borrow() {
+            Some(Dialog::SaveToPlaylist { video_ids, source }) => {
+                assert_eq!(video_ids, &["a".to_string(), "b".to_string()]);
+                assert_eq!(source, &None);
+            }
+            other => panic!("Save to playlist did not open: {other:?}"),
+        }
+        *w.h.app.dialog.borrow_mut() = None;
+        w.settle();
+        let popular = w.find("Popular", 0);
+        w.click(popular.center());
+        assert!(w.h.requests().iter().any(|r| matches!(
+            r,
+            Request::TuneRadio { playlist_id, .. } if playlist_id == "RDAT1a"
+        )));
     }
 
     /// A song's menu on History offers YouTube's own entries, in its

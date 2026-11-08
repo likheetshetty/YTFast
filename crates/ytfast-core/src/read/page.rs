@@ -233,6 +233,8 @@ pub struct CardLook {
     pub chosen: bool,
     /// Marked explicit (YouTube's "E" before its subtitle).
     pub explicit: bool,
+    /// Pinned to Listen again (YouTube's pin before its subtitle).
+    pub pinned: bool,
 }
 
 impl Card {
@@ -423,14 +425,22 @@ impl Header {
     pub fn radio(&self) -> Option<&Target> {
         self.buttons.as_ref()?.radio.as_ref()
     }
+
+    /// What the header's ⋮ offers that needs YouTube's own tokens (Pin to
+    /// Listen again) or names another page (an album's artist).
+    pub fn menu(&self) -> Option<&super::Menu> {
+        self.buttons.as_ref()?.menu.as_deref()
+    }
 }
 
-/// What a header's buttons play ([`Header::buttons`]).
+/// What a header's buttons play ([`Header::buttons`]), and what its ⋮
+/// offers ([`Header::menu`]).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct HeaderButtons {
     pub play: Option<Target>,
     pub shuffle: Option<Target>,
     pub radio: Option<Target>,
+    pub menu: Option<Box<super::Menu>>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -890,6 +900,7 @@ fn two_row_card(row: &Value) -> Option<Card> {
             wide: row.get("aspectRatio").and_then(Value::as_str)
                 == Some("MUSIC_TWO_ROW_ITEM_THUMBNAIL_ASPECT_RATIO_RECTANGLE_16_9"),
             explicit: row.get("subtitleBadges").is_some_and(super::is_explicit),
+            pinned: row.get("subtitleBadges").is_some_and(super::is_pinned),
             ..CardLook::default()
         },
         menu: super::menu_of(row),
@@ -1052,10 +1063,15 @@ fn header(key: &str, h: &Value, reply: &Value) -> Header {
             .and_then(|b| find_key(b, "navigationEndpoint"))
             .and_then(Target::from_endpoint)
     };
+    // Its ⋮: an artist's `menu`, an album's or playlist's among its
+    // `buttons`.
+    let menu = find_key(h, "menuRenderer")
+        .and_then(|menu| super::menu_of(&serde_json::json!({ "menu": { "menuRenderer": menu } })));
     let buttons = HeaderButtons {
         play: play_button(h),
         shuffle: target_of("playButton"),
         radio: target_of("startRadioButton"),
+        menu,
     };
     if buttons != HeaderButtons::default() {
         header.buttons = Some(Box::new(buttons));
@@ -1188,6 +1204,51 @@ pub fn queue_title(reply: &Value) -> Option<String> {
         .and_then(|t| text(t).or_else(|| t.as_str().map(str::to_string)))
         .map(|t| t.trim().to_string())
         .filter(|t| !t.is_empty())
+}
+
+/// One of a radio's chips over Up next ("All", "Popular", "Discover",
+/// "Deep cuts", "2010s", "J-pop"...: YouTube Music's `subHeaderChipCloud`,
+/// read on the owner's account, 8 November 2026): its words, whether it
+/// is the one chosen, and the list it plays (the radio tuned, a playlist
+/// `RDAT...`, with YouTube's `params` for it).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct QueueChip {
+    pub title: String,
+    pub selected: bool,
+    pub playlist_id: String,
+    pub params: Option<String>,
+}
+
+/// A radio's chips in a `next` reply ([`QueueChip`]); none for a playlist
+/// or an album, nor in a reply with more of the list.
+pub fn queue_chips(reply: &Value) -> Vec<QueueChip> {
+    let Some(cloud) = find_key(reply, "subHeaderChipCloud") else {
+        return Vec::new();
+    };
+    cloud
+        .pointer("/chipCloudRenderer/chips")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|chip| {
+            let chip = chip.get("chipCloudChipRenderer")?;
+            let watch = chip.pointer(
+                "/navigationEndpoint/queueUpdateCommand/fetchContentsCommand/watchEndpoint",
+            )?;
+            Some(QueueChip {
+                title: chip.get("text").and_then(text)?,
+                selected: chip
+                    .get("isSelected")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
+                playlist_id: watch.get("playlistId")?.as_str()?.to_string(),
+                params: watch
+                    .get("params")
+                    .and_then(Value::as_str)
+                    .map(str::to_string),
+            })
+        })
+        .collect()
 }
 
 /// Where the next songs of a queue come from (the `next` reply's
@@ -1516,6 +1577,118 @@ mod tests {
         assert_eq!(song.album, None);
         assert_eq!(song.thumbnail, episode.thumbnail);
         assert!(song.playable);
+    }
+
+    #[test]
+    fn a_pinned_card_says_so() {
+        // Liked Music in the Library, signed in (read on the owner's
+        // account, 8 November 2026): its "Pinned" badge, a pin (KEEP).
+        let card = |badges: serde_json::Value| {
+            two_row_card(&serde_json::json!({
+                "title": {"runs": [{"text": "Liked Music"}]},
+                "subtitle": {"runs": [{"text": "Auto playlist"}]},
+                "subtitleBadges": badges,
+            }))
+            .unwrap()
+        };
+        let pinned = card(serde_json::json!([{"musicInlineBadgeRenderer": {
+            "icon": {"iconType": "KEEP"},
+            "accessibilityData": {"accessibilityData": {"label": "Pinned"}}
+        }}]));
+        assert!(pinned.look.pinned);
+        assert!(!pinned.look.explicit);
+        let explicit = card(serde_json::json!([{"musicInlineBadgeRenderer": {
+            "icon": {"iconType": "MUSIC_EXPLICIT_BADGE"}
+        }}]));
+        assert!(!explicit.look.pinned);
+        assert!(explicit.look.explicit);
+    }
+
+    #[test]
+    fn a_radios_chips_are_read() {
+        // A radio's `next` reply, as YouTube Music gets it (read on the
+        // owner's account, 8 November 2026; its tracking tokens left out,
+        // params made up): the chips under "Playing from".
+        let chip = |title: &str, selected: bool, playlist: &str, params: &str| {
+            serde_json::json!({"chipCloudChipRenderer": {
+                "text": {"runs": [{"text": title}]},
+                "isSelected": selected,
+                "navigationEndpoint": {"queueUpdateCommand": {
+                    "queueUpdateSection": "QUEUE_UPDATE_SECTION_QUEUE",
+                    "fetchContentsCommand": {"watchEndpoint": {
+                        "playlistId": playlist,
+                        "params": params
+                    }}
+                }}
+            }})
+        };
+        let save = serde_json::json!({"chipCloudChipRenderer": {
+            "text": {"runs": [{"text": "Save"}]},
+            "navigationEndpoint": {"saveQueueToPlaylistCommand": {}}
+        }});
+        let reply = serde_json::json!({"contents": {"singleColumnMusicWatchNextResultsRenderer": {
+            "tabbedRenderer": {"watchNextTabbedResultsRenderer": {"tabs": [{"tabRenderer": {
+                "content": {"musicQueueRenderer": {
+                    "header": {"musicQueueHeaderRenderer": {"buttons": [save]}},
+                    "subHeaderChipCloud": {"chipCloudRenderer": {"chips": [
+                        chip("All", true, "RDAMVMZRtdQ81jPUQ", "all"),
+                        chip("Popular", false, "RDATpYvZRtdQ81jPUQ", "popular"),
+                    ]}}
+                }}
+            }}]}}
+        }}});
+        let chips = queue_chips(&reply);
+        assert_eq!(
+            chips,
+            [
+                QueueChip {
+                    title: "All".into(),
+                    selected: true,
+                    playlist_id: "RDAMVMZRtdQ81jPUQ".into(),
+                    params: Some("all".into()),
+                },
+                QueueChip {
+                    title: "Popular".into(),
+                    selected: false,
+                    playlist_id: "RDATpYvZRtdQ81jPUQ".into(),
+                    params: Some("popular".into()),
+                },
+            ],
+            "the radio's chips, not the queue's Save"
+        );
+        // A playlist's reply has none.
+        assert!(queue_chips(&fixture("next_synthetic.json")).is_empty());
+    }
+
+    #[test]
+    fn a_headers_menu_offers_its_pin() {
+        // An artist's header, signed in: Share, and Pin to Listen again
+        // (read on the owner's account, 8 November 2026; tokens made up).
+        let reply = serde_json::json!({"header": {"musicImmersiveHeaderRenderer": {
+            "title": {"runs": [{"text": "YOASOBI"}]},
+            "menu": {"menuRenderer": {"items": [
+                {"menuNavigationItemRenderer": {
+                    "text": {"runs": [{"text": "Share"}]},
+                    "icon": {"iconType": "SHARE"}
+                }},
+                {"toggleMenuServiceItemRenderer": {
+                    "defaultText": {"runs": [{"text": "Pin to Listen again"}]},
+                    "defaultIcon": {"iconType": "KEEP"},
+                    "defaultServiceEndpoint": {"feedbackEndpoint": {"feedbackToken": "pin"}},
+                    "toggledText": {"runs": [{"text": "Unpin from Listen again"}]},
+                    "toggledIcon": {"iconType": "KEEP_OFF"},
+                    "toggledServiceEndpoint": {"feedbackEndpoint": {"feedbackToken": "unpin"}}
+                }}
+            ]}}
+        }}});
+        let header = page(&reply).header.unwrap();
+        let pin = header.menu().and_then(|m| m.pin.as_ref()).expect("its pin");
+        assert!(!pin.on);
+        assert_eq!(pin.token(true), "pin");
+        assert_eq!(pin.token(false), "unpin");
+        // A header whose ⋮ offers nothing of that kind keeps none.
+        let artist = page(&fixture("artist.json")).header.unwrap();
+        assert_eq!(artist.menu(), None);
     }
 
     #[test]
@@ -2051,6 +2224,14 @@ mod tests {
         ));
         assert_eq!(album.shuffle(), None);
         assert_eq!(album.radio(), None);
+        // Its ⋮ names its artist and its mix (signed out: no pin).
+        let menu = album.menu().expect("the album's ⋮");
+        assert_eq!(menu.artist.as_deref(), Some("UCnAcxgRZ065f_eXK1o85c1w"));
+        assert_eq!(
+            menu.mix.as_deref(),
+            Some("RDAMPLOLAK5uy_kW9hN-oBmekJ06jhhfStpwRd5pcRKIztY")
+        );
+        assert_eq!(menu.pin, None);
         // A page with neither (a mood's) keeps no buttons at all.
         let mood = page(&serde_json::json!({
             "header": {"musicHeaderRenderer": {"title": {"runs": [{"text": "Chill"}]}}}

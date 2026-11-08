@@ -1,3 +1,10 @@
+Most icons in this folder are YouTube Music's own (Google's, Copyright
+Google LLC), copied from its web page for the owner's own use. They come
+under no open licence. radar.svg is Google's Material Symbols (Apache
+License 2.0). loader-circle.svg is Lucide's, under the licence below.
+
+---
+
 ISC License
 
 Copyright (c) 2026 Lucide Icons and Contributors

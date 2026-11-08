@@ -441,6 +441,8 @@ pub fn sections(app: &App, ui: &mut egui::Ui, route: &Route, page: &Page, look: 
         if route.playlist().is_some() && first_songs == Some(index) {
             sort_control(app, ui, route);
             ui.add_space(16.0);
+            // "Find in playlist", while open: over the songs.
+            find_bar(ui, route);
         }
         section_block(app, ui, route, section, index, look);
         if index + 1 < count && section.top.is_none() {
@@ -1337,25 +1339,29 @@ fn header_buttons(app: &App, ui: &mut egui::Ui, route: &Route, page: &Page, head
     };
     // The playlist to queue as a whole: the page's, or an album's own.
     let playlist = source(route).or_else(|| header.library_id.clone());
-    // The account's own playlist has more buttons, 16 apart (measured
-    // signed in: Edit, Play, Share and ⋮; its Download is left out).
+    // Its link, for Share (Liked Music has none).
+    let link = playlist
+        .as_ref()
+        .filter(|id| id.as_str() != "LM")
+        .map(|id| format!("https://music.youtube.com/playlist?list={id}"));
+    // Edit (the account's own playlist) or Save, Play, Share and ⋮, 16
+    // apart (measured signed in, 8 November 2026; Download is left out).
     // Premium: Play 52, everything 12 apart.
     let premium = theme::premium();
     let play = if premium { 52.0 } else { 64.0 };
-    let (width, gap) = match (own.is_some(), premium) {
-        (true, false) => (40.0 + 16.0 + 64.0 + 16.0 + 40.0 + 16.0 + 40.0, 16.0),
-        (false, false) => (40.0 + 32.0 + 64.0 + 32.0 + 40.0, 32.0),
-        (true, true) => (40.0 + 12.0 + 52.0 + 12.0 + 40.0 + 12.0 + 40.0, 12.0),
-        (false, true) => (40.0 + 12.0 + 52.0 + 12.0 + 40.0, 12.0),
-    };
+    let gap = if premium { 12.0 } else { 16.0 };
+    let small_buttons = if link.is_some() { 3.0 } else { 2.0 };
+    let width = play + small_buttons * (40.0 + gap);
     ui.allocate_ui_with_layout(
         vec2(width, play),
         Layout::left_to_right(Align::Center),
         |ui| {
             ui.spacing_mut().item_spacing.x = gap;
-            let small = |ui: &mut egui::Ui, icon: Icon, tip: &str| {
-                theme::round_button(ui, icon, 40.0, 20.0, Round::Tonal, PALETTE.text, tip)
+            // Their icons 24 (Save's bookmark 20).
+            let small_sized = |ui: &mut egui::Ui, icon: Icon, size: f32, tip: &str| {
+                theme::round_button(ui, icon, 40.0, size, Round::Tonal, PALETTE.text, tip)
             };
+            let small = |ui: &mut egui::Ui, icon: Icon, tip: &str| small_sized(ui, icon, 24.0, tip);
             // Only where YouTube Music offers Save (not on the account's
             // own playlists, nor on mixes).
             let save = header
@@ -1379,7 +1385,7 @@ fn header_buttons(app: &App, ui: &mut egui::Ui, route: &Route, page: &Page, head
                 } else {
                     (Icon::Library, "Save to library")
                 };
-                if small(ui, icon, tip).clicked() {
+                if small_sized(ui, icon, 20.0, tip).clicked() {
                     app.act(Action::ToggleSave {
                         playlist_id: id.clone(),
                         save: !saved,
@@ -1435,83 +1441,274 @@ fn header_buttons(app: &App, ui: &mut egui::Ui, route: &Route, page: &Page, head
                 }
             });
 
-            if let Some(playlist_id) = &own
+            if let Some(link) = &link
                 && small(ui, Icon::Share, "Share").clicked()
             {
-                ui.ctx().copy_text(format!(
-                    "https://music.youtube.com/playlist?list={playlist_id}"
-                ));
+                ui.ctx().copy_text(link.clone());
                 app.act(Action::Notify("Link copied to clipboard".into()));
             }
 
+            // ⋮: a tonal disc, plain and 36 on the account's own playlist.
+            let (more_size, more_style) = if own.is_some() {
+                (36.0, Round::Plain)
+            } else {
+                (40.0, Round::Tonal)
+            };
             let more = theme::round_button(
                 ui,
                 Icon::MoreVertical,
-                40.0,
+                more_size,
                 24.0,
-                Round::Tonal,
+                more_style,
                 PALETTE.text,
                 "More",
             );
             theme::menu_popup(&more).show(|ui| {
-                theme::menu(ui);
-                let item = |ui: &mut egui::Ui, icon: Icon, text: &str, action: Action| {
-                    if theme::menu_item(ui, icon, text).clicked() {
-                        app.act(action);
-                        ui.close();
-                    }
-                };
-                if count > 1 {
-                    item(
-                        ui,
-                        Icon::Shuffle,
-                        "Shuffle play",
-                        Action::Shuffle {
-                            tracks: page.tracks(),
-                            source: source(route),
-                        },
-                    );
-                }
-                if let Some(id) = &playlist {
-                    item(
-                        ui,
-                        Icon::PlayNext,
-                        "Play next",
-                        Action::QueuePlaylist(id.clone(), QueueMode::Next),
-                    );
-                    item(
-                        ui,
-                        Icon::AddToQueue,
-                        "Add to queue",
-                        Action::QueuePlaylist(id.clone(), QueueMode::End),
-                    );
-                }
-                if let Some(playlist_id) = &own {
-                    item(
-                        ui,
-                        Icon::Edit,
-                        "Edit playlist",
-                        Action::OpenDialog(Dialog::Rename {
-                            playlist_id: playlist_id.clone(),
-                            name: header.title.clone(),
-                            description: header.description.clone(),
-                            privacy: ytfast_core::library::Privacy::from_subtitle(&header.subtitle)
-                                .unwrap_or_default(),
-                        }),
-                    );
-                    item(
-                        ui,
-                        Icon::Delete,
-                        "Delete playlist",
-                        Action::OpenDialog(Dialog::Delete {
-                            playlist_id: playlist_id.clone(),
-                            title: header.title.clone(),
-                        }),
-                    );
-                }
+                header_menu(
+                    app,
+                    ui,
+                    route,
+                    page,
+                    header,
+                    playlist.as_deref(),
+                    own.as_deref(),
+                );
             });
         },
     );
+}
+
+/// An album's or playlist's ⋮, in YouTube Music's order (read signed in,
+/// 8 November 2026): Shuffle play, Find in playlist (the account's own and Liked Music),
+/// Start mix, Play next, Add to queue, Save to playlist, Go to artist (an
+/// album), Share, Delete playlist (the account's own), Pin to Listen
+/// again. Edit is the button beside it.
+fn header_menu(
+    app: &App,
+    ui: &mut egui::Ui,
+    route: &Route,
+    page: &Page,
+    header: &Header,
+    playlist: Option<&str>,
+    own: Option<&str>,
+) {
+    theme::menu(ui);
+    let item = |ui: &mut egui::Ui, icon: Icon, text: &str, action: Action| {
+        if theme::menu_item(ui, icon, text).clicked() {
+            app.act(action);
+            ui.close();
+        }
+    };
+    let menu = header.menu();
+    let count = page
+        .sections
+        .iter()
+        .map(|s| songs(s).count())
+        .sum::<usize>();
+    if count > 1 {
+        item(
+            ui,
+            Icon::Shuffle,
+            "Shuffle play",
+            Action::Shuffle {
+                tracks: page.tracks(),
+                source: source(route),
+            },
+        );
+    }
+    // The account's own playlists and Liked Music.
+    let findable = own.is_some() || playlist == Some("LM");
+    if findable && count > 0 && theme::menu_item(ui, Icon::Search, "Find in playlist").clicked() {
+        open_find(ui.ctx(), route);
+        ui.close();
+    }
+    // YouTube's own mix of it, else one made from its ID as its card's.
+    let mix = menu
+        .and_then(|m| m.mix.clone())
+        .or_else(|| playlist.map(|id| format!("RDAMPL{id}")));
+    if let Some(mix) = mix {
+        let mix = Target::Watch {
+            video_id: None,
+            playlist_id: Some(mix),
+        };
+        item(ui, Icon::Mix, "Start mix", Action::Play(mix, None));
+    }
+    if let Some(id) = playlist {
+        item(
+            ui,
+            Icon::PlayNext,
+            "Play next",
+            Action::QueuePlaylist(id.to_string(), QueueMode::Next),
+        );
+        item(
+            ui,
+            Icon::AddToQueue,
+            "Add to queue",
+            Action::QueuePlaylist(id.to_string(), QueueMode::End),
+        );
+        if id != "LM" {
+            item(
+                ui,
+                Icon::SaveToPlaylist,
+                "Save to playlist",
+                Action::OpenDialog(Dialog::SaveToPlaylist {
+                    video_ids: Vec::new(),
+                    source: Some(id.to_string()),
+                }),
+            );
+        }
+    }
+    if let Some(artist) = menu.and_then(|m| m.artist.clone()) {
+        item(
+            ui,
+            Icon::Artist,
+            "Go to artist",
+            Action::Navigate(Route::browse(artist, None)),
+        );
+    }
+    if let Some(id) = playlist.filter(|id| *id != "LM") {
+        widgets::share(
+            app,
+            ui,
+            format!("https://music.youtube.com/playlist?list={id}"),
+        );
+    }
+    if let Some(playlist_id) = own {
+        item(
+            ui,
+            Icon::Delete,
+            "Delete playlist",
+            Action::OpenDialog(Dialog::Delete {
+                playlist_id: playlist_id.to_string(),
+                title: header.title.clone(),
+            }),
+        );
+    }
+    // Pinned by the page's own ID, as its card is.
+    if let (Some(pin), Some(key)) = (menu.and_then(|m| m.pin.as_ref()), page_key(route)) {
+        widgets::pin_item(app, ui, &key, pin);
+    }
+}
+
+// ---- Find in playlist ----
+
+/// The words looked for in a playlist's songs while its find bar is open
+/// ("Find in playlist"), kept by the window as a scroll is: how the page
+/// is looked at, not what YTFast knows.
+fn find_id(route: &Route) -> egui::Id {
+    egui::Id::new(("find-in-playlist", route))
+}
+
+fn find_words(ctx: &egui::Context, route: &Route) -> Option<String> {
+    ctx.data(|d| d.get_temp::<String>(find_id(route)))
+}
+
+/// Opens the find bar over `route`'s songs, its field ready for typing
+/// once drawn (egui lets go of focus asked for a field not drawn yet).
+fn open_find(ctx: &egui::Context, route: &Route) {
+    let id = find_id(route);
+    ctx.data_mut(|d| {
+        d.insert_temp(id, String::new());
+        d.insert_temp(id.with("focus"), true);
+    });
+}
+
+/// What the find bar keeps of a playlist's songs: those whose name,
+/// artists or album hold its words (any case); all while it is closed or
+/// empty.
+fn found_songs(ctx: &egui::Context, route: &Route, tracks: &[&Track]) -> Vec<usize> {
+    let words = find_words(ctx, route)
+        .map(|words| words.trim().to_lowercase())
+        .filter(|words| !words.is_empty());
+    let Some(words) = words else {
+        return (0..tracks.len()).collect();
+    };
+    (0..tracks.len())
+        .filter(|&i| {
+            let track = tracks[i];
+            [
+                track.title.as_str(),
+                track.artists.as_str(),
+                track.album.as_deref().unwrap_or_default(),
+            ]
+            .iter()
+            .any(|text| text.to_lowercase().contains(&words))
+        })
+        .collect()
+}
+
+/// The find bar, YouTube Music's (`ytmusic-playlist-filter-search-shelf`,
+/// measured signed in, 8 November 2026): a field 28 high, white@0.15 with
+/// round ends, its words 10 in, "Find on this page" while empty; 3 after
+/// it "Cancel" (12/500, `#f1f1f1`), which closes it, as Esc does. The
+/// songs start 2 under it.
+fn find_bar(ui: &mut egui::Ui, route: &Route) {
+    let id = find_id(route);
+    let Some(mut words) = find_words(ui.ctx(), route) else {
+        return;
+    };
+    let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 30.0), Sense::hover());
+    let cancel_words =
+        ui.painter()
+            .layout_no_wrap("Cancel".into(), theme::medium(12.0), PALETTE.button);
+    let cancel_width = cancel_words.size().x + 16.0;
+    let field = Rect::from_min_max(
+        row.min,
+        pos2(row.right() - cancel_width - 3.0, row.top() + 28.0),
+    );
+    ui.painter()
+        .rect_filled(field, CornerRadius::same(14), Color32::from_white_alpha(38));
+    let edit = egui::TextEdit::singleline(&mut words)
+        .id(id.with("field"))
+        .frame(egui::Frame::NONE)
+        .hint_text(
+            egui::RichText::new("Find on this page")
+                .font(theme::regular(13.0))
+                .color(PALETTE.dim),
+        )
+        .font(theme::regular(13.0))
+        .text_color(PALETTE.text)
+        .vertical_align(Align::Center);
+    let typed = ui.put(field.shrink2(vec2(10.0, 0.0)), edit);
+    if ui
+        .data_mut(|d| d.remove_temp::<bool>(id.with("focus")))
+        .unwrap_or(false)
+    {
+        typed.request_focus();
+    }
+    let cancel = Rect::from_min_size(
+        pos2(field.right() + 3.0, row.top() + 2.0),
+        vec2(cancel_width, 24.0),
+    );
+    let pressed = ui.interact(cancel, id.with("cancel"), Sense::click());
+    pressed.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Cancel"));
+    theme::pointing(ui, &pressed);
+    if pressed.hovered() {
+        ui.painter()
+            .rect_filled(cancel, CornerRadius::same(12), PALETTE.surface);
+    }
+    ui.painter().galley(
+        cancel.center() - cancel_words.size() / 2.0,
+        cancel_words,
+        PALETTE.button,
+    );
+    let escape =
+        (typed.has_focus() || typed.lost_focus()) && ui.input(|i| i.key_pressed(egui::Key::Escape));
+    if pressed.clicked() || escape {
+        ui.data_mut(|d| d.remove::<String>(id));
+    } else {
+        ui.data_mut(|d| d.insert_temp(id, words));
+    }
+}
+
+/// What a page is known by when pinned: its ID, as its card's
+/// (`app::card_key`).
+fn page_key(route: &Route) -> Option<String> {
+    match route {
+        Route::Browse { id, .. } => Some(id.clone()),
+        Route::Liked => Some("VLLM".into()),
+        _ => None,
+    }
 }
 
 // ---- An artist ----
@@ -1781,7 +1978,7 @@ fn artist_header(
             } else {
                 "Subscribe"
             };
-            if theme::menu_item(ui, Icon::Artist, label).clicked() {
+            if theme::menu_item(ui, Icon::Subscribe, label).clicked() {
                 app.act(Action::ToggleSubscribe {
                     channel_id: channel.clone(),
                     subscribe: !subscribed,
@@ -1793,6 +1990,12 @@ fn artist_header(
                 ui,
                 format!("https://music.youtube.com/channel/{channel}"),
             );
+        }
+        // Pin to Listen again, as YouTube Music's ⋮ offers last.
+        if let (Some(pin), Some(key)) =
+            (header.menu().and_then(|m| m.pin.as_ref()), page_key(route))
+        {
+            widgets::pin_item(app, ui, &key, pin);
         }
     });
 }
@@ -2162,7 +2365,11 @@ fn section_block(
     let style = look.rows;
     // An album's own songs are numbered; shelves under it are not.
     let numbered = is_album(route) && section.title.is_empty();
-    widgets::rows(ui, style, tracks.len(), |ui, start| {
+    // "Find in playlist" keeps the songs it finds (each still plays the
+    // playlist from its own place).
+    let shown = found_songs(ui.ctx(), route, &tracks);
+    widgets::rows(ui, style, shown.len(), |ui, row| {
+        let start = shown[row];
         let track = tracks[start];
         let is_playing = playing == Some(track.video_id.as_str());
         let number = numbered.then_some(start + 1);
@@ -2170,6 +2377,26 @@ fn section_block(
             play_from(start)
         });
     });
+    // Nothing found: YouTube Music's words, 16 under the bar.
+    if shown.is_empty()
+        && !tracks.is_empty()
+        && let Some(words) = find_words(ui.ctx(), route)
+    {
+        ui.add_space(16.0);
+        theme::label(
+            ui,
+            &format!("No results for \"{}\"", words.trim()),
+            theme::regular(16.0),
+            PALETTE.text,
+        );
+        ui.add_space(1.0);
+        theme::label(
+            ui,
+            "Check the spelling, or try different words",
+            theme::regular(14.0),
+            PALETTE.text,
+        );
+    }
     // "Show all", right under the songs (an artist's top songs).
     if show_all
         && let Some(more) = &section.more

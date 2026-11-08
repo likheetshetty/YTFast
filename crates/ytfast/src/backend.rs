@@ -189,6 +189,16 @@ pub enum Request {
         playlist_id: Option<String>,
         queue: u64,
     },
+    /// A radio tuned by one of its chips ("Popular", "Deep cuts"...): its
+    /// list from the song playing. `queue` and `ticket` are given back
+    /// with the answer, so a late one is known.
+    TuneRadio {
+        video_id: String,
+        playlist_id: String,
+        params: Option<String>,
+        queue: u64,
+        ticket: u64,
+    },
     /// The songs of a playlist or album, to play it (or queue it).
     /// `ticket` is given back with the answer, so a late one is known.
     PlaylistQueue {
@@ -433,6 +443,18 @@ pub enum Event {
         queue: u64,
         /// The songs, and what they play from ("Playing from").
         result: Result<(Vec<Track>, Option<String>), String>,
+    },
+    /// A radio's chips, which came with its Up next (`queue` as asked).
+    QueueChips {
+        queue: u64,
+        chips: Vec<ytfast_core::read::QueueChip>,
+    },
+    /// A radio tuned by a chip: its songs from the song playing.
+    RadioTuned {
+        queue: u64,
+        ticket: u64,
+        playlist_id: String,
+        result: Result<Vec<Track>, String>,
     },
     PlaylistQueue {
         playlist_id: String,
@@ -922,6 +944,13 @@ async fn serve(
                     playlist_id,
                     queue,
                 } => up_next(&shared, video_id, playlist_id, queue).await,
+                Request::TuneRadio {
+                    video_id,
+                    playlist_id,
+                    params,
+                    queue,
+                    ticket,
+                } => tune_radio(&shared, video_id, playlist_id, params, queue, ticket).await,
                 Request::PlaylistQueue {
                     playlist_id,
                     mode,
@@ -1017,6 +1046,17 @@ fn failure_for(request: &Request) -> Option<Event> {
             video_id: video_id.clone(),
             playlist_id: playlist_id.clone(),
             queue: *queue,
+            result: Err(failed()),
+        },
+        Request::TuneRadio {
+            playlist_id,
+            queue,
+            ticket,
+            ..
+        } => Event::RadioTuned {
+            queue: *queue,
+            ticket: *ticket,
+            playlist_id: playlist_id.clone(),
             result: Err(failed()),
         },
         Request::PlaylistQueue {
@@ -1738,7 +1778,19 @@ async fn prepare(shared: &Shared, entry: u64, video_id: String, play: bool) {
 
 async fn up_next(shared: &Shared, video_id: String, playlist_id: Option<String>, queue: u64) {
     let result = if shared.demo {
-        Ok(demo::up_next(&video_id))
+        let (tracks, title) = demo::up_next(&video_id);
+        // A radio or a mix (`RD...`) has chips; a playlist or album none.
+        let radio = playlist_id.as_deref().is_none_or(|id| id.starts_with("RD"));
+        let chips = if radio {
+            demo::radio_chips(&video_id)
+        } else {
+            Vec::new()
+        };
+        Ok(ytfast_core::innertube::UpNext {
+            tracks,
+            title,
+            chips,
+        })
     } else {
         match shared.preparer().await {
             Some(p) => p
@@ -1749,10 +1801,49 @@ async fn up_next(shared: &Shared, video_id: String, playlist_id: Option<String>,
             None => Err("Not signed in.".into()),
         }
     };
+    // A radio's chips first, so they show with its songs.
+    if let Ok(up_next) = &result
+        && !up_next.chips.is_empty()
+    {
+        shared.send(Event::QueueChips {
+            queue,
+            chips: up_next.chips.clone(),
+        });
+    }
     shared.send(Event::UpNext {
         video_id,
         playlist_id,
         queue,
+        result: result.map(|up_next| (up_next.tracks, up_next.title)),
+    });
+}
+
+/// A radio tuned by one of its chips: one `next` request, as YouTube
+/// Music's own chip asks it.
+async fn tune_radio(
+    shared: &Shared,
+    video_id: String,
+    playlist_id: String,
+    params: Option<String>,
+    queue: u64,
+    ticket: u64,
+) {
+    let result = if shared.demo {
+        Ok(demo::tuned_radio(&video_id, &playlist_id))
+    } else {
+        match shared.preparer().await {
+            Some(p) => p
+                .session
+                .tuned_radio(&video_id, &playlist_id, params.as_deref())
+                .await
+                .map_err(|e| api_error(shared, e)),
+            None => Err("Not signed in.".into()),
+        }
+    };
+    shared.send(Event::RadioTuned {
+        queue,
+        ticket,
+        playlist_id,
         result,
     });
 }

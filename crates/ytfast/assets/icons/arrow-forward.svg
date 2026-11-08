@@ -1,2 +1,2 @@
-<!-- Material Symbols (Outlined, weight 400, 24): Google, Apache License 2.0. -->
-<svg fill="#ffffff" xmlns="http://www.w3.org/2000/svg" height="24" viewBox="0 -960 960 960" width="24"><path d="M647-440H160v-80h487L423-744l57-56 320 320-320 320-57-56 224-224Z"/></svg>
+<!-- YouTube Music's own icon (youtube_outline, arrow_right, 24 px), from fonts.gstatic.com, as its page draws it. -->
+<svg fill="#ffffff" xmlns="http://www.w3.org/2000/svg" height="24" viewBox="0 0 24 24" width="24"><path d="M12.293 4.293a1 1 0 000 1.414L17.586 11H4a1 1 0 000 2h13.586l-5.293 5.293a1 1 0 101.414 1.414L21.414 12l-7.707-7.707a1 1 0 00-1.414 0Z"/></svg>

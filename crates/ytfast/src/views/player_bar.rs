@@ -618,18 +618,19 @@ fn controls(app: &App, ui: &mut egui::Ui, shuffle: Rect) {
     let repeat = shuffle.translate(vec2(-48.0, 0.0));
     let volume_button = repeat.translate(vec2(-48.0, 0.0));
 
-    // Shuffle is a mode, white while on.
-    let (color, name) = if app.settings.shuffle {
-        (PALETTE.text, "Shuffle is on")
+    // Shuffle is a mode, white and filled while on (YouTube Music's
+    // SHUFFLE_FILLED); repeat too (LOOP_ACTIVE, and LOOP_ONE).
+    let (glyph, color, name) = if app.settings.shuffle {
+        (Icon::ShuffleOn, PALETTE.text, "Shuffle is on")
     } else {
-        (PALETTE.quiet, "Shuffle is off")
+        (Icon::Shuffle, PALETTE.quiet, "Shuffle is off")
     };
-    if bar_button(ui, shuffle, Icon::Shuffle, 24.0, 36.0, color, name).clicked() {
+    if bar_button(ui, shuffle, glyph, 24.0, 36.0, color, name).clicked() {
         app.act(Action::ShuffleQueue);
     }
     let (glyph, color, name) = match app.settings.repeat {
         Repeat::Off => (Icon::Repeat, PALETTE.quiet, "Repeat is off"),
-        Repeat::All => (Icon::Repeat, PALETTE.text, "Repeating the queue"),
+        Repeat::All => (Icon::RepeatOn, PALETTE.text, "Repeating the queue"),
         Repeat::One => (Icon::RepeatOne, PALETTE.text, "Repeating this song"),
     };
     if bar_button(ui, repeat, glyph, 24.0, 36.0, color, name).clicked() {

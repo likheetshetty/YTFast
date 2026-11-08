@@ -277,6 +277,18 @@ there, not in `App::ui`.
   requests) when an app asks; it answers HTTP/1.1. Its client is its own
   (`translate::client`, made the first time lyrics are translated); never
   hand it the shared download client.
+- **The icons are YouTube Music's own.** Draw them with
+  `theme::paint_icon`, which takes YouTube's 18 design at 18 and under
+  (`Icon::small`). A new one: take YouTube's file for that place (read
+  the page's `yt-icon`: fonts.gstatic.com
+  `youtube_outline_experimental/<name>/v<N>/<size>px.svg`, `youtube_fill_`
+  for a filled one), its 18 design too when a menu draws it, and add it to
+  `Icon` (and to `small`). They are Google's, not open: for the owner's
+  use only (THIRD-PARTY-NOTICES.txt says so).
+- **egui's `has_glyph` cannot see emoji.** It counts a character as
+  missing when it comes from the face that also draws its box "◻",
+  which is Noto Emoji: check what is drawn by its picture, as
+  `newer_emoji_are_drawn` (`theme.rs`) does.
 - **Fonts for other scripts load when needed.** `theme::ScriptFonts` adds
   the computer's fonts for Chinese, Arabic, the Indian scripts and so on
   (about 60 MB) only once some text needs them. Text that reaches the

@@ -24,9 +24,9 @@ pub use formats::{
 };
 pub use menu::{Credits, Feedback, Menu, Toggle, credits, menu_of};
 pub use page::{
-    Card, CardButton, CardLook, Header, HeaderButtons, Item, Page, PageKind, Section, Shape,
-    Target, Thumb, TopResult, more_items, page, queue_continuation, queue_title, radio_songs,
-    shelf_continuation, up_next,
+    Card, CardButton, CardLook, Header, HeaderButtons, Item, Page, PageKind, QueueChip, Section,
+    Shape, Target, Thumb, TopResult, more_items, page, queue_chips, queue_continuation,
+    queue_title, radio_songs, shelf_continuation, up_next,
 };
 pub use search::{SuggestedWords, Suggestions, search_suggestions};
 pub use song::{Rating, SongDetails, lyrics, song_details};
@@ -649,6 +649,18 @@ fn is_explicit(badges: &Value) -> bool {
             b.pointer("/musicInlineBadgeRenderer/icon/iconType")
                 .and_then(Value::as_str)
                 == Some("MUSIC_EXPLICIT_BADGE")
+        })
+    })
+}
+
+/// Whether badges (`subtitleBadges`) hold YouTube's "Pinned" (a pin, KEEP:
+/// pinned to Listen again).
+fn is_pinned(badges: &Value) -> bool {
+    badges.as_array().is_some_and(|all| {
+        all.iter().any(|b| {
+            b.pointer("/musicInlineBadgeRenderer/icon/iconType")
+                .and_then(Value::as_str)
+                == Some("KEEP")
         })
     })
 }

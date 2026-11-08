@@ -112,8 +112,10 @@ crates/ytfast/        the app: an egui window on fastframe
                       lyrics' words lit as sung and Translate
                       (lyric_lines), Up next, settings, the listener's
                       numbers (stats), dialogs, sign-in
-  assets/             icons (Google's Material Symbols, Apache 2.0), the
-                      Roboto font (OFL) and the app's own mark
+  assets/             icons (YouTube Music's own, from its web page, for
+                      the owner's use: not open; Radar's is Material
+                      Symbols'), the Roboto and Noto Emoji fonts (OFL)
+                      and the app's own mark
   build.rs            the icon and name in the Windows program
 crates/ytfast-check/  step 0: the guided check program
 crates/ytfast-release/ making a release: the signing key, the update
@@ -359,7 +361,22 @@ Paolino), as `audio.rs` does.
   `App.songs_saved`; a row taken off its page) and are put back on a
   refusal. Credits come from their page into a dialog (`read::credits`).
   The playing song's menu comes from its details when its row brought
-  none (`App::song_menus`). Download and Report are left out.
+  none (`App::song_menus`). Download and Report are left out. A
+  right-click on a playlist in the menu on the left opens its Library
+  card's menu (YTFast's own: YouTube Music has none there), every one
+  taken as in the library (`widgets::card_menu_in_library`); Liked
+  Music's has no Save to playlist or Share, as YouTube's. An album's or
+  playlist's header (read signed in, 8 November 2026): Edit (own) or
+  Save, Play, Share and ⋮, 16 apart; its ⋮ (`page::header_menu`):
+  Shuffle play, Find in playlist (own, and Liked Music), Start mix,
+  Play next, Add to queue, Save to playlist, Go to artist (an album),
+  Share, Delete playlist (own), Pin to Listen again, from the header's
+  own menu (`Header::menu`); an artist's ⋮ ends with Pin too. Find in
+  playlist is YouTube Music's find bar ("Find on this page", Cancel or
+  Esc closes it) over the songs, keeping those whose name, artists or
+  album hold its words (`page::found_songs`; the window's own state, not
+  the app's). A card pinned to Listen again shows YouTube's pin before
+  its subtitle (`CardLook::pinned`, under `App.pinned`).
 - Every song's row says whether the account likes it: a page's rows by
   their like button, Up next's by their menu's "Add to liked songs"
   (read on the owner's account, 11 October 2026: every row of Liked
@@ -472,10 +489,34 @@ Paolino), as `audio.rs` does.
   middle, zoomed, and takes the row's still when the video has none.
 - The interface font is Roboto, YouTube Music's own (Roboto Bold stands
   in for YouTube Sans, which may not be shipped), with Inter behind it for
-  any letter Roboto lacks. The computer's fonts for other scripts
-  (Chinese, Japanese, Korean, Arabic, the Indian scripts...; about 60 MB
-  on Windows) are read only once some text on screen needs one
-  (`theme::ScriptFonts`).
+  any letter Roboto lacks. Emoji are Google's Noto Emoji 3.002 (one
+  colour, as egui draws every emoji; emoji up to Unicode 15, such as 🪔),
+  behind them and ahead of egui's own older emoji font, which drew newer
+  emoji as empty boxes (`theme::noto_emoji`). The computer's fonts for
+  other scripts (Chinese, Japanese, Korean, Arabic, the Indian
+  scripts...; about 60 MB on Windows) are read only once some text on
+  screen needs one (`theme::ScriptFonts`).
+- The icons are YouTube Music's own (its web page's, from
+  fonts.gstatic.com, named after YouTube's icon for each place),
+  copied for the owner's use: they are Google's and come under no open
+  licence, unlike the rest. Drawn at 24, and in YouTube's own 18 design
+  at 18 and under where it has one (menus: `Icon::small`, chosen in
+  `theme::paint_icon`). As on YouTube Music, the menu on the left fills
+  the icon of the page showing, shuffle and repeat fill while on, and a
+  pinned list's badge is the filled pin. Radar's icon is Material
+  Symbols', the spinner Lucide's.
+- Up next's header has "Save" at its right (the queue, greyed-out songs
+  left out, to Save to playlist), and a radio's chips under it, as
+  YouTube Music's ("All", "Popular", "Discover", "Deep cuts", "2010s",
+  "J-pop"...: `read::queue_chips`, from its `next` reply). Another chip
+  tunes the radio: shown chosen at once, its list is asked for from the
+  song playing (`Request::TuneRadio`, one `next` request) and takes the
+  place of the songs still to come (songs lined up by hand stay, songs
+  already in the queue are not added again); more then come from the
+  tuned list (`Queue::source`). Tagged with the queue's generation and a
+  ticket: a late answer, or one for a queue replaced since, is dropped,
+  and a failure chooses the chip before again (`App::tune_radio`,
+  `App::radio_tuned`).
 - Long lists (a playlist, Liked Music) show their first songs at once and
   load the rest in the background (`Session::more_tracks`).
 - Home (and Explore, a mood's Home: `Route::shelves`) shows the shelves
@@ -1690,6 +1731,32 @@ menu, and Shuffle play starting a song of that artist with Shuffle lit.
 Not yet tested: with the owner's account (YouTube's real lists), and
 the Mac.
 
+Then (8 November 2026, version 1.10.0), at the owner's word, while
+GitHub had suspended their account (so nothing went to GitHub: it was
+committed on the laptop only, and put in place of the installed copy by
+hand; that copy was still 1.5.0, its updates from GitHub having
+stopped, which is why the owner never saw 1.9.0's Pin): more of YouTube
+Music, read on the owner's account in the built-in browser (only read:
+nothing changed or played; one radio's `next` reply asked for to see
+its chips). YouTube Music's own icons in place of Material Symbols, its
+18 designs in menus, filled for the page showing and for shuffle and
+repeat while on (the owner: "the symbols we use are completely
+different"); emoji newer than egui's own emoji font drawn (a Home
+shelf's "Diwali szn 🪔" showed boxes); a right-click on the playlists in
+the menu on the left; an album's and playlist's header and ⋮ as YouTube
+Music's (Share for every one, Start mix, Save to playlist, Go to artist,
+Pin, Find in playlist), Pin on an artist's ⋮, the pinned badge on
+cards; Up next's Save and a radio's chips (above). Tested on the owner's
+Windows laptop: the unit tests (449, among them each new emoji drawn in
+both looks' fonts and egui's own drawing the lamp as a box, the
+header's menu and a radio's chips read from YouTube's shapes, the pinned
+badge read, a chip tuning the radio with a late answer, an answer for a
+replaced queue and a failure, the menu's playlists' right-click menu,
+Up next's Save and chips, and an album's ⋮, Share and Find in playlist
+in a window drawn in a test). Not yet tested: with the owner's account
+(YouTube taking a chip's list and pins from a header, the badge on real
+cards), and the Mac.
+
 Where the look still differs from YouTube Music's (the rest is in
 `docs/look/gaps.md`): YouTube Sans is not shipped (Roboto Bold stands in);
 there is no Comments tab; back and forward arrows sit beside the account
@@ -1708,7 +1775,9 @@ hand; a liked song shows its filled thumb in Up next too; a song's menu
 has Play next first and Start mix third; a click that would replace two
 or more songs lined up by hand asks first; the menu on the left has
 YTFast's own Radar under Library (G then R), with its station's Play
-button, whose cards' menus offer "Not interested".
+button, whose cards' menus offer "Not interested"; its playlists open
+their menu on a right-click; the account's menu has only History,
+Settings and Sign out (YouTube Music's other entries open web pages).
 
 Tested earlier, in a cloud session: unit tests (cookie handling, request
 signature, page config, reading real saved replies, play reports, yt-dlp

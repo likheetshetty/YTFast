@@ -1448,7 +1448,7 @@ pub fn song_menu(app: &App, ui: &mut egui::Ui, track: &Track, place: Place) {
 
 /// "Pin to Listen again", or "Unpin from Listen again" for what is pinned
 /// (as chosen in this run, else as its menu said); `key` is what it is.
-fn pin_item(app: &App, ui: &mut egui::Ui, key: &str, pin: &ytfast_core::read::Toggle) {
+pub fn pin_item(app: &App, ui: &mut egui::Ui, key: &str, pin: &ytfast_core::read::Toggle) {
     let pinned = app.pinned.get(key).copied().unwrap_or(pin.on);
     let (icon, words) = if pinned {
         (Icon::Unpin, "Unpin from Listen again")
@@ -1565,8 +1565,14 @@ pub fn card_with_text(app: &App, ui: &mut egui::Ui, card: &Card, size: f32, text
         size
     };
     let title = theme::fit(ui, &card.title, theme::medium(text), PALETTE.text, size, 2);
-    // An explicit card's "E" (16, then 4) begins its subtitle's first line.
-    let badge = if card.look.explicit { 20.0 } else { 0.0 };
+    // A pinned card's pin (12, then 4) and an explicit card's "E" (16,
+    // then 4) begin its subtitle's first line. Pinned as chosen in this
+    // run, else as YouTube said.
+    let pinned = crate::app::card_key(card)
+        .and_then(|key| app.pinned.get(&key).copied())
+        .unwrap_or(card.look.pinned);
+    let pin = if pinned { 16.0 } else { 0.0 };
+    let badge = pin + if card.look.explicit { 20.0 } else { 0.0 };
     let subtitle = (!card.subtitle.is_empty()).then(|| {
         theme::fit_indented(
             ui,
@@ -1756,9 +1762,16 @@ pub fn card_with_text(app: &App, ui: &mut egui::Ui, card: &Card, size: f32, text
     }
     if let Some(subtitle) = subtitle {
         let at = place(&subtitle, top);
-        if badge > 0.0 {
-            // Centred on the first line (1.2 times the words' size).
-            explicit_badge(ui, pos2(at.x, at.y + (text * 1.2 - 16.0) / 2.0));
+        // Centred on the first line (1.2 times the words' size).
+        let line = text * 1.2;
+        if pinned {
+            // The filled pin, white@0.7 (YouTube's KEEP badge).
+            let spot =
+                Rect::from_min_size(pos2(at.x, at.y + (line - 12.0) / 2.0), Vec2::splat(12.0));
+            theme::paint_icon(ui, Icon::PinFilled, spot, 12.0, PALETTE.secondary);
+        }
+        if card.look.explicit {
+            explicit_badge(ui, pos2(at.x + pin, at.y + (line - 16.0) / 2.0));
         }
         ui.painter().galley(at, subtitle, PALETTE.secondary);
     }
@@ -1783,6 +1796,23 @@ pub fn card_with_text(app: &App, ui: &mut egui::Ui, card: &Card, size: f32, text
 /// the account's own (which are not saved to the library). An artist:
 /// Shuffle play, Start mix, Subscribe, Share, Pin to Listen again.
 pub fn card_menu(app: &App, ui: &mut egui::Ui, card: &Card) {
+    // As chosen in this run; else what the Library shows is saved.
+    let in_library = matches!(
+        app.route,
+        crate::backend::Route::Library | crate::backend::Route::LibraryAlbums
+    );
+    card_menu_with(app, ui, card, in_library);
+}
+
+/// A card's menu where every card is in the library (the menu on the
+/// left's playlists).
+pub fn card_menu_in_library(app: &App, ui: &mut egui::Ui, card: &Card) {
+    card_menu_with(app, ui, card, true);
+}
+
+/// A card's menu; `in_library` says whether a card not changed in this
+/// run is in the library.
+fn card_menu_with(app: &App, ui: &mut egui::Ui, card: &Card, in_library: bool) {
     if matches!(
         card.open,
         Some(Target::Watch {
@@ -1856,11 +1886,6 @@ pub fn card_menu(app: &App, ui: &mut egui::Ui, card: &Card) {
         // Mixes, Liked Music and the account's own playlists are not
         // saved to the library.
         if !own && !id.starts_with("RD") && id != "LM" && id != "SE" {
-            // As chosen in this run; else what the Library shows is saved.
-            let in_library = matches!(
-                app.route,
-                crate::backend::Route::Library | crate::backend::Route::LibraryAlbums
-            );
             let saved = app.saved.get(id).copied().unwrap_or(in_library);
             let what = if album { "album" } else { "playlist" };
             let (icon, label) = if saved {
@@ -1878,15 +1903,18 @@ pub fn card_menu(app: &App, ui: &mut egui::Ui, card: &Card) {
                 },
             );
         }
-        item(
-            ui,
-            Icon::SaveToPlaylist,
-            "Save to playlist",
-            Action::OpenDialog(crate::app::Dialog::SaveToPlaylist {
-                video_ids: Vec::new(),
-                source: Some(id.clone()),
-            }),
-        );
+        // Liked Music's menu has neither Save to playlist nor Share.
+        if id != "LM" {
+            item(
+                ui,
+                Icon::SaveToPlaylist,
+                "Save to playlist",
+                Action::OpenDialog(crate::app::Dialog::SaveToPlaylist {
+                    video_ids: Vec::new(),
+                    source: Some(id.clone()),
+                }),
+            );
+        }
     }
     // An artist's: YouTube's own lists, as its menu gives them (its page's
     // Shuffle and Mix are the same), first as in YouTube Music's menu.
@@ -1958,7 +1986,7 @@ pub fn card_menu(app: &App, ui: &mut egui::Ui, card: &Card) {
             .as_ref()
             .map(|id| format!("https://music.youtube.com/playlist?list={id}")),
     };
-    if let Some(link) = link {
+    if let Some(link) = link.filter(|_| playlist.as_deref() != Some("LM")) {
         share(app, ui, link);
     }
     if own && let Some(id) = &playlist {

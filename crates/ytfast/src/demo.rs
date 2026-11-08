@@ -321,7 +321,11 @@ fn card(title: &str, subtitle: &str, kind: PageKind) -> Item {
         } else {
             thumb(title)
         },
-        look: CardLook::default(),
+        // Liked Music is pinned, as YouTube Music's own is.
+        look: CardLook {
+            pinned: title == "Liked Music",
+            ..CardLook::default()
+        },
         round: kind == PageKind::Artist,
         open: Some(Target::Browse {
             id,
@@ -1600,6 +1604,48 @@ pub fn up_next(key: &str) -> (Vec<Track>, Option<String>) {
     // A fan's video among them, as there often is.
     songs[2] = fan_video(start + 2);
     (songs, title)
+}
+
+/// The chips over a radio's Up next, as YouTube Music's (made up: the
+/// lists they play are the demo's own).
+pub fn radio_chips(key: &str) -> Vec<ytfast_core::read::QueueChip> {
+    [
+        "All",
+        "Popular",
+        "Discover",
+        "Deep cuts",
+        "Pump-up",
+        "Chill",
+    ]
+    .iter()
+    .enumerate()
+    .map(|(n, title)| ytfast_core::read::QueueChip {
+        title: (*title).to_string(),
+        selected: n == 0,
+        playlist_id: format!("RDATdemo{n}{key}"),
+        params: None,
+    })
+    .collect()
+}
+
+/// A radio tuned by one of [`radio_chips`]: the song playing, then songs
+/// of its own for each chip.
+pub fn tuned_radio(key: &str, playlist_id: &str) -> Vec<Track> {
+    let chip = playlist_id
+        .strip_prefix("RDATdemo")
+        .and_then(|rest| rest.chars().next())
+        .and_then(|c| c.to_digit(10))
+        .unwrap_or(0) as usize;
+    let start = (seed(key) % 24) as usize + chip * 5;
+    let playing = SONGS
+        .iter()
+        .enumerate()
+        .find(|(i, _)| format!("demo{i:07}") == key)
+        .map(|(i, _)| song(i));
+    playing
+        .into_iter()
+        .chain((start..start + 12).map(song))
+        .collect()
 }
 
 /// A made-up cover: two colours from the name, as a diagonal gradient; a

@@ -416,17 +416,22 @@ pub fn display2(window: f32) -> f32 {
 }
 
 fastframe_icons::icons! {
-    /// Every icon the window draws: Google's Material Symbols (Outlined,
-    /// weight 400; solid where YouTube Music's are, such as play and
-    /// pause), the family YouTube Music's own icons come from.
+    /// Every icon the window draws: YouTube Music's own (its web page's
+    /// icons, from fonts.gstatic.com, each named after the icon YouTube
+    /// names for that place: TAB_HOME, MIX, QUEUE_PLAY_NEXT...), drawn at
+    /// 24, with the 18 design YouTube draws in menus where it has one
+    /// ([`Icon::small`]). Radar's is Material Symbols', the spinner
+    /// Lucide's.
     pub enum Icon {
         prefix: "ytfast-icon-",
         directory: "../assets/icons/",
         Menu => "menu",
-        /// The menu's three, as YouTube Music draws them whether their page
-        /// is open or not: a solid house, a ring compass, a bookmark.
-        Home => "home-fill",
+        /// The menu's three: an outline, filled for the page showing
+        /// (YouTube Music's TAB_HOME, TAB_EXPLORE, TAB_BOOKMARK).
+        Home => "home",
+        HomeFilled => "home-fill",
         Explore => "explore",
+        ExploreFilled => "explore-fill",
         Library => "bookmark",
         /// YTFast's own fourth: Radar's.
         Radar => "radar",
@@ -442,8 +447,12 @@ fastframe_icons::icons! {
         Pause => "pause",
         SkipBack => "skip-previous",
         SkipForward => "skip-next",
+        /// Shuffle and repeat, filled while on (YouTube Music's
+        /// SHUFFLE_FILLED and LOOP_ACTIVE); one song repeating is LOOP_ONE.
         Shuffle => "shuffle",
+        ShuffleOn => "shuffle-fill",
         Repeat => "repeat",
+        RepeatOn => "repeat-fill",
         RepeatOne => "repeat-one",
         Volume => "volume",
         Muted => "volume-off",
@@ -455,12 +464,14 @@ fastframe_icons::icons! {
         Plus => "add",
         Check => "check",
         Pin => "pin",
+        /// The "Pinned" badge (a card's, Liked Music's in the menu).
+        PinFilled => "pin-fill",
         /// A cover still on its way.
         Music => "music-note",
         /// Lucide's, until YouTube Music's spinner is copied.
         Loading => "loader-circle",
-        // Menus' icons, each standing for the icon YouTube names for that
-        // entry (MIX, QUEUE_PLAY_NEXT, ADD_TO_REMOTE_QUEUE...).
+        // Menus' icons, each the icon YouTube names for that entry (MIX,
+        // QUEUE_PLAY_NEXT, ADD_TO_REMOTE_QUEUE...).
         Mix => "mix",
         PlayNext => "queue-play-next",
         AddToQueue => "add-to-queue",
@@ -511,6 +522,100 @@ fastframe_icons::icons! {
         DismissQueue => "clear-all",
         /// An artist's "Subscribe" and "Unsubscribe" (SUBSCRIBE).
         Subscribe => "subscriptions",
+        // The 18 designs YouTube draws at 18 (menus, the search box):
+        // drawn in place of the 24 ones by `paint_icon` ([`Icon::small`]).
+        Library18 => "bookmark-18",
+        SavedToLibrary18 => "bookmark-fill-18",
+        Search18 => "search-18",
+        Close18 => "close-18",
+        Forward18 => "chevron-right-18",
+        Play18 => "play-18",
+        Shuffle18 => "shuffle-18",
+        ThumbsUp18 => "thumb-up-18",
+        ThumbsUpFilled18 => "thumb-up-fill-18",
+        ThumbsDown18 => "thumb-down-18",
+        MoreVertical18 => "more-vert-18",
+        Plus18 => "add-18",
+        Check18 => "check-18",
+        Pin18 => "pin-18",
+        Unpin18 => "keep-off-18",
+        Mix18 => "mix-18",
+        SaveToPlaylist18 => "playlist-add-18",
+        Album18 => "album-18",
+        Artist18 => "artist-18",
+        Share18 => "share-18",
+        RemoveFromQueue18 => "remove-from-queue-18",
+        RemoveFromPlaylist18 => "playlist-remove-18",
+        Edit18 => "edit-18",
+        Delete18 => "delete-18",
+        Settings18 => "settings-18",
+        LogOut18 => "logout-18",
+        AccountBox18 => "account-box-18",
+        Paid18 => "paid-18",
+        Policy18 => "policy-18",
+        Help18 => "help-18",
+        Link18 => "link-18",
+        Lock18 => "lock-18",
+        DropDown18 => "arrow-drop-down-18",
+        ExpandMore18 => "expand-more-18",
+        Sort18 => "sort-18",
+        NotInterested18 => "block-18",
+        Credits18 => "group-18",
+        RemoveFromHistory18 => "delete-history-18",
+        NotRecommended18 => "do-not-disturb-on-18",
+        DismissQueue18 => "clear-all-18",
+    }
+}
+
+impl Icon {
+    /// The design YouTube draws at 18 and under (menus, the search box),
+    /// where it has one: its lines as thick at 18 as the 24 design's at
+    /// 24. The icon itself otherwise (YouTube draws Play next's and Add
+    /// to queue's 24 designs at 18).
+    pub fn small(self) -> Self {
+        match self {
+            Self::Library => Self::Library18,
+            Self::SavedToLibrary => Self::SavedToLibrary18,
+            Self::Search => Self::Search18,
+            Self::Close => Self::Close18,
+            Self::Forward => Self::Forward18,
+            Self::Play => Self::Play18,
+            Self::Shuffle => Self::Shuffle18,
+            Self::ThumbsUp => Self::ThumbsUp18,
+            Self::ThumbsUpFilled => Self::ThumbsUpFilled18,
+            Self::ThumbsDown => Self::ThumbsDown18,
+            Self::MoreVertical => Self::MoreVertical18,
+            Self::Plus => Self::Plus18,
+            Self::Check => Self::Check18,
+            Self::Pin => Self::Pin18,
+            Self::Unpin => Self::Unpin18,
+            Self::Mix => Self::Mix18,
+            Self::SaveToPlaylist => Self::SaveToPlaylist18,
+            Self::Album => Self::Album18,
+            Self::Artist => Self::Artist18,
+            Self::Share => Self::Share18,
+            Self::RemoveFromQueue => Self::RemoveFromQueue18,
+            Self::RemoveFromPlaylist => Self::RemoveFromPlaylist18,
+            Self::Edit => Self::Edit18,
+            Self::Delete => Self::Delete18,
+            Self::Settings => Self::Settings18,
+            Self::LogOut => Self::LogOut18,
+            Self::AccountBox => Self::AccountBox18,
+            Self::Paid => Self::Paid18,
+            Self::Policy => Self::Policy18,
+            Self::Help => Self::Help18,
+            Self::Link => Self::Link18,
+            Self::Lock => Self::Lock18,
+            Self::DropDown => Self::DropDown18,
+            Self::ExpandMore => Self::ExpandMore18,
+            Self::Sort => Self::Sort18,
+            Self::NotInterested => Self::NotInterested18,
+            Self::Credits => Self::Credits18,
+            Self::RemoveFromHistory => Self::RemoveFromHistory18,
+            Self::NotRecommended => Self::NotRecommended18,
+            Self::DismissQueue => Self::DismissQueue18,
+            other => other,
+        }
     }
 }
 
@@ -594,6 +699,7 @@ fn font_definitions(
     inter_first: bool,
 ) -> egui::FontDefinitions {
     let mut fonts = fastframe_fonts::FontSetup::default()
+        .companion("noto-emoji", noto_emoji())
         .system_fallbacks(scripts)
         .definitions();
     if inter_first {
@@ -607,6 +713,21 @@ fn font_definitions(
 
 /// Roboto, YouTube Music's font, at its regular weight.
 static ROBOTO_REGULAR: &[u8] = include_bytes!("../assets/fonts/Roboto-Regular.ttf");
+
+/// Google's Noto Emoji 3.002, in one colour as egui draws every emoji, at
+/// its regular weight (made from its variable font, 887 KB): emoji up to
+/// Unicode 15, such as 🪔 (2019), which egui's own emoji font (older) drew
+/// as empty boxes in shelf titles. Behind the interface font, ahead of
+/// egui's own; drawn at 0.81 of the size, as egui draws its own.
+fn noto_emoji() -> Arc<egui::FontData> {
+    static NOTO_EMOJI: &[u8] = include_bytes!("../assets/fonts/NotoEmoji-Regular.ttf");
+    Arc::new(
+        egui::FontData::from_static(NOTO_EMOJI).tweak(egui::FontTweak {
+            scale: 0.81,
+            ..Default::default()
+        }),
+    )
+}
 
 /// Inter on Roboto's lines, for the Dynamic Background theme: the same
 /// letters, with Roboto's ascent, descent and line gap written into its
@@ -901,8 +1022,8 @@ fn may_need_script_fonts(c: char) -> bool {
                 // Variation selectors, and the byte order mark.
                 | 0xFE00..=0xFE0F
                 | 0xFEFF
-                // Emoji, in egui's own emoji font, and the tags in flag
-                // emoji.
+                // Emoji, in Noto Emoji (and egui's own emoji font), and
+                // the tags in flag emoji.
                 | 0x1F000..=0x1FAFF
                 | 0xE0000..=0xE007F
         )
@@ -1256,6 +1377,8 @@ pub fn paint_logo(ui: &egui::Ui, rect: Rect) {
 
 pub fn paint_icon(ui: &egui::Ui, icon: Icon, rect: Rect, size: f32, tint: Color32) {
     let icon_rect = Rect::from_center_size(rect.center(), Vec2::splat(size));
+    // YouTube's 18 designs at 18 and under, as its page draws them.
+    let icon = if size < 19.0 { icon.small() } else { icon };
     icon.image(tint, size).paint_at(ui, icon_rect);
 }
 
@@ -1650,6 +1773,84 @@ mod tests {
         };
         assert_eq!(first(false), "roboto");
         assert_eq!(first(true), fastframe_fonts::INTER_REGULAR);
+    }
+
+    /// Emoji newer than egui's own emoji font (🪔, 2019, in a Home shelf's
+    /// title, "Diwali szn 🪔", showed as empty boxes) are drawn at every
+    /// weight, in each look's fonts, without the computer's fonts; and a
+    /// line with them is as tall as one without. (egui's `has_glyph` cannot
+    /// tell: it takes whatever the face drawing its box "◻" draws, Noto
+    /// Emoji's, for missing.)
+    #[test]
+    fn newer_emoji_are_drawn() {
+        #[derive(Debug, PartialEq)]
+        enum Drawn {
+            Picture,
+            Nothing,
+            Box,
+        }
+        // What each character is drawn as, by its picture in the fonts'
+        // atlas: a character no font has gets the box's.
+        let pictures = |fonts: egui::FontDefinitions, font: FontId, text: &str| {
+            let ctx = egui::Context::default();
+            ctx.set_fonts(fonts);
+            let mut found = Vec::new();
+            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                ui.fonts_mut(|f| {
+                    let missing =
+                        f.layout_no_wrap("\u{10FFFD}".into(), font.clone(), Color32::WHITE);
+                    let missing = missing.rows[0].glyphs[0].uv_rect;
+                    let line = f.layout_no_wrap(text.into(), font.clone(), Color32::WHITE);
+                    let plain = f.layout_no_wrap("Diwali szn".into(), font.clone(), Color32::WHITE);
+                    found = line.rows[0]
+                        .glyphs
+                        .iter()
+                        .map(|g| {
+                            let drawn = if g.uv_rect == missing {
+                                Drawn::Box
+                            } else if g.uv_rect.size.x > 0.0 {
+                                Drawn::Picture
+                            } else {
+                                Drawn::Nothing
+                            };
+                            (g.chr, drawn)
+                        })
+                        .collect();
+                    assert_eq!(line.size().y, plain.size().y, "as tall: {text}");
+                });
+            });
+            output.textures_delta.clear();
+            found
+        };
+        let rendering = fastframe_text::detect();
+        let emoji = "🪔🧨🫠🫨✨🔥";
+        for inter_first in [false, true] {
+            for font in [regular(14.0), medium(14.0), bold(14.0)] {
+                let ours = font_definitions(rendering, false, inter_first);
+                for (c, drawn) in pictures(ours, font.clone(), emoji) {
+                    assert_eq!(drawn, Drawn::Picture, "{c} (Inter first: {inter_first})");
+                }
+            }
+        }
+        // The variation selector after an emoji ("✨️") is drawn as
+        // nothing, not as the box.
+        let ours = font_definitions(rendering, false, false);
+        let found = pictures(ours, regular(14.0), "✨\u{FE0F}");
+        assert!(
+            !found.iter().any(|(_, drawn)| *drawn == Drawn::Box),
+            "{found:?}"
+        );
+        let seen = found.iter().filter(|(_, d)| *d == Drawn::Picture).count();
+        assert_eq!(seen, 1, "{found:?}");
+        // egui's own emoji font draws the lamp as the box.
+        let mut egui_own = fastframe_fonts::FontSetup::default()
+            .system_fallbacks(false)
+            .definitions();
+        rendering.apply_to(&mut egui_own);
+        assert_eq!(
+            pictures(egui_own, regular(14.0), "🪔"),
+            [('🪔', Drawn::Box)]
+        );
     }
 
     /// Dynamic Background's Inter keeps its letters but takes Roboto's

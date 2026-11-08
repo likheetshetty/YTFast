@@ -4,7 +4,7 @@
 //! strip of icons.
 
 use egui::{Align2, CornerRadius, Frame, Rect, Sense, Vec2, pos2, vec2};
-use ytfast_core::read::{Item, Target, Thumb};
+use ytfast_core::read::{Card, CardLook, Item, PageKind, Target};
 
 use crate::app::{Action, App, Dialog, Loadable};
 use crate::backend::Route;
@@ -20,13 +20,23 @@ pub fn width(app: &App) -> f32 {
     }
 }
 
-const PAGES: [(Icon, &str, Route); 4] = [
-    (Icon::Home, "Home", Route::Home),
-    (Icon::Explore, "Explore", Route::Explore),
-    (Icon::Library, "Library", Route::LibraryRecent),
+/// Each page's icon, and its icon while that page shows (YouTube Music
+/// fills the one showing).
+const PAGES: [((Icon, Icon), &str, Route); 4] = [
+    ((Icon::Home, Icon::HomeFilled), "Home", Route::Home),
+    (
+        (Icon::Explore, Icon::ExploreFilled),
+        "Explore",
+        Route::Explore,
+    ),
+    (
+        (Icon::Library, Icon::SavedToLibrary),
+        "Library",
+        Route::LibraryRecent,
+    ),
     // YTFast's own recommendations, apart from YouTube's (the owner's
     // choice, 20 October 2026).
-    (Icon::Radar, "Radar", Route::Radar),
+    ((Icon::Radar, Icon::Radar), "Radar", Route::Radar),
 ];
 
 pub fn show(app: &App, ui: &mut egui::Ui) {
@@ -109,29 +119,36 @@ pub fn show(app: &App, ui: &mut egui::Ui) {
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = 0.0;
-                    playlist_item(app, ui, "Liked Music", "Auto playlist", None, Route::Liked);
-                    if let Some(Loadable::Ready(page)) = app.pages.get(&Route::Library) {
-                        for section in &page.sections {
-                            for item in &section.items {
-                                let Item::Card(card) = item else { continue };
-                                let Some(Target::Browse { id, params, .. }) = &card.open else {
-                                    continue;
-                                };
-                                // Liked Music is already listed first.
-                                if id == "VLLM" {
-                                    continue;
-                                }
-                                let route = Route::browse(id.clone(), params.clone());
-                                playlist_item(
-                                    app,
-                                    ui,
-                                    &card.title,
-                                    &card.subtitle,
-                                    card.thumbnail.as_ref(),
-                                    route,
-                                );
-                            }
+                    let library = match app.pages.get(&Route::Library) {
+                        Some(Loadable::Ready(page)) => Some(page),
+                        _ => None,
+                    };
+                    let cards = library
+                        .into_iter()
+                        .flat_map(|page| &page.sections)
+                        .flat_map(|section| &section.items)
+                        .filter_map(|item| match item {
+                            Item::Card(card) => Some(card),
+                            _ => None,
+                        });
+                    // Liked Music first, with its card's menu once the
+                    // Library has come (its pin).
+                    let liked = cards
+                        .clone()
+                        .find(|card| browse_id(card) == Some("VLLM"))
+                        .cloned()
+                        .unwrap_or_else(liked_music);
+                    playlist_item(app, ui, &liked, Route::Liked);
+                    for card in cards {
+                        let Some(Target::Browse { id, params, .. }) = &card.open else {
+                            continue;
+                        };
+                        // Liked Music is already listed first.
+                        if id == "VLLM" {
+                            continue;
                         }
+                        let route = Route::browse(id.clone(), params.clone());
+                        playlist_item(app, ui, card, route);
                     }
                     ui.add_space(8.0);
                 });
@@ -169,7 +186,7 @@ fn showing(app: &App, route: &Route) -> bool {
 }
 
 /// Home, Explore, Library: an icon and a name, 48 high.
-fn nav_item(app: &App, ui: &mut egui::Ui, icon: Icon, text: &str, route: Route) {
+fn nav_item(app: &App, ui: &mut egui::Ui, icons: (Icon, Icon), text: &str, route: Route) {
     let (slot, _) = ui.allocate_exact_size(vec2(ui.available_width(), 48.0), Sense::hover());
     let premium = theme::premium();
     let rect = slot.shrink2(if premium {
@@ -186,6 +203,7 @@ fn nav_item(app: &App, ui: &mut egui::Ui, icon: Icon, text: &str, route: Route) 
         pos2(rect.left() + 16.0, rect.center().y - 12.0),
         Vec2::splat(24.0),
     );
+    let icon = if lit { icons.1 } else { icons.0 };
     theme::paint_icon(ui, icon, icon_rect, 24.0, PALETTE.text);
     // 16/400, and 500 for the page showing (Premium: 15, the others
     // quieter).
@@ -214,17 +232,19 @@ fn nav_item(app: &App, ui: &mut egui::Ui, icon: Icon, text: &str, route: Route) 
 
 /// The same pages with the menu closed: entries 56×65 one under another,
 /// the icon 24 from 12 in, 5 under it the name 10/500.
-fn mini_item(app: &App, ui: &mut egui::Ui, icon: Icon, text: &str, route: Route) {
+fn mini_item(app: &App, ui: &mut egui::Ui, icons: (Icon, Icon), text: &str, route: Route) {
     let (slot, _) = ui.allocate_exact_size(vec2(ui.available_width(), 65.0), Sense::hover());
     let rect = slot.shrink2(vec2(8.0, 0.0));
     let response = ui.interact(rect, ui.id().with(("mini", text)), Sense::click());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, text));
     theme::pointing(ui, &response);
-    entry_fill(ui, rect, showing(app, &route), lit_by(&response));
+    let lit = showing(app, &route);
+    entry_fill(ui, rect, lit, lit_by(&response));
     let icon_rect = Rect::from_min_size(
         pos2(rect.center().x - 12.0, rect.top() + 12.0),
         Vec2::splat(24.0),
     );
+    let icon = if lit { icons.1 } else { icons.0 };
     theme::paint_icon(ui, icon, icon_rect, 24.0, PALETTE.text);
     ui.painter().text(
         pos2(rect.center().x, rect.top() + 47.0),
@@ -280,17 +300,44 @@ fn new_playlist(app: &App, ui: &mut egui::Ui) {
     }
 }
 
+/// A card's page (`VL...` for a playlist), when it opens one.
+fn browse_id(card: &Card) -> Option<&str> {
+    match &card.open {
+        Some(Target::Browse { id, .. }) => Some(id),
+        _ => None,
+    }
+}
+
+/// Liked Music, before the Library's own card for it has come: no pin to
+/// offer yet (its token comes with that card).
+fn liked_music() -> Card {
+    Card {
+        title: "Liked Music".into(),
+        subtitle: "Auto playlist".into(),
+        thumbnail: None,
+        round: false,
+        open: Some(Target::Browse {
+            id: "VLLM".into(),
+            kind: PageKind::Playlist,
+            params: None,
+        }),
+        play: Some(Target::Watch {
+            video_id: None,
+            playlist_id: Some("LM".into()),
+        }),
+        podcast: None,
+        look: CardLook::default(),
+        menu: None,
+    }
+}
+
 /// A playlist: its name over a quieter line (who made it), 56 high
 /// (measured signed in: padding 4 16, the two lines centred). Premium: its
-/// cover and its name, 52 high, who made it under the pointer.
-fn playlist_item(
-    app: &App,
-    ui: &mut egui::Ui,
-    title: &str,
-    subtitle: &str,
-    thumbnail: Option<&Thumb>,
-    route: Route,
-) {
+/// cover and its name, 52 high, who made it under the pointer. A right
+/// click opens its card's menu, as in the Library (YTFast's own: YouTube
+/// Music's menu has none).
+fn playlist_item(app: &App, ui: &mut egui::Ui, card: &Card, route: Route) {
+    let (title, subtitle, thumbnail) = (&card.title, &card.subtitle, card.thumbnail.as_ref());
     let premium = theme::premium();
     let height = if premium { 52.0 } else { 56.0 };
     let (slot, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
@@ -301,6 +348,8 @@ fn playlist_item(
     let response = ui.interact(rect, ui.id().with(("playlist", &route)), Sense::click());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, title));
     theme::pointing(ui, &response);
+    // Every playlist here is in the library.
+    theme::context_menu(&response).show(|ui| widgets::card_menu_in_library(app, ui, card));
     let hovered = ui.rect_contains_pointer(rect);
     entry_fill(
         ui,
@@ -393,8 +442,9 @@ fn playlist_item(
     let mut below = pos2(left, rect.top() + 31.3);
     let mut below_width = width;
     if route == Route::Liked {
+        // Its "Pinned" badge: the filled pin, white@0.7 (KEEP).
         let pin = Rect::from_min_size(below + vec2(0.0, 1.2), Vec2::splat(12.0));
-        theme::paint_icon(ui, Icon::Pin, pin, 12.0, PALETTE.secondary);
+        theme::paint_icon(ui, Icon::PinFilled, pin, 12.0, PALETTE.secondary);
         below.x += 16.0;
         below_width -= 16.0;
     }

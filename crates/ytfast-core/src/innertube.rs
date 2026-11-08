@@ -64,6 +64,15 @@ pub struct TrackPage {
     pub flags: AccountFlags,
 }
 
+/// What plays after a song ([`Session::up_next`]): the songs, what they
+/// play from ("Playing from"), and a radio's chips to tune it.
+#[derive(Clone, Debug, Default)]
+pub struct UpNext {
+    pub tracks: Vec<Track>,
+    pub title: Option<String>,
+    pub chips: Vec<read::QueueChip>,
+}
+
 /// Reads the sign-in again from where it first came (the browser). `None`
 /// when it cannot be read, or when the browser is signed out too.
 pub type Renewer = Arc<dyn Fn() -> Renewing + Send + Sync>;
@@ -572,10 +581,30 @@ impl Session {
         &self,
         video_id: &str,
         playlist_id: Option<&str>,
-    ) -> Result<(Vec<Track>, Option<String>), ApiError> {
+    ) -> Result<UpNext, ApiError> {
         let body = next_body(video_id, playlist_id);
         let reply = self.call("next", body).await?;
-        Ok((read::up_next(&reply), read::queue_title(&reply)))
+        Ok(UpNext {
+            tracks: read::up_next(&reply),
+            title: read::queue_title(&reply),
+            chips: read::queue_chips(&reply),
+        })
+    }
+
+    /// A radio tuned by one of its chips ([`read::QueueChip`]): its list
+    /// from the song playing (which comes first), as YouTube Music asks
+    /// for it when a chip is chosen.
+    pub async fn tuned_radio(
+        &self,
+        video_id: &str,
+        playlist_id: &str,
+        params: Option<&str>,
+    ) -> Result<Vec<Track>, ApiError> {
+        let mut body = next_body(video_id, Some(playlist_id));
+        if let Some(params) = params {
+            body["params"] = json!(params);
+        }
+        Ok(read::up_next(&self.call("next", body).await?))
     }
 
     /// A song's radio as Radar takes it: the same request as its Up next,

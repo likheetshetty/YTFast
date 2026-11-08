@@ -157,11 +157,15 @@ theme for Better Lyrics (MIT). Lyrics come partly from
 (MIT). Music videos are decoded by
 [rusty_h264](https://github.com/remade-with-rust/rusty_h264) (BSD
 2-Clause), with SIMD kernels from
-[OpenH264](https://github.com/cisco/openh264) (BSD 2-Clause). Icons are Google's
+[OpenH264](https://github.com/cisco/openh264) (BSD 2-Clause). Icons are
+YouTube Music's own (Google's, copied from its web page for the owner's
+own use, under no open licence), with Radar's from Google's
 [Material Symbols](https://fonts.google.com/icons) (Apache 2.0) and
-[Lucide](https://lucide.dev) (ISC); the fonts are
-[Roboto](https://github.com/googlefonts/roboto-classic) and
-[Inter](https://github.com/rsms/inter) (SIL Open Font License). Their
+[Lucide](https://lucide.dev)'s spinner (ISC); the fonts are
+[Roboto](https://github.com/googlefonts/roboto-classic),
+[Inter](https://github.com/rsms/inter) and
+[Noto Emoji](https://github.com/googlefonts/noto-emoji) (SIL Open Font
+License). Their
 licence texts, and those of the Rust libraries YTFast is built from, are in
 [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt), which comes with every
 download.
