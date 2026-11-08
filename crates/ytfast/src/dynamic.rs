@@ -62,6 +62,7 @@ pub const PALETTE: Palette = Palette {
     thumb: white(38),
     hint: white(179),
     button: Color32::from_rgb(0xf1, 0xf1, 0xf1),
+    ink: Color32::from_rgb(0x03, 0x03, 0x03),
 };
 
 /// `--radius-art`: small covers (the player bar's, a menu's).
@@ -617,7 +618,11 @@ pub fn save_theme<S: serde::Serializer>(
 ) -> Result<S::Ok, S::Error> {
     use serde::Serialize;
     match theme {
-        theme::Theme::DynamicBackground => theme::Theme::YouTubeMusic.serialize(serializer),
+        // Better Lyrics' looks too (`Settings::store_look`).
+        theme::Theme::DynamicBackground
+        | theme::Theme::AppleMusicRefine
+        | theme::Theme::GlassyBlur
+        | theme::Theme::Darky => theme::Theme::YouTubeMusic.serialize(serializer),
         other => other.serialize(serializer),
     }
 }
@@ -746,6 +751,20 @@ mod tests {
             let saved = serde_json::to_string(&plain).expect("settings save");
             let again: Settings = serde_json::from_str(&saved).expect("settings load");
             assert_eq!(again.loaded().theme, theme);
+        }
+        // Better Lyrics' looks are saved the same way, and read back.
+        for look in [Theme::AppleMusicRefine, Theme::GlassyBlur, Theme::Darky] {
+            let mut worn = Settings {
+                theme: look,
+                ..Settings::default()
+            };
+            worn.for_saving();
+            let saved = serde_json::to_string(&worn).expect("settings save");
+            let older: OlderSettings =
+                serde_json::from_str(&saved).expect("an older build reads it");
+            assert!(matches!(older.theme, OlderTheme::YouTubeMusic));
+            let again: Settings = serde_json::from_str(&saved).expect("settings load");
+            assert_eq!(again.loaded().theme, look);
         }
         let older_file = r#"{"volume":0.5,"theme":"Premium"}"#;
         let again = serde_json::from_str::<Settings>(older_file)

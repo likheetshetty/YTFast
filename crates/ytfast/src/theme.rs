@@ -20,10 +20,67 @@ pub enum Theme {
     /// The playing song's cover, blurred and slowly moving, behind the
     /// whole window, with glass over it (`crate::dynamic`).
     DynamicBackground,
+    /// Better Lyrics' "Apple Music Refine" (ankit008-mishra) over YouTube
+    /// Music's look: the cover behind every page, floating bars, SF Pro
+    /// (`crate::better_lyrics`).
+    AppleMusicRefine,
+    /// Better Lyrics' "Glassy Blur" (ankit008-mishra) over YouTube Music's
+    /// look (`crate::better_lyrics`).
+    GlassyBlur,
+    /// Better Lyrics' "Darky" (ankit008-mishra) over YouTube Music's look
+    /// (`crate::better_lyrics`).
+    Darky,
+}
+
+/// The font a look sets its words in.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Face {
+    /// Roboto, YouTube Music's.
+    #[default]
+    Roboto,
+    /// Inter on Roboto's lines (Dynamic Background).
+    Inter,
+    /// SF Pro Display Bold for every weight, on Roboto's lines (the Better
+    /// Lyrics looks).
+    SfPro,
 }
 
 impl Theme {
-    pub const ALL: [Self; 3] = [Self::YouTubeMusic, Self::Premium, Self::DynamicBackground];
+    pub const ALL: [Self; 6] = [
+        Self::YouTubeMusic,
+        Self::Premium,
+        Self::DynamicBackground,
+        Self::AppleMusicRefine,
+        Self::GlassyBlur,
+        Self::Darky,
+    ];
+
+    /// Its ID in Better Lyrics' theme store, for a look from there: how it
+    /// is saved (`Settings::store_look`).
+    pub fn store_id(self) -> Option<&'static str> {
+        match self {
+            Self::AppleMusicRefine => Some("apple-music-v3"),
+            Self::GlassyBlur => Some("glassy-blur"),
+            Self::Darky => Some("darky"),
+            Self::YouTubeMusic | Self::Premium | Self::DynamicBackground => None,
+        }
+    }
+
+    /// The look from Better Lyrics' theme store with this ID.
+    pub fn from_store_id(id: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|look| look.store_id() == Some(id))
+    }
+
+    /// The font it sets its words in.
+    pub fn face(self) -> Face {
+        match self {
+            Self::DynamicBackground => Face::Inter,
+            Self::AppleMusicRefine | Self::GlassyBlur | Self::Darky => Face::SfPro,
+            Self::YouTubeMusic | Self::Premium => Face::Roboto,
+        }
+    }
 
     /// Its name, and what it is, as Settings lists it.
     pub fn words(self) -> (&'static str, &'static str) {
@@ -36,6 +93,15 @@ impl Theme {
             Self::Premium => (
                 "Premium",
                 "Charcoal and rounder, the playing song's colours behind its page",
+            ),
+            Self::AppleMusicRefine => (
+                "Apple Music Refine",
+                "Better Lyrics' theme: the song's cover behind it all, floating bars",
+            ),
+            Self::GlassyBlur => ("Glassy Blur", "Better Lyrics' theme: glass and blur"),
+            Self::Darky => (
+                "Darky",
+                "Better Lyrics' theme: dark, with Apple's player bar",
             ),
         }
     }
@@ -60,6 +126,27 @@ pub fn premium() -> bool {
 /// Whether the Dynamic Background theme is being drawn.
 pub fn dynamic() -> bool {
     CURRENT.get() == Theme::DynamicBackground
+}
+
+/// The look being drawn.
+pub fn current() -> Theme {
+    CURRENT.get()
+}
+
+/// Whether Better Lyrics' Apple Music Refine is being drawn.
+pub fn apple_refine() -> bool {
+    CURRENT.get() == Theme::AppleMusicRefine
+}
+
+/// Whether Better Lyrics' Glassy Blur, or Darky (built on it), is being
+/// drawn.
+pub fn glassy() -> bool {
+    matches!(CURRENT.get(), Theme::GlassyBlur | Theme::Darky)
+}
+
+/// Whether Better Lyrics' Darky is being drawn.
+pub fn darky() -> bool {
+    CURRENT.get() == Theme::Darky
 }
 
 /// A theme's colours.
@@ -108,6 +195,10 @@ pub struct Palette {
     pub hint: Color32,
     /// Words on grey buttons, and the white of white buttons (`#f1f1f1`).
     pub button: Color32,
+    /// Dark words and icons on white (a chosen chip, a white button, a
+    /// toast): the window's colour where it is solid, `#030303` where the
+    /// window is clear (Dynamic Background, Apple Music Refine).
+    pub ink: Color32,
 }
 
 /// White at `alpha` (0 to 255), premultiplied as egui wants.
@@ -128,6 +219,8 @@ impl std::ops::Deref for CurrentPalette {
             &PREMIUM
         } else if dynamic() {
             &crate::dynamic::PALETTE
+        } else if let Some(palette) = crate::better_lyrics::palette(CURRENT.get()) {
+            palette
         } else {
             &YOUTUBE_MUSIC
         }
@@ -159,6 +252,7 @@ const PREMIUM: Palette = Palette {
     thumb: Color32::from_rgb(0x60, 0x60, 0x60),
     hint: white(128),
     button: Color32::from_rgb(0xf1, 0xf1, 0xf1),
+    ink: Color32::from_rgb(0x11, 0x11, 0x13),
 };
 
 /// YouTube Music's colours.
@@ -184,6 +278,7 @@ const YOUTUBE_MUSIC: Palette = Palette {
     thumb: Color32::from_rgb(0x60, 0x60, 0x60),
     hint: white(128),
     button: Color32::from_rgb(0xf1, 0xf1, 0xf1),
+    ink: Color32::from_rgb(0x03, 0x03, 0x03),
 };
 
 // YouTube Music's look and Dynamic Background lay the window out alike,
@@ -195,9 +290,16 @@ pub fn top_bar_height() -> f32 {
     if premium() { 72.0 } else { 64.0 }
 }
 
-/// The player bar: 72 (Premium 96, floating inside it).
+/// The player bar: 72 (Premium 96, floating inside it; Apple Music
+/// Refine 80, its pill 60 high and 20 from the foot).
 pub fn player_bar_height() -> f32 {
-    if premium() { 96.0 } else { 72.0 }
+    if premium() {
+        96.0
+    } else if apple_refine() {
+        80.0
+    } else {
+        72.0
+    }
 }
 
 /// The menu on the left, open (240, Premium 220) and closed.
@@ -691,24 +793,55 @@ pub fn install_in(ctx: &egui::Context, fonts: &mut ScriptFonts) {
 
 /// Inter at every weight and egui's own fonts (emoji among them), and with
 /// `scripts` the computer's fonts for the scripts Inter does not draw.
-/// Roboto goes in front of Inter unless `inter_first` (the Dynamic
-/// Background theme sets everything in Inter, on Roboto's lines).
+/// Roboto goes in front of Inter, unless `face` says Inter (the Dynamic
+/// Background theme sets everything in Inter, on Roboto's lines); SF Pro
+/// goes in front of Roboto for the Better Lyrics looks.
 fn font_definitions(
     rendering: fastframe_text::TextRendering,
     scripts: bool,
-    inter_first: bool,
+    face: Face,
 ) -> egui::FontDefinitions {
     let mut fonts = fastframe_fonts::FontSetup::default()
         .companion("noto-emoji", noto_emoji())
         .system_fallbacks(scripts)
         .definitions();
-    if inter_first {
-        on_robotos_lines(&mut fonts);
-    } else {
-        roboto(&mut fonts);
+    match face {
+        Face::Inter => on_robotos_lines(&mut fonts),
+        Face::Roboto => roboto(&mut fonts),
+        Face::SfPro => {
+            roboto(&mut fonts);
+            sf_pro(&mut fonts);
+        }
     }
     rendering.apply_to(&mut fonts);
     fonts
+}
+
+/// Apple's SF Pro Display Bold, as the Better Lyrics looks set every word
+/// (their `MySanFrancisco`: the Bold face at every weight), on Roboto's
+/// line heights as Inter is for Dynamic Background (a web page keeps the
+/// line heights its styles set, whatever the font), in front of Roboto at
+/// every weight; Roboto and the rest stay behind it for any letter it
+/// lacks. Apple's font, for the owner's own use only
+/// (THIRD-PARTY-NOTICES.txt). Made once, the first time it is worn.
+fn sf_pro(fonts: &mut egui::FontDefinitions) {
+    static SF_PRO: &[u8] = include_bytes!("../assets/fonts/SF-Pro-Display-Bold.otf");
+    static LINED: std::sync::OnceLock<Option<Vec<u8>>> = std::sync::OnceLock::new();
+    let data: &'static [u8] = LINED
+        .get_or_init(|| with_line_box_of(SF_PRO, ROBOTO_REGULAR))
+        .as_deref()
+        .unwrap_or(SF_PRO);
+    fonts.font_data.insert(
+        "sf-pro-display-bold".to_owned(),
+        Arc::new(egui::FontData::from_static(data)),
+    );
+    for weight in fastframe_fonts::Weight::ALL {
+        fonts
+            .families
+            .entry(weight.family())
+            .or_default()
+            .insert(0, "sf-pro-display-bold".to_owned());
+    }
 }
 
 /// Roboto, YouTube Music's font, at its regular weight.
@@ -862,8 +995,8 @@ pub struct ScriptFonts {
     /// Characters seen that Inter and egui's own fonts may not draw, to
     /// look up in them (see [`ScriptFonts::check`]).
     unsure: std::collections::BTreeSet<char>,
-    /// Inter in front, without Roboto (see [`ScriptFonts::set_inter_first`]).
-    inter_first: bool,
+    /// The font in front (see [`ScriptFonts::set_face`]).
+    face: Face,
 }
 
 enum Loading {
@@ -891,14 +1024,14 @@ impl ScriptFonts {
             rendering: fastframe_text::detect(),
             state: Loading::NotWanted,
             unsure: std::collections::BTreeSet::new(),
-            inter_first: false,
+            face: Face::Roboto,
         }
     }
 
     /// A window opened: its fonts, and the fonts for other scripts again
     /// when they were wanted (read on their own thread).
     fn attach(&mut self, ctx: &egui::Context) {
-        ctx.set_fonts(font_definitions(self.rendering, false, self.inter_first));
+        ctx.set_fonts(font_definitions(self.rendering, false, self.face));
         self.ctx = Some(ctx.clone());
         if !matches!(self.state, Loading::NotWanted) {
             self.read();
@@ -914,17 +1047,18 @@ impl ScriptFonts {
         }
     }
 
-    /// Sets everything in Inter (the Dynamic Background theme), or in
-    /// Roboto as YouTube Music does; the fonts change from the next frame.
-    pub fn set_inter_first(&mut self, inter_first: bool) {
-        if self.inter_first == inter_first {
+    /// Sets everything in `face` (Inter for Dynamic Background, SF Pro for
+    /// the Better Lyrics looks, else Roboto as YouTube Music does); the
+    /// fonts change from the next frame.
+    pub fn set_face(&mut self, face: Face) {
+        if self.face == face {
             return;
         }
-        self.inter_first = inter_first;
+        self.face = face;
         let Some(ctx) = &self.ctx else {
             return;
         };
-        ctx.set_fonts(font_definitions(self.rendering, false, inter_first));
+        ctx.set_fonts(font_definitions(self.rendering, false, face));
         // The fonts for other scripts, once wanted, are read again in the
         // new order on their own thread (a reading under way is let go).
         if !matches!(self.state, Loading::NotWanted) {
@@ -967,11 +1101,11 @@ impl ScriptFonts {
             return;
         };
         let (sender, receiver) = std::sync::mpsc::channel();
-        let (rendering, inter_first) = (self.rendering, self.inter_first);
+        let (rendering, face) = (self.rendering, self.face);
         let reading = std::thread::Builder::new()
             .name("ytfast-fonts".into())
             .spawn(move || {
-                let _ = sender.send(font_definitions(rendering, true, inter_first));
+                let _ = sender.send(font_definitions(rendering, true, face));
                 ctx.request_repaint();
             });
         self.state = match reading {
@@ -1062,6 +1196,9 @@ pub fn menu_frame() -> egui::Frame {
     if dynamic() {
         return crate::dynamic::menu_frame();
     }
+    if apple_refine() {
+        return crate::better_lyrics::apple_refine_menu_frame();
+    }
     if premium() {
         return egui::Frame::new()
             .fill(PALETTE.menu)
@@ -1096,6 +1233,9 @@ pub fn menu(ui: &mut egui::Ui) {
     if dynamic() {
         crate::dynamic::glass_behind(ui, crate::dynamic::RADIUS_PANEL_LG);
     }
+    if apple_refine() {
+        crate::better_lyrics::apple_refine_menu_glass(ui);
+    }
     ui.set_width(MENU_WIDTH);
     ui.spacing_mut().item_spacing.y = 0.0;
 }
@@ -1114,6 +1254,9 @@ pub fn menu_choice(ui: &mut egui::Ui, chosen: bool, text: &str) -> Response {
 }
 
 fn menu_entry(ui: &mut egui::Ui, icon: Option<Icon>, text: &str) -> Response {
+    if apple_refine() {
+        return refine_menu_entry(ui, icon, text);
+    }
     let (rect, response) =
         ui.allocate_exact_size(Vec2::new(ui.available_width(), 48.0), Sense::click());
     let enabled = ui.is_enabled();
@@ -1157,6 +1300,46 @@ fn menu_entry(ui: &mut egui::Ui, icon: Option<Icon>, text: &str) -> Response {
             1,
         );
         let at = egui::pos2(rect.left() + 50.0, rect.center().y - words.size().y / 2.0);
+        ui.painter().galley(at, words, text_color);
+    }
+    response
+}
+
+/// Apple Music Refine's menu entry: 34 high, padding 0 14, its words
+/// (14/500 white) at the left and its icon at the right (`flex-direction:
+/// row-reverse`), white@0.12 under the pointer.
+fn refine_menu_entry(ui: &mut egui::Ui, icon: Option<Icon>, text: &str) -> Response {
+    let (rect, response) =
+        ui.allocate_exact_size(Vec2::new(ui.available_width(), 34.0), Sense::click());
+    let enabled = ui.is_enabled();
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, text));
+    if ui.is_rect_visible(rect) {
+        if enabled && (response.hovered() || response.has_focus()) {
+            ui.painter()
+                .rect_filled(rect, CornerRadius::ZERO, Color32::from_white_alpha(31));
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+        let (icon_color, text_color) = if enabled {
+            (PALETTE.text, PALETTE.text)
+        } else {
+            (PALETTE.thumb, PALETTE.disabled)
+        };
+        let spot = Rect::from_min_size(
+            egui::pos2(rect.right() - 14.0 - 18.0, rect.center().y - 9.0),
+            Vec2::splat(18.0),
+        );
+        if let Some(icon) = icon {
+            paint_icon(ui, icon, spot, 18.0, icon_color);
+        }
+        let words = fit(
+            ui,
+            text,
+            medium(14.0),
+            text_color,
+            rect.width() - 14.0 - 14.0 - 18.0 - 12.0,
+            1,
+        );
+        let at = egui::pos2(rect.left() + 14.0, rect.center().y - words.size().y / 2.0);
         ui.painter().galley(at, words, text_color);
     }
     response
@@ -1350,9 +1533,42 @@ pub fn chip(ui: &mut egui::Ui, text: &str, chosen: bool, height: f32) -> Respons
         egui::WidgetInfo::selected(egui::WidgetType::Button, ui.is_enabled(), chosen, text)
     });
     pointing(ui, &response);
+    if ui.is_rect_visible(rect) && glassy() {
+        // Glassy Blur: words only (white@0.08 under the pointer, white@0.15
+        // chosen), corners 12. Darky: a square white outline 2.67 thick,
+        // white with dark words when chosen.
+        let darky = darky();
+        let (fill, color) = if chosen && darky {
+            (PALETTE.text, PALETTE.ink)
+        } else if chosen {
+            (Color32::from_white_alpha(38), PALETTE.text)
+        } else if response.hovered() {
+            (Color32::from_white_alpha(20), PALETTE.text)
+        } else {
+            (Color32::TRANSPARENT, PALETTE.text)
+        };
+        let corners = if darky {
+            CornerRadius::ZERO
+        } else {
+            CornerRadius::same(12)
+        };
+        ui.painter().rect_filled(rect, corners, fill);
+        if darky {
+            ui.painter().rect_stroke(
+                rect,
+                corners,
+                Stroke::new(2.67, Color32::WHITE),
+                egui::StrokeKind::Inside,
+            );
+        }
+        let at = rect.center() - galley.size() / 2.0;
+        ui.painter()
+            .galley_with_override_text_color(at, galley, color);
+        return response;
+    }
     if ui.is_rect_visible(rect) {
         let (fill, color) = if chosen {
-            (PALETTE.text, PALETTE.window)
+            (PALETTE.text, PALETTE.ink)
         } else if response.hovered() {
             (PALETTE.surface_hover, PALETTE.text)
         } else {
@@ -1767,8 +1983,13 @@ mod tests {
     #[test]
     fn dynamic_background_sets_everything_in_inter() {
         let rendering = fastframe_text::detect();
-        let first = |inter_first| {
-            let fonts = font_definitions(rendering, false, inter_first);
+        let first = |inter_first: bool| {
+            let face = if inter_first {
+                Face::Inter
+            } else {
+                Face::Roboto
+            };
+            let fonts = font_definitions(rendering, false, face);
             fonts.families[&egui::FontFamily::Proportional][0].clone()
         };
         assert_eq!(first(false), "roboto");
@@ -1825,8 +2046,13 @@ mod tests {
         let rendering = fastframe_text::detect();
         let emoji = "🪔🧨🫠🫨✨🔥";
         for inter_first in [false, true] {
+            let face = if inter_first {
+                Face::Inter
+            } else {
+                Face::Roboto
+            };
             for font in [regular(14.0), medium(14.0), bold(14.0)] {
-                let ours = font_definitions(rendering, false, inter_first);
+                let ours = font_definitions(rendering, false, face);
                 for (c, drawn) in pictures(ours, font.clone(), emoji) {
                     assert_eq!(drawn, Drawn::Picture, "{c} (Inter first: {inter_first})");
                 }
@@ -1834,7 +2060,7 @@ mod tests {
         }
         // The variation selector after an emoji ("✨️") is drawn as
         // nothing, not as the box.
-        let ours = font_definitions(rendering, false, false);
+        let ours = font_definitions(rendering, false, Face::Roboto);
         let found = pictures(ours, regular(14.0), "✨\u{FE0F}");
         assert!(
             !found.iter().any(|(_, drawn)| *drawn == Drawn::Box),
@@ -1881,8 +2107,8 @@ mod tests {
             output.textures_delta.clear();
             lines
         };
-        let roboto = measure(font_definitions(rendering, false, false));
-        let inter = measure(font_definitions(rendering, false, true));
+        let roboto = measure(font_definitions(rendering, false, Face::Roboto));
+        let inter = measure(font_definitions(rendering, false, Face::Inter));
         let mut own = fastframe_fonts::FontSetup::default()
             .system_fallbacks(false)
             .definitions();

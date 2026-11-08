@@ -51,9 +51,15 @@ fn soft() -> (Color32, f32) {
 
 pub fn show(app: &App, ui: &mut egui::Ui) {
     let premium = theme::premium();
+    // Apple Music Refine: a pill floating over the page.
+    let refine = theme::apple_refine();
     // Premium: only the floating bar, whatever is behind showing round it.
-    let fill = if premium {
+    let fill = if premium || refine {
         Color32::TRANSPARENT
+    } else if theme::glassy() {
+        // Glassy Blur and Darky: `rgba(20, 20, 20, 0.2)` glass over the
+        // page's black.
+        Color32::from_rgb(6, 6, 6)
     } else {
         PALETTE.panel
     };
@@ -63,7 +69,13 @@ pub fn show(app: &App, ui: &mut egui::Ui) {
         .show_separator_line(false)
         .frame(Frame::new().fill(fill))
         .show(ui, |ui| {
-            let bar = if premium { floating(ui) } else { ui.max_rect() };
+            let bar = if premium {
+                floating(ui)
+            } else if refine {
+                refine_floating(app, ui)
+            } else {
+                ui.max_rect()
+            };
             let Some(entry) = &app.playback.entry else {
                 if premium {
                     ui.painter().text(
@@ -109,6 +121,29 @@ pub fn show(app: &App, ui: &mut egui::Ui) {
                 let (from, to) = (bar.left() + 12.0, middle.left() - 16.0);
                 middle_group(app, ui, bar, from, to, entry);
                 expand
+            } else if theme::darky() {
+                darky_bar(app, ui, bar, entry);
+                right_group(app, ui, bar, narrow)
+            } else if refine {
+                // Padding 0 24; the three parts share the width as
+                // `flex: 1 / 2 / 1`, each at least as wide as what it holds
+                // (measured: 244.2 and 284.7 at the sides at 1280).
+                let inner = bar.shrink2(vec2(24.0, 0.0));
+                let quarter = inner.width() / 4.0;
+                left_group(app, ui, inner);
+                let from = inner.left() + quarter.max(244.2);
+                let to = inner.right() - quarter.max(if narrow { 100.0 } else { 284.7 });
+                let expand = right_group(app, ui, inner, narrow);
+                refine_middle(app, ui, inner, from, to, entry);
+                // The song's line inside the pill: 11 above its foot, 3
+                // thick, as wide as the pill less 120, centred.
+                let half = (bar.width() - 120.0).max(0.0) / 2.0;
+                let y = bar.bottom() - 12.5;
+                track = Some(Rect::from_min_max(
+                    pos2(bar.center().x - half, y),
+                    pos2(bar.center().x + half, y),
+                ));
+                expand
             } else {
                 let left_end = left_group(app, ui, bar);
                 let right_start = bar.right()
@@ -127,11 +162,12 @@ pub fn show(app: &App, ui: &mut egui::Ui) {
             }
             // Last, so it is over the bar's own things.
             match track {
-                Some(track) => {
+                Some(track) if premium => {
                     if !premium_times(app, ui, track) {
                         progress_line(app, ui, track);
                     }
                 }
+                Some(track) => progress_line(app, ui, track),
                 None => progress_line(app, ui, bar),
             }
         });
@@ -168,6 +204,212 @@ fn floating(ui: &egui::Ui) -> Rect {
         egui::StrokeKind::Inside,
     );
     bar
+}
+
+/// Apple Music Refine's player bar, a pill floating over the page (20 from
+/// the window's foot, 60 high, 92% of the area right of the menu, at most
+/// 1200, centred in it; `better_lyrics::APPLE_REFINE_PLAYER`). Returns its
+/// rectangle.
+fn refine_floating(app: &App, ui: &egui::Ui) -> Rect {
+    let panel = ui.max_rect();
+    let guide = if app.fullscreen {
+        0.0
+    } else {
+        crate::views::sidebar::width(app)
+    };
+    let area = Rect::from_min_max(pos2(panel.left() + guide, panel.top()), panel.max);
+    // The menu's glass carries on to the window's foot, under the bar's
+    // strip (`#guide-wrapper` is as tall as the window).
+    if guide > 0.0 && !app.settings.mini_guide {
+        let strip = Rect::from_min_max(panel.min, pos2(panel.left() + guide, panel.bottom()));
+        crate::better_lyrics::apple_refine_guide(ui.painter(), strip);
+    }
+    let pill = crate::better_lyrics::apple_refine_player_bar(area);
+    crate::better_lyrics::APPLE_REFINE_PLAYER.paint(ui.painter(), pill);
+    pill
+}
+
+/// Darky's player bar, as Apple Music's (measured at 1280): previous
+/// (28.8), play (41.6) and next round x 141.6, 32 under the bar's top, the
+/// time (12) centred under play; the song in a box in the window's middle,
+/// 400.5 by 47, white@0.10, corners 4, 10 under the top: its cover 40, 63
+/// in its title over its artists, and at its right end dislike, like and
+/// the menu.
+fn darky_bar(app: &App, ui: &mut egui::Ui, bar: Rect, entry: &Entry) {
+    let top = bar.top() + (bar.height() - 64.0) / 2.0;
+    let y = top + 32.0;
+    let left = bar.left();
+    let previous = Rect::from_center_size(pos2(left + 96.8, y), Vec2::splat(28.8));
+    if bar_button(
+        ui,
+        previous,
+        Icon::SkipBack,
+        20.0,
+        28.8,
+        PALETTE.text,
+        "Previous",
+    )
+    .clicked()
+    {
+        app.act(Action::Previous);
+    }
+    let spot = Rect::from_center_size(pos2(left + 141.6, y), Vec2::splat(41.6));
+    if app.playback.state == PlayState::Preparing {
+        let mut inner = ui.new_child(UiBuilder::new().max_rect(spot));
+        inner.put(
+            Rect::from_center_size(spot.center(), Vec2::splat(16.0)),
+            egui::Spinner::new().size(16.0).color(PALETTE.dim),
+        );
+    } else {
+        let playing = app.playback.state == PlayState::Playing && !app.audio_status.paused;
+        let (glyph, name) = if playing {
+            (Icon::Pause, "Pause")
+        } else {
+            (Icon::Play, "Play")
+        };
+        if bar_button(ui, spot, glyph, 32.0, 41.6, PALETTE.text, name).clicked() {
+            app.act(Action::TogglePause);
+        }
+    }
+    let next = Rect::from_center_size(pos2(left + 186.4, y), Vec2::splat(28.8));
+    if bar_button(
+        ui,
+        next,
+        Icon::SkipForward,
+        20.0,
+        28.8,
+        PALETTE.text,
+        "Next",
+    )
+    .clicked()
+    {
+        app.act(Action::Next);
+    }
+    if app.shown_length() > 0.0 {
+        let time = format!(
+            "{} / {}",
+            theme::clock(app.shown_position()),
+            theme::clock(app.shown_length())
+        );
+        ui.painter().text(
+            pos2(left + 140.0, top + 53.8),
+            Align2::CENTER_CENTER,
+            time,
+            theme::regular(12.0),
+            PALETTE.dim,
+        );
+    }
+
+    let track = &entry.track;
+    let boxed = Rect::from_center_size(pos2(bar.center().x, top + 10.0 + 23.5), vec2(400.5, 47.0));
+    ui.painter()
+        .rect_filled(boxed, CornerRadius::same(4), Color32::from_white_alpha(26));
+    let art_width = art_width(track.thumbnail.as_ref(), 40.0);
+    let art = Rect::from_min_size(
+        pos2(boxed.left() + 4.0, boxed.center().y - 20.0),
+        vec2(art_width, 40.0),
+    );
+    widgets::cover_with(
+        app,
+        ui,
+        art,
+        track.thumbnail.as_ref(),
+        CornerRadius::same(4),
+    );
+    let menu_rect = Rect::from_center_size(
+        pos2(boxed.right() - 18.0, boxed.center().y),
+        Vec2::splat(30.0),
+    );
+    let (color, size) = soft();
+    let more = bar_button(ui, menu_rect, Icon::MoreVertical, size, 30.0, color, "More");
+    theme::menu_popup(&more).show(|ui| widgets::song_menu(app, ui, track, widgets::Place::Playing));
+    let mut x = menu_rect.left() - 2.0 - 74.5;
+    let likes_left = x;
+    likes(app, ui, &mut x, boxed.center().y, track);
+    let text_left = boxed.left() + 63.0;
+    let words = (likes_left - 8.0 - text_left).max(0.0);
+    let title = theme::fit(
+        ui,
+        &track.title,
+        theme::medium(14.0),
+        PALETTE.text,
+        words,
+        1,
+    );
+    let line_top = boxed.center().y - 16.8;
+    ui.painter().galley(
+        pos2(text_left, line_top + (16.8 - title.size().y) / 2.0),
+        title,
+        PALETTE.text,
+    );
+    let parts = byline_parts(track);
+    byline(
+        app,
+        ui,
+        pos2(text_left, line_top + 16.8),
+        &parts,
+        words,
+        14.0,
+        PALETTE.secondary,
+    );
+}
+
+/// Apple Music Refine's song, filling the middle part from `from` to `to`:
+/// its cover 40 (r 10), 31 after it the title (15/700 white) over the
+/// artist line (white@0.45), and at the part's right end like and
+/// dislike, then the menu, 16 from the end (measured).
+fn refine_middle(app: &App, ui: &mut egui::Ui, bar: Rect, from: f32, to: f32, entry: &Entry) {
+    let track = &entry.track;
+    let y = bar.center().y;
+    let art_width = art_width(track.thumbnail.as_ref(), 40.0);
+    let art = Rect::from_min_size(pos2(from, y - 20.0), vec2(art_width, 40.0));
+    widgets::cover_with(
+        app,
+        ui,
+        art,
+        track.thumbnail.as_ref(),
+        CornerRadius::same(10),
+    );
+    let menu_rect = Rect::from_min_size(pos2(to - 16.0 - 36.0, y - 18.0), Vec2::splat(36.0));
+    let mut x = menu_rect.left() - 8.0 - 74.5;
+    let likes_left = x;
+    likes(app, ui, &mut x, y, track);
+    let (color, size) = soft();
+    let more = bar_button(ui, menu_rect, Icon::MoreVertical, size, 36.0, color, "More");
+    theme::menu_popup(&more).show(|ui| widgets::song_menu(app, ui, track, widgets::Place::Playing));
+
+    let text_left = art.right() + 31.0;
+    let words = (likes_left - 8.0 - text_left).max(0.0);
+    let (line, line_color) = match &app.playback.state {
+        PlayState::Preparing => ("Getting the song ready...".to_string(), PALETTE.secondary),
+        PlayState::Failed(message) => (message.clone(), PALETTE.danger),
+        _ => (String::new(), PALETTE.secondary),
+    };
+    let quiet = Color32::from_white_alpha(115);
+    let title = theme::fit(ui, &track.title, theme::bold(15.0), PALETTE.text, words, 1);
+    // The title's 18 line over the artist line's 16.8, together centred.
+    let top = y - (18.0 + 16.8) / 2.0;
+    ui.painter().galley(
+        pos2(text_left, top + (18.0 - title.size().y) / 2.0),
+        title,
+        PALETTE.text,
+    );
+    if line.is_empty() {
+        let parts = byline_parts(track);
+        byline(
+            app,
+            ui,
+            pos2(text_left, top + 18.0),
+            &parts,
+            words,
+            14.0,
+            quiet,
+        );
+    } else {
+        let galley = theme::fit(ui, &line, theme::regular(14.0), line_color, words, 1);
+        ui.painter()
+            .galley(pos2(text_left, top + 18.0), galley, line_color);
+    }
 }
 
 /// A round button `size` across with its icon `icon_size` and no disc at
@@ -248,7 +490,10 @@ fn left_group(app: &App, ui: &mut egui::Ui, bar: Rect) -> f32 {
         let clicked = if premium {
             ui.painter()
                 .circle_filled(spot.center(), 21.0, PALETTE.text);
-            bar_button(ui, spot, glyph, 26.0, 42.0, PALETTE.window, name).clicked()
+            bar_button(ui, spot, glyph, 26.0, 42.0, PALETTE.ink, name).clicked()
+        } else if theme::apple_refine() {
+            // `transform: scale(1.1)`, no disc behind it.
+            bar_button(ui, spot, glyph, 44.0, 57.2, PALETTE.text, name).clicked()
         } else {
             bar_button(ui, spot, glyph, 40.0, 52.0, PALETTE.text, name).clicked()
         };
@@ -437,7 +682,15 @@ fn middle_group(app: &App, ui: &mut egui::Ui, bar: Rect, from: f32, to: f32, ent
     );
     let under_top = top + line_height;
     if line.is_empty() {
-        byline(app, ui, pos2(text_left, under_top), &parts, words, size);
+        byline(
+            app,
+            ui,
+            pos2(text_left, under_top),
+            &parts,
+            words,
+            size,
+            PALETTE.secondary,
+        );
     } else {
         let galley = theme::fit(ui, &line, theme::regular(size), line_color, words, 1);
         ui.painter().galley(
@@ -489,7 +742,7 @@ fn byline_parts(track: &ytfast_core::read::Track) -> Vec<(String, Option<Route>)
 }
 
 /// "Artist • Album", each name a link (underlined under the pointer), cut
-/// at `width`, in words `size` on a line 1.2 times as tall.
+/// at `width`, in words `size` on a line 1.2 times as tall, in `color`.
 fn byline(
     app: &App,
     ui: &mut egui::Ui,
@@ -497,6 +750,7 @@ fn byline(
     parts: &[(String, Option<Route>)],
     width: f32,
     size: f32,
+    color: Color32,
 ) {
     let font = theme::regular(size);
     let line_height = size * 1.2;
@@ -509,7 +763,7 @@ fn byline(
                 Align2::LEFT_CENTER,
                 " \u{2022} ",
                 font.clone(),
-                PALETTE.secondary,
+                color,
             );
             x = dot.right();
         }
@@ -517,12 +771,12 @@ fn byline(
         if room <= 0.0 {
             break;
         }
-        let galley = theme::fit(ui, text, font.clone(), PALETTE.secondary, room, 1);
+        let galley = theme::fit(ui, text, font.clone(), color, room, 1);
         let rect = Rect::from_min_size(
             pos2(x, at.y + (line_height - galley.size().y) / 2.0),
             galley.size(),
         );
-        ui.painter().galley(rect.min, galley, PALETTE.secondary);
+        ui.painter().galley(rect.min, galley, color);
         if let Some(route) = to {
             let link = ui.interact(rect, ui.id().with(("byline", index)), Sense::click());
             link.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Link, true, text));
@@ -530,7 +784,7 @@ fn byline(
                 ui.painter().hline(
                     rect.x_range(),
                     rect.bottom() - 1.0,
-                    egui::Stroke::new(1.0, PALETTE.secondary),
+                    egui::Stroke::new(1.0, color),
                 );
                 ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
             }
@@ -842,8 +1096,13 @@ fn progress_line(app: &App, ui: &mut egui::Ui, bar: Rect) {
     // the pointer) and rounded, on white@0.16; its knob shows only under
     // the pointer.
     let premium = theme::premium();
+    // Apple Music Refine: `bar` is the line too, 3 thick, white on
+    // white@0.15, a white knob only under the pointer.
+    let refine = theme::apple_refine();
     let (red, pink) = if premium {
         (PALETTE.accent, PALETTE.accent)
+    } else if refine {
+        (Color32::WHITE, Color32::WHITE)
     } else {
         (
             Color32::from_rgb(0xff, 0x00, 0x33),
@@ -864,12 +1123,16 @@ fn progress_line(app: &App, ui: &mut egui::Ui, bar: Rect) {
     };
     // The line's centre is 1 below the bar's top; its pointer area runs 15
     // above to 17 below, over the page's foot.
-    let centre = if premium {
+    let centre = if premium || refine {
         bar.center().y
     } else {
         bar.top() + 1.0
     };
-    let (above, below) = if premium { (10.0, 10.0) } else { (15.0, 17.0) };
+    let (above, below) = if premium || refine {
+        (10.0, 10.0)
+    } else {
+        (15.0, 17.0)
+    };
     let area_rect = Rect::from_min_max(
         pos2(bar.left(), centre - above),
         pos2(bar.right(), centre + below),
@@ -897,6 +1160,7 @@ fn progress_line(app: &App, ui: &mut egui::Ui, bar: Rect) {
     };
     let painter = ui.ctx().layer_painter(layer);
     let half = match (premium, hovered) {
+        _ if refine => 1.5,
         (true, true) => 3.0,
         (true, false) => 2.0,
         (false, true) => 2.0,
@@ -906,14 +1170,16 @@ fn progress_line(app: &App, ui: &mut egui::Ui, bar: Rect) {
         pos2(bar.left(), centre - half),
         pos2(bar.right(), centre + half),
     );
-    if premium {
+    if refine {
+        painter.rect_filled(line, CornerRadius::same(2), Color32::from_white_alpha(38));
+    } else if premium {
         // A track that can be seen: white@0.18.
         painter.rect_filled(line, CornerRadius::same(3), Color32::from_white_alpha(46));
     } else {
         painter.rect_filled(line, 0.0, PALETTE.surface);
     }
     let end = line.left() + line.width() * shown;
-    if premium {
+    if premium || refine {
         if end > line.left() {
             let played = Rect::from_min_max(line.min, pos2(end, line.bottom()));
             painter.rect_filled(played, CornerRadius::same(3), red);
@@ -940,7 +1206,7 @@ fn progress_line(app: &App, ui: &mut egui::Ui, bar: Rect) {
         painter.add(egui::Shape::mesh(mesh));
     }
     let over_bar = ui.rect_contains_pointer(bar) || hovered;
-    if over_bar && !premium {
+    if over_bar && !premium && !refine {
         let knob = if area.dragged() {
             21.0
         } else if hovered {

@@ -581,7 +581,7 @@ fn search_chips(app: &App, ui: &mut egui::Ui, route: &Route, page: &Page, query:
                             PALETTE.text
                         };
                         ui.painter().rect_filled(rect, CornerRadius::same(8), fill);
-                        theme::paint_icon(ui, Icon::Close, rect, 24.0, PALETTE.window);
+                        theme::paint_icon(ui, Icon::Close, rect, 24.0, PALETTE.ink);
                     }
                     if response.clicked() {
                         app.act(Action::Navigate(all.clone()));
@@ -668,7 +668,7 @@ fn library_header(app: &App, ui: &mut egui::Ui, route: &Route, page: &Page) {
                 };
                 ui.painter()
                     .rect_filled(square, CornerRadius::same(8), fill);
-                theme::paint_icon(ui, Icon::Close, square, 24.0, PALETTE.window);
+                theme::paint_icon(ui, Icon::Close, square, 24.0, PALETTE.ink);
             }
             if cleared.clicked() {
                 app.act(Action::Navigate(Route::LibraryRecent));

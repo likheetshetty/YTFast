@@ -15,7 +15,8 @@ Contents:
 
   1. Icons: YouTube Music's own (Google's), Material Symbols (Apache
      License 2.0) and Lucide (ISC licence; some from Feather, MIT licence)
-  2. The Roboto, Inter and Noto Emoji fonts (SIL Open Font License 1.1)
+  2. The Roboto, Inter and Noto Emoji fonts (SIL Open Font License 1.1),
+     and Apple's SF Pro Display Bold (for the owner's own use only)
   3. egui's own fonts: Ubuntu Light, Noto Emoji, Hack, emoji-icon-font
   4. fastframe, and code adapted from Spotifast (MIT licence)
   5. Rust libraries (crates), with the MIT and Apache 2.0 licence texts
@@ -95,6 +96,14 @@ YTFast's text is drawn in Roboto (Regular, Medium and Bold, version 3.015,
 from Google Fonts), and in Inter, carried in the app through fastframe,
 where Roboto has no letter. Emoji are drawn in Noto Emoji (version 3.002,
 the one-colour font from Google Fonts, at its regular weight).
+
+The looks recreated from Better Lyrics' theme store (Apple Music Refine,
+Glassy Blur and Darky, by ankit008-mishra; the store is under the MIT
+licence) set their words in Apple's SF Pro Display Bold, as those themes
+do, from the copy they load (github.com/sahibjotsaggu/San-Francisco-Pro-
+Fonts). It is Apple's font, Copyright Apple Inc., not licensed to be
+shared: it is carried here for the owner's own use only, and must not be
+published.
 
 Copyright 2011 The Roboto Project Authors
 (https://github.com/googlefonts/roboto-classic)

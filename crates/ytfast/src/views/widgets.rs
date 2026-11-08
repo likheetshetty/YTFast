@@ -134,12 +134,32 @@ fn picture_at(
     };
     let [width, height] = texture.size();
     let aspect = width as f32 / height.max(1) as f32;
+    // Apple Music Refine: rows' covers 56 across have corners 16, 32 ones 8,
+    // and every picture a 1 edge of `rgb(175, 175, 175)` at 15%.
+    let refine = theme::apple_refine();
+    let radius = match rect.width() {
+        side if refine && (48.0..=64.0).contains(&side) => CornerRadius::same(16),
+        side if refine && (28.0..=40.0).contains(&side) => CornerRadius::same(8),
+        _ => radius,
+    };
     let image = egui::Image::new((texture.id(), rect.size())).corner_radius(radius);
+    let drawn = match fit {
+        Fit::Whole => contain(rect, aspect),
+        Fit::Fill => rect,
+    };
     match fit {
-        Fit::Whole => image.paint_at(ui, contain(rect, aspect)),
+        Fit::Whole => image.paint_at(ui, drawn),
         Fit::Fill => image
             .uv(fill_uv(aspect, rect.aspect_ratio()))
-            .paint_at(ui, rect),
+            .paint_at(ui, drawn),
+    }
+    if refine {
+        ui.painter().rect_stroke(
+            drawn,
+            radius,
+            egui::Stroke::new(1.0, Color32::from_rgba_unmultiplied(175, 175, 175, 38)),
+            egui::StrokeKind::Inside,
+        );
     }
     true
 }
@@ -1060,7 +1080,7 @@ fn tick_box(app: &App, ui: &egui::Ui, rect: Rect, id: egui::Id, track: &Track, c
     } else if ticked {
         ui.painter()
             .rect_filled(square, CornerRadius::same(2), PALETTE.text);
-        theme::paint_icon(ui, Icon::Check, square, 16.0, PALETTE.window);
+        theme::paint_icon(ui, Icon::Check, square, 16.0, PALETTE.ink);
     } else {
         ui.painter().rect_stroke(
             square,

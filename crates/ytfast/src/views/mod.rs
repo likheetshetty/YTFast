@@ -119,6 +119,23 @@ pub fn show(app: &App, ui: &mut egui::Ui) {
                         .add(backdrop::listening(rising, texture, 1.0));
                 } else {
                     player.painter().rect_filled(rect, 0.0, PALETTE.window);
+                    // Apple Music Refine: its cover behind, under a veil
+                    // darker to the right.
+                    if theme::apple_refine() {
+                        crate::better_lyrics::apple_refine_veil(player.painter(), rect);
+                    }
+                    // Glassy Blur and Darky: the song's colours behind the
+                    // player page only.
+                    if theme::glassy() {
+                        crate::better_lyrics::paint_in(
+                            app,
+                            player.painter(),
+                            rect,
+                            theme::current(),
+                            1.2,
+                            crate::better_lyrics::GLASSY_OPACITY,
+                        );
+                    }
                 }
                 now_playing::show(app, &mut player);
             }
@@ -186,7 +203,7 @@ fn notice(app: &App, ui: &egui::Ui) {
             // words (`tp-yt-paper-toast` has no greater limit than the
             // window, 12 from each side).
             let widest = (ui.ctx().content_rect().width() - 24.0 - 48.0).max(240.0);
-            let words = theme::fit(ui, text, theme::regular(14.0), PALETTE.window, widest, 3);
+            let words = theme::fit(ui, text, theme::regular(14.0), PALETTE.ink, widest, 3);
             let width = words.size().x.max(240.0);
             Frame::new()
                 .fill(PALETTE.button)
@@ -204,7 +221,7 @@ fn notice(app: &App, ui: &egui::Ui) {
                         egui::vec2(width, words.size().y.max(16.8)),
                         egui::Sense::hover(),
                     );
-                    ui.painter().galley(rect.min, words, PALETTE.window);
+                    ui.painter().galley(rect.min, words, PALETTE.ink);
                 });
         });
 }

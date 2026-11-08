@@ -255,6 +255,14 @@ pub enum Request {
     LastReport(String, mpsc::Sender<()>),
     /// A picture, by address.
     Image(String),
+    /// The playing song's cover made into a Better Lyrics look's background
+    /// (`better_lyrics::Recipe`): decoded small, blurred and toned here, off
+    /// the window's thread.
+    Backdrop {
+        url: String,
+        look: crate::theme::Theme,
+        recipe: crate::better_lyrics::Recipe,
+    },
 }
 
 /// A cover, decoded, with the colours the look takes from it.
@@ -506,6 +514,13 @@ pub enum Event {
     /// A picture not fetched, because it was no longer wanted (it scrolled
     /// past): it is asked for again when it next shows.
     ImageSkipped(String),
+    /// A Better Lyrics look's background ([`Request::Backdrop`]); `None`
+    /// when the cover did not load.
+    Backdrop {
+        url: String,
+        look: crate::theme::Theme,
+        image: Option<egui::ColorImage>,
+    },
     Lyrics(String, Option<crate::lyrics::Lyrics>),
     /// A song's lyrics translated ([`Request::Translate`]).
     Translated(String, Result<ytfast_core::translate::Translated, String>),
@@ -1005,6 +1020,9 @@ async fn serve(
                     let _ = done.send(());
                 }
                 Request::Image(url) => image(&shared, url).await,
+                Request::Backdrop { url, look, recipe } => {
+                    backdrop(&shared, url, look, recipe).await;
+                }
             }
         });
         tokio::spawn(async move {
@@ -1088,6 +1106,11 @@ fn failure_for(request: &Request) -> Option<Event> {
             result: Err(failed()),
         },
         Request::Image(url) => Event::Image(url.clone(), None),
+        Request::Backdrop { url, look, .. } => Event::Backdrop {
+            url: url.clone(),
+            look: *look,
+            image: None,
+        },
         Request::Video { entry, .. } => Event::Video {
             entry: *entry,
             result: Err(failed()),
@@ -2546,6 +2569,52 @@ async fn download_picture(shared: &Shared, url: String) {
         None => None,
     };
     shared.send(Event::Image(url, picture));
+}
+
+/// The cover at `url` made into a Better Lyrics look's background: from
+/// the covers kept in memory when it is there (it is, once it showed),
+/// else downloaded, then decoded and toned by `recipe`.
+async fn backdrop(
+    shared: &Shared,
+    url: String,
+    look: crate::theme::Theme,
+    recipe: crate::better_lyrics::Recipe,
+) {
+    let file: Option<Arc<[u8]>> = if shared.demo {
+        None
+    } else {
+        let kept = shared
+            .picture_files
+            .lock()
+            .ok()
+            .and_then(|mut files| files.get(&url));
+        match kept {
+            Some(file) => Some(file),
+            None => match shared
+                .download
+                .get(&url)
+                .send()
+                .await
+                .and_then(|r| r.error_for_status())
+            {
+                Ok(response) => response.bytes().await.ok().map(|b| Arc::from(b.as_ref())),
+                Err(_) => None,
+            },
+        }
+    };
+    let demo = shared.demo.then(|| demo::cover(&url));
+    let image = tokio::task::spawn_blocking(move || {
+        let cover = match (demo, file) {
+            (Some(cover), _) => Some(cover),
+            (None, Some(file)) => decode_picture(&file, recipe.side * 2),
+            (None, None) => None,
+        }?;
+        Some(crate::better_lyrics::tone(&cover, &recipe))
+    })
+    .await
+    .ok()
+    .flatten();
+    shared.send(Event::Backdrop { url, look, image });
 }
 
 /// The largest side the picture at `url` is kept at: an artist's wide

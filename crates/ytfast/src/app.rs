@@ -54,6 +54,11 @@ pub struct Settings {
     /// still reads these settings (it skips what it does not know) instead
     /// of forgetting them all. Set when saved; read by [`Settings::loaded`].
     pub dynamic_background: bool,
+    /// A look from Better Lyrics' theme store is worn: its ID there
+    /// (`Theme::store_id`). Saved as `dynamic_background` is, `theme`
+    /// saying YouTube Music, so a build without these looks still reads
+    /// the settings. Set when saved; read by [`Settings::loaded`].
+    pub store_look: Option<String>,
     /// Download new versions in the background and install them on a
     /// restart (`update`).
     pub auto_update: bool,
@@ -90,12 +95,21 @@ impl Settings {
         if self.dynamic_background {
             self.theme = crate::theme::Theme::DynamicBackground;
         }
+        if let Some(look) = self
+            .store_look
+            .as_deref()
+            .and_then(crate::theme::Theme::from_store_id)
+        {
+            self.theme = look;
+        }
         self
     }
 
-    /// Ready to save: `dynamic_background` says whether that theme is worn.
-    fn for_saving(&mut self) -> &Self {
+    /// Ready to save: `dynamic_background` and `store_look` say which of
+    /// those looks is worn.
+    pub(crate) fn for_saving(&mut self) -> &Self {
         self.dynamic_background = self.theme == crate::theme::Theme::DynamicBackground;
+        self.store_look = self.theme.store_id().map(str::to_owned);
         self
     }
 }
@@ -114,6 +128,7 @@ impl Default for Settings {
             theme: crate::theme::Theme::default(),
             moving_background: true,
             dynamic_background: false,
+            store_look: None,
             auto_update: true,
             skip_disliked: true,
             confirm_close: true,
@@ -763,6 +778,9 @@ pub struct App {
     /// The theme egui's own colours were last set for.
     styled: Option<crate::theme::Theme>,
     pub images: RefCell<Images>,
+    /// A Better Lyrics look's background, made by the backend and not yet
+    /// handed to the window (`better_lyrics::paint` takes it).
+    pub store_backdrop: RefCell<Option<(String, crate::theme::Theme, Option<egui::ColorImage>)>>,
     pub scrolling: fastframe_scroll::Scrolling,
     /// A sideways swipe going Back or Forward (`swipe.rs`).
     pub swipe: RefCell<crate::swipe::Swipe>,
@@ -1174,6 +1192,7 @@ impl App {
             backend,
             audio,
             images: RefCell::new(Images::default()),
+            store_backdrop: RefCell::new(None),
             scrolling: fastframe_scroll::Scrolling::default(),
             swipe: RefCell::default(),
             left_off: None,
@@ -2240,6 +2259,9 @@ impl App {
                 }
                 Event::Image(url, picture) => self.images.borrow_mut().arrived(url, picture),
                 Event::ImageSkipped(url) => self.images.borrow_mut().skipped(&url),
+                Event::Backdrop { url, look, image } => {
+                    *self.store_backdrop.borrow_mut() = Some((url, look, image));
+                }
             }
         }
 
@@ -5290,8 +5312,9 @@ impl eframe::App for App {
         if self.styled != Some(self.settings.theme) {
             crate::theme::restyle(&ctx);
             self.styled = Some(self.settings.theme);
-            // Dynamic Background sets everything in Inter.
-            self.script_fonts.set_inter_first(crate::theme::dynamic());
+            // Dynamic Background sets everything in Inter, the Better
+            // Lyrics looks in SF Pro.
+            self.script_fonts.set_face(self.settings.theme.face());
         }
         // A freshly installed version is up, its window drawn.
         self.acknowledge_update();
@@ -5310,9 +5333,17 @@ impl eframe::App for App {
         self.images.get_mut().begin_frame(&ctx);
         self.shortcuts(&ctx);
         self.want_song_extras();
-        // Dynamic Background: the song's cover behind everything.
+        // Dynamic Background: the song's cover behind everything; Apple
+        // Music Refine: the song's cover, still, behind every page.
         if crate::theme::dynamic() {
             crate::dynamic::paint(self, ui);
+        } else if crate::theme::apple_refine() {
+            crate::better_lyrics::paint(
+                self,
+                ui,
+                crate::theme::Theme::AppleMusicRefine,
+                crate::better_lyrics::APPLE_REFINE_SCALE,
+            );
         }
 
         views::show(self, ui);
@@ -5696,6 +5727,87 @@ mod tests {
         h.app.notice = Some(("Added to the queue".into(), Instant::now()));
         draw(&mut h, None);
         draw(&mut h, Some(egui::pos2(640.0, 400.0)));
+        crate::theme::set(Theme::YouTubeMusic);
+    }
+
+    /// Better Lyrics' looks (Apple Music Refine, Glassy Blur, Darky) draw
+    /// every part of the window too: Home with a song playing and the
+    /// pointer resting across it, Settings, the player page with each tab,
+    /// and a dialog; and their background arrives from the backend as asked.
+    #[test]
+    fn better_lyrics_looks_draw_every_part_of_the_window() {
+        use crate::theme::Theme;
+        for look in [Theme::AppleMusicRefine, Theme::GlassyBlur, Theme::Darky] {
+            let mut h = Harness::new();
+            h.app.settings.theme = look;
+            h.app.auth = Auth::SignedIn {
+                name: "Listener".into(),
+                handle: None,
+                photo: None,
+            };
+            h.play(&["a", "b", "c"]);
+            if let Some(entry) = h.app.playback.entry.as_mut() {
+                entry.track.thumbnail = Some(ytfast_core::read::Thumb {
+                    url: "https://lh3.googleusercontent.com/cover=w544-h544".into(),
+                    width: 544,
+                    height: 544,
+                });
+            }
+            let size = egui::vec2(1280.0, 820.0);
+            let draw = |h: &mut Harness, pointer: Option<egui::Pos2>| {
+                let mut input = egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                    ..Default::default()
+                };
+                if let Some(at) = pointer {
+                    input.events.push(egui::Event::PointerMoved(at));
+                }
+                let app = &h.app;
+                let mut output = h.ctx.run_ui(input, |ui| {
+                    crate::theme::set(app.settings.theme);
+                    if crate::theme::apple_refine() {
+                        crate::better_lyrics::paint(
+                            app,
+                            ui,
+                            look,
+                            crate::better_lyrics::APPLE_REFINE_SCALE,
+                        );
+                    }
+                    views::show(app, ui);
+                });
+                assert!(!output.shapes.is_empty(), "{look:?}");
+                output.textures_delta.clear();
+            };
+            for y in (8..820).step_by(96) {
+                for x in (8..1280).step_by(160) {
+                    draw(&mut h, Some(egui::pos2(x as f32, y as f32)));
+                }
+            }
+            h.act(Action::Navigate(Route::Settings));
+            draw(&mut h, None);
+            h.app.now_playing = true;
+            for tab in [NpTab::UpNext, NpTab::Lyrics, NpTab::Related] {
+                h.app.np_tab = tab;
+                draw(&mut h, Some(egui::pos2(1000.0, 300.0)));
+            }
+            h.app.now_playing = false;
+            h.act(Action::OpenDialog(Dialog::NewPlaylist {
+                name: String::new(),
+                description: String::new(),
+                privacy: ytfast_core::library::Privacy::Private,
+                songs: Vec::new(),
+                source: None,
+            }));
+            draw(&mut h, Some(egui::pos2(640.0, 400.0)));
+            // Its background was asked for, for the playing song's cover.
+            if crate::better_lyrics::recipe(look).is_some() {
+                let asked = h
+                    .requests()
+                    .into_iter()
+                    .any(|r| matches!(r, Request::Backdrop { look: asked, .. } if asked == look));
+                assert!(asked, "{look:?}: no background asked for");
+            }
+        }
         crate::theme::set(Theme::YouTubeMusic);
     }
 
@@ -10342,9 +10454,11 @@ mod tests {
         h.ctx.set_pixels_per_point(pixels_per_point);
         h.ctx.enable_accesskit();
         h.app.settings.theme = theme;
-        h.app
-            .script_fonts
-            .set_inter_first(own_font && theme == crate::theme::Theme::DynamicBackground);
+        h.app.script_fonts.set_face(if own_font {
+            theme.face()
+        } else {
+            crate::theme::Face::Roboto
+        });
         h.app.auth = Auth::SignedIn {
             name: "Listener".into(),
             handle: None,

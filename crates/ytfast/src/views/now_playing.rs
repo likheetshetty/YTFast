@@ -165,11 +165,22 @@ fn picture(app: &App, ui: &egui::Ui, places: &Places, entry: &Entry) {
     }
     let largest = if app.fullscreen { f32::INFINITY } else { 800.0 };
     let art = cover_in(places.room, largest);
-    let corners = CornerRadius::same(8);
+    // Apple Music Refine: corners 32 (`2rem`) and a 1 outline of
+    // `rgb(175, 175, 175)` at 15%.
+    let refine = theme::apple_refine();
+    let corners = CornerRadius::same(if refine { 32 } else { 8 });
     let thumb = entry.track.thumbnail.as_ref();
     if !widgets::big_picture(app, ui, art, thumb, corners) {
         ui.painter()
             .rect_filled(widgets::shape_in(art, thumb), corners, PALETTE.thumb);
+    }
+    if refine {
+        ui.painter().rect_stroke(
+            widgets::shape_in(art, thumb),
+            corners,
+            egui::Stroke::new(1.0, Color32::from_rgba_unmultiplied(175, 175, 175, 38)),
+            egui::StrokeKind::Outside,
+        );
     }
     cover_click(app, ui, art);
     video::note(app, ui, art);
@@ -481,6 +492,9 @@ fn cover_click(app: &App, ui: &egui::Ui, art: Rect) {
 /// slides to the tab chosen (0.15 s); the others white@0.56 (0.70 seen at
 /// 0.8), LYRICS at 0.30 and not to be chosen when the song has none.
 fn tabs(app: &App, ui: &mut egui::Ui, entry: &Entry) {
+    if theme::apple_refine() {
+        return refine_tabs(app, ui, entry);
+    }
     let (bar, _) = ui.allocate_exact_size(vec2(ui.available_width(), 49.0), Sense::hover());
     ui.painter().hline(
         bar.x_range(),
@@ -539,6 +553,66 @@ fn tabs(app: &App, ui: &mut egui::Ui, entry: &Entry) {
             bar.top() + 47.5,
             egui::Stroke::new(1.0, PALETTE.text),
         );
+    }
+}
+
+/// Apple Music Refine's tabs ("Apple tabs"): icons in place of the words
+/// (≡ Up next, ❞ Lyrics, a speech bubble Related, 50 and 42 big), the three
+/// sharing the panel's width, each 50 high with 8 either side, corners 8;
+/// the one chosen white on white@0.15, the others at 5% (80% on white@0.08
+/// under the pointer); no line under the one chosen.
+fn refine_tabs(app: &App, ui: &mut egui::Ui, entry: &Entry) {
+    let (bar, _) = ui.allocate_exact_size(vec2(ui.available_width(), 51.0), Sense::hover());
+    ui.painter().hline(
+        bar.x_range(),
+        bar.top() + 50.5,
+        egui::Stroke::new(1.0, PALETTE.outline),
+    );
+    let no_lyrics = matches!(app.lyrics.get(&entry.track.video_id), Some(State::Missing));
+    let tabs = [
+        (NpTab::UpNext, "\u{2261}", 50.0, "Up next"),
+        (NpTab::Lyrics, "\u{275E}", 50.0, "Lyrics"),
+        (NpTab::Related, "\u{1F5E8}", 42.0, "Related"),
+    ];
+    let slot = bar.width() / tabs.len() as f32;
+    for (index, (tab, glyph, size, name)) in tabs.into_iter().enumerate() {
+        let left = bar.left() + slot * index as f32;
+        let rect = Rect::from_min_max(
+            pos2(left + 8.0, bar.top()),
+            pos2(left + slot - 8.0, bar.top() + 50.0),
+        );
+        let chosen = app.np_tab == tab;
+        let enabled = !(tab == NpTab::Lyrics && no_lyrics) || chosen;
+        let sense = if enabled {
+            Sense::click()
+        } else {
+            Sense::hover()
+        };
+        let response = ui.interact(rect, ui.id().with(("tab", name)), sense);
+        theme::pointing_or_not(ui, &response, enabled);
+        response.widget_info(|| {
+            egui::WidgetInfo::selected(egui::WidgetType::Button, enabled, chosen, name)
+        });
+        let hovered = enabled && response.hovered();
+        let (fill, opacity) = if chosen {
+            (Color32::from_white_alpha(38), 1.0)
+        } else if hovered {
+            (Color32::from_white_alpha(20), 0.8)
+        } else {
+            (Color32::TRANSPARENT, 0.05)
+        };
+        ui.painter().rect_filled(rect, CornerRadius::same(8), fill);
+        let color = Color32::WHITE.gamma_multiply(opacity);
+        ui.painter().text(
+            rect.center(),
+            egui::Align2::CENTER_CENTER,
+            glyph,
+            theme::regular(size),
+            color,
+        );
+        if enabled && response.clicked() {
+            app.act(Action::NowPlayingTab(tab));
+        }
     }
 }
 

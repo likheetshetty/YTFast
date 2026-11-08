@@ -960,7 +960,7 @@ fn not_again(ui: &mut egui::Ui, ticked: bool) -> egui::Response {
     } else if ticked {
         ui.painter()
             .rect_filled(square, egui::CornerRadius::same(3), PALETTE.text);
-        theme::paint_icon(ui, Icon::Check, square, 16.0, PALETTE.window);
+        theme::paint_icon(ui, Icon::Check, square, 16.0, PALETTE.ink);
     } else {
         ui.painter().rect_stroke(
             square,

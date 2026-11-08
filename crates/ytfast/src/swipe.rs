@@ -187,7 +187,7 @@ impl Swipe {
         let spot = Rect::from_center_size(center, vec2(RADIUS * 2.0, RADIUS * 2.0));
         let full = pulled >= 1.0;
         let (disc, arrow) = if full {
-            (PALETTE.button, PALETTE.window)
+            (PALETTE.button, PALETTE.ink)
         } else {
             (Color32::from_gray(48), PALETTE.text)
         };

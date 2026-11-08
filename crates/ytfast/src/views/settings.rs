@@ -264,15 +264,21 @@ fn looks(app: &App, ui: &mut egui::Ui) {
     let worn = app.settings.theme;
     row(ui, |ui| {
         ui.vertical(|ui| {
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 12.0;
-                for choice in Theme::ALL {
-                    let (name, _) = choice.words();
-                    if theme::chip(ui, name, choice == worn, 36.0).clicked() && choice != worn {
-                        app.act(Action::SetTheme(choice));
-                    }
+            // YTFast's own three, then Better Lyrics' three, a row each.
+            for (row, looks) in Theme::ALL.chunks(3).enumerate() {
+                if row > 0 {
+                    ui.add_space(12.0);
                 }
-            });
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 12.0;
+                    for &choice in looks {
+                        let (name, _) = choice.words();
+                        if theme::chip(ui, name, choice == worn, 36.0).clicked() && choice != worn {
+                            app.act(Action::SetTheme(choice));
+                        }
+                    }
+                });
+            }
             ui.add_space(12.0);
             let (line, _) = ui
                 .allocate_exact_size(egui::vec2(ui.available_width(), 36.0), egui::Sense::hover());
@@ -649,7 +655,11 @@ mod tests {
     fn lines(text: &str, size: f32, width: f32, inter: bool, pixels_per_point: f32) -> usize {
         let ctx = egui::Context::default();
         let mut fonts = theme::install(&ctx);
-        fonts.set_inter_first(inter);
+        fonts.set_face(if inter {
+            theme::Face::Inter
+        } else {
+            theme::Face::Roboto
+        });
         ctx.set_pixels_per_point(pixels_per_point);
         let mut count = 0;
         let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {

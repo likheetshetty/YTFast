@@ -86,6 +86,15 @@ there, not in `App::ui`.
   margins, colours). Do not round or "tidy" them; to change a screen,
   open the real one, measure it (the page's computed styles), then check
   the result in `--demo` beside it.
+- **Better Lyrics' looks are YouTube Music's look plus their CSS.**
+  Apple Music Refine, Glassy Blur and Darky (`better_lyrics.rs`,
+  `docs/look/better-lyrics-themes.md`) keep YouTube Music's code and
+  places, and draw only what each theme's CSS changes, behind
+  `theme::apple_refine()`, `theme::glassy()` and `theme::darky()`. To
+  check one, add the theme's CSS (better-lyrics/themes) and Better
+  Lyrics' `ytmusic/variables.css` and `general.css` to music.youtube.com
+  in a browser and measure it there. Their window can be clear, so dark
+  words on white use `PALETTE.ink`, never `PALETTE.window`.
 - **Three looks, two layouts.** YouTube Music's look and Dynamic
   Background put every part in the same place at the same size and
   differ only in colours, corners, glass and fonts (the owner's brother

@@ -31,7 +31,15 @@ pub fn show(app: &App, ui: &mut egui::Ui) {
             // (An album's background, painted behind everything, shows
             // through the bar while the page is at its top.)
             let premium = theme::premium();
-            if !app.settings.mini_guide && !premium {
+            // Apple Music Refine: a capsule floating over the page, the
+            // menu's glass under it, no fill or hairline when the page
+            // scrolls (`#nav-bar-background` hidden).
+            let refine = theme::apple_refine();
+            if refine && !app.settings.mini_guide {
+                let corner = Rect::from_min_max(bar.min, pos2(bar.left() + guide, bar.bottom()));
+                crate::better_lyrics::apple_refine_guide(ui.painter(), corner);
+            }
+            if !app.settings.mini_guide && !premium && !refine {
                 // The open menu is solid from the window's top, behind the
                 // logo too (`#guide-wrapper`). (Premium's is see-through.)
                 let corner = Rect::from_min_max(bar.min, pos2(bar.left() + guide, bar.bottom()));
@@ -41,7 +49,7 @@ pub fn show(app: &App, ui: &mut egui::Ui) {
             // turns `#030303` with a white@0.15 line under it, fading over
             // 0.2 s (`#nav-bar-background`). Premium: the player page's
             // colours show through it.
-            let solid = app.page_scrolled.get() || (app.now_playing && !premium);
+            let solid = (app.page_scrolled.get() || (app.now_playing && !premium)) && !refine;
             let shown = ui
                 .ctx()
                 .animate_bool_with_time(ui.id().with("solid"), solid, 0.2);
@@ -65,7 +73,7 @@ pub fn show(app: &App, ui: &mut egui::Ui) {
                     egui::Stroke::new(1.0, PALETTE.divider.gamma_multiply(shown)),
                 );
             }
-            if !app.settings.mini_guide {
+            if !app.settings.mini_guide && !refine {
                 // The hairline between the menu and the page carries on
                 // through the bar.
                 ui.painter().vline(
@@ -75,9 +83,23 @@ pub fn show(app: &App, ui: &mut egui::Ui) {
                 );
             }
 
-            // The menu button (40, from 16 in) and the mark (24, at 68).
-            let button =
-                Rect::from_center_size(pos2(bar.left() + 36.0, bar.center().y), Vec2::splat(40.0));
+            let capsule = refine.then(|| {
+                let capsule =
+                    crate::better_lyrics::apple_refine_top_bar(bar, window_frame::buttons_width());
+                crate::better_lyrics::APPLE_REFINE_TOP.paint(ui.painter(), capsule);
+                capsule
+            });
+            // The menu button (40, from 16 in) and the mark (24, at 68);
+            // in Apple Music Refine's capsule 26.7 and 78.7 in from its left.
+            let (button_x, mark_x, middle_y) = match capsule {
+                Some(capsule) => (
+                    capsule.left() + 46.7,
+                    capsule.left() + 78.7,
+                    capsule.center().y,
+                ),
+                None => (bar.left() + 36.0, bar.left() + 68.0, bar.center().y),
+            };
+            let button = Rect::from_center_size(pos2(button_x, middle_y), Vec2::splat(40.0));
             let mut left = ui.new_child(UiBuilder::new().max_rect(button));
             if theme::round_button(
                 &mut left,
@@ -92,13 +114,10 @@ pub fn show(app: &App, ui: &mut egui::Ui) {
             {
                 app.act(Action::ToggleGuide);
             }
-            let mark = Rect::from_min_size(
-                pos2(bar.left() + 68.0, bar.center().y - 12.0),
-                Vec2::splat(24.0),
-            );
+            let mark = Rect::from_min_size(pos2(mark_x, middle_y - 12.0), Vec2::splat(24.0));
             theme::paint_logo(ui, mark);
             let name = ui.painter().text(
-                pos2(mark.right() + 5.0, bar.center().y),
+                pos2(mark.right() + 5.0, middle_y),
                 Align2::LEFT_CENTER,
                 "YTFast",
                 theme::bold(19.0),
@@ -122,7 +141,9 @@ pub fn show(app: &App, ui: &mut egui::Ui) {
                 .as_ref()
                 .map(|_| badge_width(ui))
                 .unwrap_or(0.0);
-            let (avatar, arrows, field) = if theme::premium() {
+            let (avatar, arrows, field) = if let Some(capsule) = capsule {
+                refine_places(capsule, name.right(), badge)
+            } else if theme::premium() {
                 premium_places(bar, guide, name.right(), badge)
             } else {
                 youtube_music_places(app, ui, bar, guide, name.right(), badge)
@@ -135,8 +156,8 @@ pub fn show(app: &App, ui: &mut egui::Ui) {
                     avatar.left() - 12.0
                 };
                 let rect = Rect::from_min_max(
-                    pos2(end - badge, bar.center().y - 16.0),
-                    pos2(end, bar.center().y + 16.0),
+                    pos2(end - badge, middle_y - 16.0),
+                    pos2(end, middle_y + 16.0),
                 );
                 update_badge(app, ui, rect, version);
             }
@@ -208,6 +229,25 @@ fn youtube_music_places(
     let room = if badge > 0.0 { badge + 8.0 } else { 0.0 };
     let width = (arrows.left() - room - 16.0 - search_left).clamp(120.0, 480.0);
     let field = Rect::from_min_size(pos2(search_left, bar.center().y - 21.0), vec2(width, 42.0));
+    (avatar, arrows, field)
+}
+
+/// Apple Music Refine's places in its capsule: the account 26 with its
+/// right 13.6 in from the capsule's (`padding-right`), back and forward 8
+/// before it, the search box from 350.7 in (the theme's measured 382.3 at
+/// 1280), up to 12 before them, at most 1000, 43.3 high, on the capsule's
+/// middle line.
+fn refine_places(capsule: Rect, name_right: f32, badge: f32) -> (Rect, Rect, Rect) {
+    let y = capsule.center().y;
+    let avatar = Rect::from_center_size(pos2(capsule.right() - 13.6 - 13.0, y), Vec2::splat(26.0));
+    let arrows = Rect::from_min_max(
+        pos2(avatar.left() - 8.0 - 80.0, y - 20.0),
+        pos2(avatar.left() - 8.0, y + 20.0),
+    );
+    let room = if badge > 0.0 { badge + 8.0 } else { 0.0 };
+    let left = (capsule.left() + 350.7).max(name_right + 12.0);
+    let width = (arrows.left() - room - 12.0 - left).clamp(120.0, 1000.0);
+    let field = Rect::from_min_size(pos2(left, y - 21.65), vec2(width, 43.3));
     (avatar, arrows, field)
 }
 
@@ -473,6 +513,17 @@ fn search_box(app: &App, ui: &mut egui::Ui, rect: Rect) {
         (true, false) => PALETTE.outline,
         (false, _) => PALETTE.divider,
     };
+    // Apple Music Refine: round ends, white@0.10 with a 1 edge of
+    // white@0.08, whatever happens (its suggestions float apart, below).
+    let (fill, corners, edge) = if theme::apple_refine() {
+        (
+            PALETTE.field,
+            CornerRadius::same((rect.height() / 2.0) as u8),
+            egui::Color32::from_white_alpha(20),
+        )
+    } else {
+        (fill, corners, edge)
+    };
     // Dynamic Background: white@0.10 and corners 12 always; its
     // suggestions float apart, below.
     let (fill, corners) = if theme::dynamic() {
@@ -672,7 +723,21 @@ fn suggestions(
     // A row's fill under the pointer, or marked by the keys (with a blue
     // edge).
     let dynamic = theme::dynamic();
+    // Apple Music Refine: glass 12 below the box, `rgba(15, 15, 15, 0.35)`,
+    // a 1 edge of white@0.12, corners 8, entries white@0.12 under the
+    // pointer with corners 4.
+    let refine = theme::apple_refine();
     let fill = |ui: &egui::Ui, row: Rect, hovered: bool, is_marked: bool| {
+        if refine {
+            if hovered || is_marked {
+                ui.painter().rect_filled(
+                    row,
+                    CornerRadius::same(4),
+                    egui::Color32::from_white_alpha(31),
+                );
+            }
+            return;
+        }
         if dynamic {
             // Dynamic Background: white@0.10, corners 12, inset 8.
             if hovered || is_marked {
@@ -699,6 +764,8 @@ fn suggestions(
     // corners 12 (`glass_behind`; its frame's colours are clear).
     let rect = if dynamic {
         rect.translate(vec2(0.0, 17.0))
+    } else if refine {
+        rect.translate(vec2(0.0, 13.0))
     } else {
         rect
     };
@@ -712,155 +779,171 @@ fn suggestions(
             } else {
                 (PALETTE.window, 8)
             };
-            Frame::new()
-                .fill(backing)
-                .stroke(egui::Stroke::new(1.0, PALETTE.divider))
-                .corner_radius(CornerRadius {
-                    nw: 0,
-                    ne: 0,
-                    sw: round,
-                    se: round,
-                })
-                .inner_margin(Margin::symmetric(0, 8))
-                .shadow(egui::Shadow {
-                    offset: [0, 8],
-                    blur: 10,
-                    spread: 1,
-                    color: egui::Color32::from_black_alpha(36),
-                })
-                .show(ui, |ui| {
-                    if dynamic {
-                        crate::dynamic::glass_behind(ui, crate::dynamic::RADIUS_PANEL);
+            let frame = if refine {
+                Frame::new()
+                    .stroke(egui::Stroke::new(1.0, egui::Color32::from_white_alpha(31)))
+                    .corner_radius(CornerRadius::same(8))
+                    .inner_margin(Margin::symmetric(0, 8))
+                    .shadow(egui::Shadow {
+                        offset: [0, 20],
+                        blur: 50,
+                        spread: 0,
+                        color: egui::Color32::from_black_alpha(166),
+                    })
+            } else {
+                Frame::new()
+                    .fill(backing)
+                    .stroke(egui::Stroke::new(1.0, PALETTE.divider))
+                    .corner_radius(CornerRadius {
+                        nw: 0,
+                        ne: 0,
+                        sw: round,
+                        se: round,
+                    })
+                    .inner_margin(Margin::symmetric(0, 8))
+                    .shadow(egui::Shadow {
+                        offset: [0, 8],
+                        blur: 10,
+                        spread: 1,
+                        color: egui::Color32::from_black_alpha(36),
+                    })
+            };
+            frame.show(ui, |ui| {
+                if dynamic {
+                    crate::dynamic::glass_behind(ui, crate::dynamic::RADIUS_PANEL);
+                }
+                if refine {
+                    let layer = ui.layer_id();
+                    if let Some(rect) = ui.ctx().memory(|m| m.area_rect(layer.id)) {
+                        crate::better_lyrics::glass(
+                            &ui.ctx().layer_painter(layer),
+                            rect,
+                            CornerRadius::same(8),
+                            egui::Color32::from_rgba_unmultiplied(15, 15, 15, 89),
+                        );
                     }
-                    ui.set_width(rect.width() - 2.0);
-                    ui.spacing_mut().item_spacing.y = 0.0;
-                    for (index, suggestion) in words.iter().enumerate() {
-                        let (row, response) = ui
-                            .allocate_exact_size(vec2(ui.available_width(), 48.0), Sense::click());
-                        response.widget_info(|| {
+                }
+                ui.set_width(rect.width() - 2.0);
+                ui.spacing_mut().item_spacing.y = 0.0;
+                for (index, suggestion) in words.iter().enumerate() {
+                    let (row, response) =
+                        ui.allocate_exact_size(vec2(ui.available_width(), 48.0), Sense::click());
+                    response.widget_info(|| {
+                        egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &suggestion.text)
+                    });
+                    // A past search's bin: 36 across, 4 from the right,
+                    // its icon 18. It takes the click, not the row.
+                    let bin = suggestion.forget.as_ref().map(|token| {
+                        let spot = Rect::from_min_size(
+                            pos2(row.right() - 40.0, row.center().y - 18.0),
+                            Vec2::splat(36.0),
+                        );
+                        let bin = ui.interact(spot, response.id.with("bin"), Sense::click());
+                        bin.widget_info(|| {
                             egui::WidgetInfo::labeled(
                                 egui::WidgetType::Button,
                                 true,
-                                &suggestion.text,
+                                format!("Remove {}", suggestion.text),
                             )
                         });
-                        // A past search's bin: 36 across, 4 from the right,
-                        // its icon 18. It takes the click, not the row.
-                        let bin = suggestion.forget.as_ref().map(|token| {
-                            let spot = Rect::from_min_size(
-                                pos2(row.right() - 40.0, row.center().y - 18.0),
-                                Vec2::splat(36.0),
-                            );
-                            let bin = ui.interact(spot, response.id.with("bin"), Sense::click());
-                            bin.widget_info(|| {
-                                egui::WidgetInfo::labeled(
-                                    egui::WidgetType::Button,
-                                    true,
-                                    format!("Remove {}", suggestion.text),
-                                )
-                            });
-                            (spot, bin, token)
-                        });
-                        let bin_hovered = bin.as_ref().is_some_and(|(_, b, _)| b.hovered());
-                        fill(
-                            ui,
-                            row,
-                            response.hovered() || bin_hovered,
-                            marked == Some(index),
-                        );
-                        let mark = if bin.is_some() {
-                            Icon::History
-                        } else {
-                            Icon::Search
-                        };
-                        let icon = Rect::from_center_size(
-                            pos2(row.left() + 25.0, row.center().y),
-                            Vec2::splat(18.0),
-                        );
-                        theme::paint_icon(ui, mark, icon, 18.0, PALETTE.hint);
-                        let room = if bin.is_some() { 40.0 } else { 16.0 };
-                        let words = suggestion_words(
-                            ui,
-                            &suggestion.text,
-                            &typed,
-                            row.width() - 55.0 - room,
-                        );
-                        let at = pos2(row.left() + 55.0, row.center().y - words.size().y / 2.0);
-                        ui.painter().galley(at, words, PALETTE.hint);
-                        if let Some((spot, bin, token)) = bin {
-                            if bin.hovered() {
-                                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-                            }
-                            let icon = Rect::from_center_size(spot.center(), Vec2::splat(18.0));
-                            theme::paint_icon(ui, Icon::Delete, icon, 18.0, PALETTE.hint);
-                            if bin.clicked() {
-                                forget = Some((suggestion.text.clone(), token.clone()));
-                            }
+                        (spot, bin, token)
+                    });
+                    let bin_hovered = bin.as_ref().is_some_and(|(_, b, _)| b.hovered());
+                    fill(
+                        ui,
+                        row,
+                        response.hovered() || bin_hovered,
+                        marked == Some(index),
+                    );
+                    let mark = if bin.is_some() {
+                        Icon::History
+                    } else {
+                        Icon::Search
+                    };
+                    let icon = Rect::from_center_size(
+                        pos2(row.left() + 25.0, row.center().y),
+                        Vec2::splat(18.0),
+                    );
+                    theme::paint_icon(ui, mark, icon, 18.0, PALETTE.hint);
+                    let room = if bin.is_some() { 40.0 } else { 16.0 };
+                    let words =
+                        suggestion_words(ui, &suggestion.text, &typed, row.width() - 55.0 - room);
+                    let at = pos2(row.left() + 55.0, row.center().y - words.size().y / 2.0);
+                    ui.painter().galley(at, words, PALETTE.hint);
+                    if let Some((spot, bin, token)) = bin {
+                        if bin.hovered() {
+                            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
                         }
-                        if response.clicked() {
-                            chosen = Some(suggestion.text.clone());
+                        let icon = Rect::from_center_size(spot.center(), Vec2::splat(18.0));
+                        theme::paint_icon(ui, Icon::Delete, icon, 18.0, PALETTE.hint);
+                        if bin.clicked() {
+                            forget = Some((suggestion.text.clone(), token.clone()));
                         }
                     }
-                    for (k, item) in items.iter().enumerate() {
-                        let index = words.len() + k;
-                        let (row, response) = ui
-                            .allocate_exact_size(vec2(ui.available_width(), 56.0), Sense::click());
-                        let (title, line, thumb, round) = match item {
-                            Item::Track(track) => {
-                                (&track.title, track_line(track), &track.thumbnail, false)
-                            }
-                            Item::Card(card) => (
-                                &card.title,
-                                card.subtitle.clone(),
-                                &card.thumbnail,
-                                card.round,
-                            ),
-                        };
-                        response.widget_info(|| {
-                            egui::WidgetInfo::labeled(egui::WidgetType::Button, true, title)
-                        });
-                        fill(ui, row, response.hovered(), marked == Some(index));
-                        let picture = Rect::from_min_size(
-                            pos2(row.left() + 12.0, row.center().y - 16.0),
-                            Vec2::splat(32.0),
-                        );
-                        if round {
-                            widgets::cover(app, ui, picture, thumb.as_ref(), true);
-                        } else {
-                            widgets::cover_with(
-                                app,
-                                ui,
-                                picture,
-                                thumb.as_ref(),
-                                CornerRadius::same(4),
-                            );
-                        }
-                        let left = picture.right() + 16.0;
-                        let width = (row.right() - 12.0 - left).max(0.0);
-                        let size = theme::text_size(ui);
-                        let line_height = size * 1.2;
-                        let top = row.center().y - (line_height * 2.0 + 3.0) / 2.0;
-                        theme::paint_line(
-                            ui,
-                            pos2(left, top),
-                            title,
-                            theme::medium(size),
-                            PALETTE.text,
-                            width,
-                        );
-                        theme::paint_line(
-                            ui,
-                            pos2(left, top + line_height + 3.0),
-                            &line,
-                            theme::regular(size),
-                            PALETTE.secondary,
-                            width,
-                        );
-                        if response.clicked() {
-                            picked = Some(*item);
-                        }
+                    if response.clicked() {
+                        chosen = Some(suggestion.text.clone());
                     }
-                });
+                }
+                for (k, item) in items.iter().enumerate() {
+                    let index = words.len() + k;
+                    let (row, response) =
+                        ui.allocate_exact_size(vec2(ui.available_width(), 56.0), Sense::click());
+                    let (title, line, thumb, round) = match item {
+                        Item::Track(track) => {
+                            (&track.title, track_line(track), &track.thumbnail, false)
+                        }
+                        Item::Card(card) => (
+                            &card.title,
+                            card.subtitle.clone(),
+                            &card.thumbnail,
+                            card.round,
+                        ),
+                    };
+                    response.widget_info(|| {
+                        egui::WidgetInfo::labeled(egui::WidgetType::Button, true, title)
+                    });
+                    fill(ui, row, response.hovered(), marked == Some(index));
+                    let picture = Rect::from_min_size(
+                        pos2(row.left() + 12.0, row.center().y - 16.0),
+                        Vec2::splat(32.0),
+                    );
+                    if round {
+                        widgets::cover(app, ui, picture, thumb.as_ref(), true);
+                    } else {
+                        widgets::cover_with(
+                            app,
+                            ui,
+                            picture,
+                            thumb.as_ref(),
+                            CornerRadius::same(4),
+                        );
+                    }
+                    let left = picture.right() + 16.0;
+                    let width = (row.right() - 12.0 - left).max(0.0);
+                    let size = theme::text_size(ui);
+                    let line_height = size * 1.2;
+                    let top = row.center().y - (line_height * 2.0 + 3.0) / 2.0;
+                    theme::paint_line(
+                        ui,
+                        pos2(left, top),
+                        title,
+                        theme::medium(size),
+                        PALETTE.text,
+                        width,
+                    );
+                    theme::paint_line(
+                        ui,
+                        pos2(left, top + line_height + 3.0),
+                        &line,
+                        theme::regular(size),
+                        PALETTE.secondary,
+                        width,
+                    );
+                    if response.clicked() {
+                        picked = Some(*item);
+                    }
+                }
+            });
         });
     if let Some(words) = &chosen {
         *text = words.clone();
