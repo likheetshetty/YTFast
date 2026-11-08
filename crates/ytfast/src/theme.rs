@@ -24,8 +24,9 @@ pub enum Theme {
     /// Music's look: the cover behind every page, floating bars, SF Pro
     /// (`crate::better_lyrics`).
     AppleMusicRefine,
-    /// Better Lyrics' "Glassy Blur" (ankit008-mishra) over YouTube Music's
-    /// look (`crate::better_lyrics`).
+    /// Better Lyrics' "Glassy Blur" (ankit008-mishra): Dynamic Background's
+    /// look (its CSS carries chengggit's Dynamic Background theme), with
+    /// Apple Music's lyrics, tabs and cover over it (`views::glassy`).
     GlassyBlur,
     /// Better Lyrics' "Darky" (ankit008-mishra) over YouTube Music's look
     /// (`crate::better_lyrics`).
@@ -98,7 +99,10 @@ impl Theme {
                 "Apple Music Refine",
                 "Better Lyrics' theme: the song's cover behind it all, floating bars",
             ),
-            Self::GlassyBlur => ("Glassy Blur", "Better Lyrics' theme: glass and blur"),
+            Self::GlassyBlur => (
+                "Glassy Blur",
+                "Better Lyrics' theme: the song's colours, Apple Music's lyrics",
+            ),
             Self::Darky => (
                 "Darky",
                 "Better Lyrics' theme: dark, with Apple's player bar",
@@ -123,9 +127,18 @@ pub fn premium() -> bool {
     CURRENT.get() == Theme::Premium
 }
 
-/// Whether the Dynamic Background theme is being drawn.
+/// Whether the Dynamic Background theme is being drawn, or Glassy Blur,
+/// which is drawn on it: the theme's own CSS carries Dynamic Background's
+/// (the cover behind every page, clear bars, glass), and adds Apple
+/// Music's lyrics, tabs and cover (`glassy_blur`).
 pub fn dynamic() -> bool {
-    CURRENT.get() == Theme::DynamicBackground
+    matches!(CURRENT.get(), Theme::DynamicBackground | Theme::GlassyBlur)
+}
+
+/// Whether Better Lyrics' Glassy Blur is being drawn (on Dynamic
+/// Background's look, `dynamic`).
+pub fn glassy_blur() -> bool {
+    CURRENT.get() == Theme::GlassyBlur
 }
 
 /// The look being drawn.
@@ -139,7 +152,8 @@ pub fn apple_refine() -> bool {
 }
 
 /// Whether Better Lyrics' Glassy Blur, or Darky (built on it), is being
-/// drawn.
+/// drawn. Glassy Blur is drawn on Dynamic Background's code (`dynamic`),
+/// so a check made after `dynamic` reaches Darky only.
 pub fn glassy() -> bool {
     matches!(CURRENT.get(), Theme::GlassyBlur | Theme::Darky)
 }
@@ -624,6 +638,17 @@ fastframe_icons::icons! {
         DismissQueue => "clear-all",
         /// An artist's "Subscribe" and "Unsubscribe" (SUBSCRIBE).
         Subscribe => "subscriptions",
+        /// Glassy Blur's tabs on the player page: Up next's three lines,
+        /// Lyrics' quotes and Related's infinity (the theme's own, from its
+        /// CSS).
+        GlassyQueue => "glassy-queue",
+        GlassyLyrics => "glassy-lyrics",
+        GlassyRelated => "glassy-related",
+        /// Glassy Blur's menu on the left: Apple Music's grids for Explore
+        /// and Library, and a playlist's note before each playlist.
+        GlassyExplore => "glassy-explore",
+        GlassyLibrary => "glassy-library",
+        GlassyPlaylist => "glassy-playlist",
         // The 18 designs YouTube draws at 18 (menus, the search box):
         // drawn in place of the 24 ones by `paint_icon` ([`Icon::small`]).
         Library18 => "bookmark-18",
@@ -1533,34 +1558,24 @@ pub fn chip(ui: &mut egui::Ui, text: &str, chosen: bool, height: f32) -> Respons
         egui::WidgetInfo::selected(egui::WidgetType::Button, ui.is_enabled(), chosen, text)
     });
     pointing(ui, &response);
-    if ui.is_rect_visible(rect) && glassy() {
-        // Glassy Blur: words only (white@0.08 under the pointer, white@0.15
-        // chosen), corners 12. Darky: a square white outline 2.67 thick,
-        // white with dark words when chosen.
-        let darky = darky();
-        let (fill, color) = if chosen && darky {
+    if ui.is_rect_visible(rect) && darky() {
+        // Darky: a square white outline 2.67 thick, white with dark words
+        // when chosen. (Glassy Blur's are Dynamic Background's, above.)
+        let (fill, color) = if chosen {
             (PALETTE.text, PALETTE.ink)
-        } else if chosen {
-            (Color32::from_white_alpha(38), PALETTE.text)
         } else if response.hovered() {
             (Color32::from_white_alpha(20), PALETTE.text)
         } else {
             (Color32::TRANSPARENT, PALETTE.text)
         };
-        let corners = if darky {
-            CornerRadius::ZERO
-        } else {
-            CornerRadius::same(12)
-        };
+        let corners = CornerRadius::ZERO;
         ui.painter().rect_filled(rect, corners, fill);
-        if darky {
-            ui.painter().rect_stroke(
-                rect,
-                corners,
-                Stroke::new(2.67, Color32::WHITE),
-                egui::StrokeKind::Inside,
-            );
-        }
+        ui.painter().rect_stroke(
+            rect,
+            corners,
+            Stroke::new(2.67, Color32::WHITE),
+            egui::StrokeKind::Inside,
+        );
         let at = rect.center() - galley.size() / 2.0;
         ui.painter()
             .galley_with_override_text_color(at, galley, color);

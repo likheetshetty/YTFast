@@ -189,7 +189,10 @@ pub fn paint(app: &App, ui: &egui::Ui) {
     let sounding = app.playback.state == PlayState::Playing && !app.audio_status.paused;
     let elapsed = state.last.map_or(0.0, |last| (now - last).clamp(0.0, 0.1));
     state.last = Some(now);
-    if sounding && app.settings.moving_background {
+    // Glassy Blur's moves only on the player page (its shader's
+    // `showOnBrowsePages: false`).
+    let moves_here = !theme::glassy_blur() || app.now_playing;
+    if sounding && app.settings.moving_background && moves_here {
         state.clock += elapsed;
         theme::repaint_in(ctx, MOVING_FRAME);
     }

@@ -5765,7 +5765,11 @@ mod tests {
                 let app = &h.app;
                 let mut output = h.ctx.run_ui(input, |ui| {
                     crate::theme::set(app.settings.theme);
-                    if crate::theme::apple_refine() {
+                    // As the window paints them: Glassy Blur on Dynamic
+                    // Background's background.
+                    if crate::theme::dynamic() {
+                        crate::dynamic::paint(app, ui);
+                    } else if crate::theme::apple_refine() {
                         crate::better_lyrics::paint(
                             app,
                             ui,
@@ -5790,6 +5794,10 @@ mod tests {
                 h.app.np_tab = tab;
                 draw(&mut h, Some(egui::pos2(1000.0, 300.0)));
             }
+            // And in full screen.
+            h.app.fullscreen = true;
+            draw(&mut h, Some(egui::pos2(1000.0, 300.0)));
+            h.app.fullscreen = false;
             h.app.now_playing = false;
             h.act(Action::OpenDialog(Dialog::NewPlaylist {
                 name: String::new(),
@@ -9610,6 +9618,91 @@ mod tests {
                     && description == "Songs I like"
                     && *privacy == ytfast_core::library::Privacy::Private
         ));
+    }
+
+    /// A song's card keeps YouTube Music's play arrow in the middle of its
+    /// cover without the pointer; Dynamic Background and Glassy Blur (the
+    /// theme's "Big Persistent Play Button To Small") show a 40 button 12
+    /// from the cover's corner, only under the pointer.
+    #[test]
+    fn a_song_cards_play_button_is_each_looks() {
+        use crate::theme::Theme;
+        use ytfast_core::read::CardLook;
+        for look in [
+            Theme::YouTubeMusic,
+            Theme::DynamicBackground,
+            Theme::GlassyBlur,
+        ] {
+            let mut w = Window::new(look);
+            let route = Route::browse("FEmusic_shelves".into(), None);
+            w.h.act(Action::Navigate(route.clone()));
+            let load =
+                w.h.requests()
+                    .into_iter()
+                    .find_map(|r| match r {
+                        Request::Page { load, .. } => Some(load),
+                        _ => None,
+                    })
+                    .expect("the page is asked for");
+            let tile = Card {
+                title: "Tile song".into(),
+                subtitle: "Song \u{2022} Artist".into(),
+                thumbnail: Some(ytfast_core::read::Thumb {
+                    url: "https://example.com/tile.jpg".into(),
+                    width: 226,
+                    height: 226,
+                }),
+                round: false,
+                open: Some(Target::Watch {
+                    video_id: Some("tile".into()),
+                    playlist_id: None,
+                }),
+                play: Some(Target::Watch {
+                    video_id: Some("tile".into()),
+                    playlist_id: None,
+                }),
+                podcast: None,
+                look: CardLook {
+                    play_centered: true,
+                    ..CardLook::default()
+                },
+                menu: None,
+            };
+            let page = Page {
+                sections: vec![Section {
+                    title: "Listen again".into(),
+                    items: vec![Item::Card(tile)],
+                    shape: ytfast_core::read::Shape::Carousel,
+                    ..Section::default()
+                }],
+                ..Page::default()
+            };
+            w.h.answer(Event::Page(route, load, Ok(page)));
+            w.point(egui::pos2(5.0, 5.0));
+            w.settle();
+            let card = w.find("Tile song", 0);
+            let art = egui::Rect::from_min_size(card.min, egui::Vec2::splat(card.width()));
+            if look == Theme::YouTubeMusic {
+                let play = w.find("Play Tile song", 0);
+                assert!((play.center() - art.center()).length() < 1.0, "{look:?}");
+                crate::theme::set(Theme::YouTubeMusic);
+                continue;
+            }
+            assert!(
+                !w.shows("Play Tile song"),
+                "{look:?}: shown without the pointer"
+            );
+            w.point(art.center());
+            w.settle();
+            let play = w.find("Play Tile song", 0);
+            assert!((play.width() - 40.0).abs() < 0.5, "{look:?}: {play:?}");
+            let corner = art.right_bottom() - egui::vec2(32.0, 32.0);
+            assert!(
+                (play.center() - corner).length() < 1.0,
+                "{look:?}: {play:?} in {art:?}"
+            );
+        }
+        crate::theme::set(Theme::YouTubeMusic);
     }
 
     /// A song's card (on Home) offers a song's menu, with what its menu

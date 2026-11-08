@@ -105,12 +105,15 @@ pub fn show(app: &App, ui: &mut egui::Ui) {
                 playlists(app, ui);
                 return;
             }
-            // The hairline between the menu and the page.
-            ui.painter().vline(
-                rect.right() - 0.5,
-                rect.y_range(),
-                egui::Stroke::new(1.0, PALETTE.divider),
-            );
+            // The hairline between the menu and the page (Glassy Blur's:
+            // `0.67px solid` white@0.10).
+            let edge = if theme::glassy_blur() {
+                egui::Stroke::new(0.67, egui::Color32::from_white_alpha(26))
+            } else {
+                egui::Stroke::new(1.0, PALETTE.divider)
+            };
+            ui.painter()
+                .vline(rect.right() - edge.width / 2.0, rect.y_range(), edge);
             for (icon, text, route) in PAGES {
                 nav_item(app, ui, icon, text, route);
             }
@@ -426,6 +429,12 @@ fn nav_item(app: &App, ui: &mut egui::Ui, icons: (Icon, Icon), text: &str, route
         Vec2::splat(24.0),
     );
     let icon = if lit { icons.1 } else { icons.0 };
+    // Glassy Blur: Apple Music's grids for Explore and Library.
+    let icon = match route {
+        Route::Explore if theme::glassy_blur() => Icon::GlassyExplore,
+        Route::LibraryRecent if theme::glassy_blur() => Icon::GlassyLibrary,
+        _ => icon,
+    };
     theme::paint_icon(ui, icon, icon_rect, 24.0, PALETTE.text);
     // 16/400, and 500 for the page showing (Premium: 15, the others
     // quieter).
@@ -488,10 +497,10 @@ fn new_playlist(app: &App, ui: &mut egui::Ui) {
     response
         .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "New playlist"));
     theme::pointing(ui, &response);
-    // Glassy Blur: no fill until the pointer is on it.
+    // Darky: no fill until the pointer is on it.
     let fill = if response.hovered() {
         PALETTE.surface_hover
-    } else if theme::glassy() {
+    } else if theme::darky() {
         egui::Color32::TRANSPARENT
     } else {
         PALETTE.surface
@@ -601,6 +610,12 @@ fn playlist_item(app: &App, ui: &mut egui::Ui, card: &Card, route: Route) {
             showing(app, &route),
             hovered || (premium && response.has_focus()),
         );
+    }
+    // Glassy Blur: a playlist's note before each one, 8 left of the entry
+    // and level with its name (`::before`, `left: -8px`).
+    if theme::glassy_blur() {
+        let at = Rect::from_min_size(pos2(rect.left() - 8.0, rect.top() + 4.0), Vec2::splat(24.0));
+        theme::paint_icon(ui, Icon::GlassyPlaylist, at, 24.0, PALETTE.text);
     }
     // Under the pointer, a white disc 24 with a play icon 16 at the right
     // (16 in), and the words stop 50 from the right.

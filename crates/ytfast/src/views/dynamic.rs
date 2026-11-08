@@ -306,6 +306,10 @@ pub fn player_page(app: &App, ui: &mut egui::Ui) {
         ui.ctx()
             .animate_bool_with_time(egui::Id::new("player-page-open"), app.now_playing, 0.3);
     ui.set_opacity(open.max(0.0));
+    // Glassy Blur: this background, with its own cover, tabs and lyrics.
+    if theme::glassy_blur() {
+        return super::glassy::page(app, ui, entry);
+    }
 
     // The same places as every look's: the Song and Video switch at the
     // top, and under it the cover (as large as YouTube Music's; any in full
@@ -351,7 +355,7 @@ pub fn player_page(app: &App, ui: &mut egui::Ui) {
 
 /// A click on the cover pauses and plays again, and shows what it did: a
 /// disc with the icon, growing as it fades over 0.5 s.
-fn cover_click(app: &App, ui: &egui::Ui, art: Rect) {
+pub(super) fn cover_click(app: &App, ui: &egui::Ui, art: Rect) {
     let sounding = app.playback.state == PlayState::Playing && !app.audio_status.paused;
     let id = ui.id().with("cover");
     let response = ui.interact(art, id, Sense::click());
@@ -720,7 +724,7 @@ fn soft_text(
     }
 }
 
-fn related(app: &App, ui: &mut egui::Ui, entry: &Entry) {
+pub(super) fn related(app: &App, ui: &mut egui::Ui, entry: &Entry) {
     match app.related.get(&entry.track.video_id) {
         Some(crate::app::Loadable::Ready(found)) => {
             // Songs played from here start a queue of their own.

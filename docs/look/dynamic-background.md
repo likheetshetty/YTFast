@@ -44,6 +44,10 @@ its coordinates moved by slow waves.
   rows down by up to 26 as the look changed. Its words are a little wider,
   so a long title may take a second line where Roboto's took one.
 - Covers: cards and large covers corners 20, middling 12, small 4.
+- A song's or a video's card: its play button small (40, a black@0.60
+  disc, solid under it, 1.2 times as large), 12 from the cover's lower
+  right corner, shown under the pointer, not YouTube Music's arrow in the
+  middle (the theme's "Big Persistent Play Button To Small").
 - Song rows: YouTube Music's sizes, covers r 4, no lines between rows.
 - An artist's picture at 80%, fading out over its lower 40% into the
   background, across the whole window.

@@ -287,11 +287,17 @@ fn looks(app: &App, ui: &mut egui::Ui) {
                     .max_rect(line)
                     .layout(Layout::left_to_right(Align::Center)),
             );
-            if worn == Theme::DynamicBackground {
+            if matches!(worn, Theme::DynamicBackground | Theme::GlassyBlur) {
+                // Glassy Blur's moves on the player page only.
+                let about = if worn == Theme::GlassyBlur {
+                    "On the player page, the song's colours drift while it plays."
+                } else {
+                    "The song's colours drift slowly while it plays."
+                };
                 line_ui.vertical(|ui| {
                     theme::label(ui, "Moving background", theme::medium(15.5), PALETTE.text);
                     ui.label(
-                        egui::RichText::new("The song's colours drift slowly while it plays.")
+                        egui::RichText::new(about)
                             .font(theme::regular(13.0))
                             .color(PALETTE.secondary),
                     );

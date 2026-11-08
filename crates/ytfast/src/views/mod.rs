@@ -6,6 +6,7 @@
 mod backdrop;
 mod dialogs;
 mod dynamic;
+mod glassy;
 mod lyric_lines;
 mod now_playing;
 mod page;
@@ -124,9 +125,9 @@ pub fn show(app: &App, ui: &mut egui::Ui) {
                     if theme::apple_refine() {
                         crate::better_lyrics::apple_refine_veil(player.painter(), rect);
                     }
-                    // Glassy Blur and Darky: the song's colours behind the
-                    // player page only.
-                    if theme::glassy() {
+                    // Darky: the song's colours behind the player page
+                    // only. (Glassy Blur's are Dynamic Background's.)
+                    if theme::darky() {
                         crate::better_lyrics::paint_in(
                             app,
                             player.painter(),

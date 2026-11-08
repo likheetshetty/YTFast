@@ -108,12 +108,38 @@ pub(super) fn places(window: f32, area: Rect, fullscreen: bool) -> Places {
     }
 }
 
+/// [`places`] (not in full screen) with the panel `share` of what is
+/// inside the margins, as wide as that comes: Better Lyrics' half-wide
+/// panel (`--blyrics-panel-size`).
+pub(super) fn places_sharing(window: f32, area: Rect, share: f32) -> Places {
+    let (main, panel) = page_places_sharing(window, area, Some(share));
+    let switch = Rect::from_min_size(main.min, vec2(main.width(), video::SWITCH_HEIGHT));
+    let room = Rect::from_min_max(
+        pos2(
+            main.left(),
+            (main.top() + video::SWITCH_ROOM).min(main.bottom()),
+        ),
+        main.max,
+    );
+    Places {
+        switch,
+        room,
+        panel,
+    }
+}
+
 /// YouTube Music's places on the player page, by the window's width: the
 /// space above, at the sides, between the cover and the panel, and the
 /// panel's share of the rest (at most 800). Returns the room left of the
 /// panel (as tall as the space above leaves) and the panel.
 fn page_places(window: f32, area: Rect) -> (Rect, Rect) {
-    let (top, side, gap, share) = if window >= 1800.0 {
+    page_places_sharing(window, area, None)
+}
+
+/// [`page_places`], the panel `share` of the rest when given (as wide as
+/// that comes).
+fn page_places_sharing(window: f32, area: Rect, share: Option<f32>) -> (Rect, Rect) {
+    let (top, side, gap, youtube_share) = if window >= 1800.0 {
         (64.0, 96.0, 96.0, 0.36)
     } else if window >= 1578.0 {
         (48.0, 64.0, 64.0, 0.36)
@@ -128,7 +154,10 @@ fn page_places(window: f32, area: Rect) -> (Rect, Rect) {
         pos2(area.left() + side, area.top() + top),
         pos2(area.right() - side, area.bottom()),
     );
-    let panel_width = (inner.width() * share).min(800.0);
+    let panel_width = match share {
+        Some(share) => inner.width() * share,
+        None => (inner.width() * youtube_share).min(800.0),
+    };
     let panel = Rect::from_min_max(pos2(inner.right() - panel_width, inner.top()), inner.max);
     let main = Rect::from_min_max(
         inner.min,

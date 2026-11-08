@@ -86,15 +86,21 @@ there, not in `App::ui`.
   margins, colours). Do not round or "tidy" them; to change a screen,
   open the real one, measure it (the page's computed styles), then check
   the result in `--demo` beside it.
-- **Better Lyrics' looks are YouTube Music's look plus their CSS.**
-  Apple Music Refine, Glassy Blur and Darky (`better_lyrics.rs`,
-  `docs/look/better-lyrics-themes.md`) keep YouTube Music's code and
-  places, and draw only what each theme's CSS changes, behind
-  `theme::apple_refine()`, `theme::glassy()` and `theme::darky()`. To
-  check one, add the theme's CSS (better-lyrics/themes) and Better
-  Lyrics' `ytmusic/variables.css` and `general.css` to music.youtube.com
-  in a browser and measure it there. Their window can be clear, so dark
-  words on white use `PALETTE.ink`, never `PALETTE.window`.
+- **Better Lyrics' looks are the look under them plus their CSS.**
+  Apple Music Refine and Darky (`better_lyrics.rs`) keep YouTube Music's
+  code and places and draw only what their CSS changes, behind
+  `theme::apple_refine()` and `theme::darky()`. Glassy Blur's CSS
+  carries Dynamic Background's theme, so it is drawn on that look's code
+  (`theme::dynamic()` holds for it too; `theme::glassy_blur()` for its
+  own parts, `views/glassy.rs`): a check of `theme::glassy()` made after
+  `theme::dynamic()` reaches Darky only. A theme's `style.rics` may use
+  Better Lyrics' rics language (variables, `@if`, nesting): compile it as
+  Better Lyrics does (rics, its version in Better Lyrics'
+  `package-lock.json`) before measuring, never paste it raw; then add it
+  with Better Lyrics' own CSS (`public/css/ytmusic/*`, `blyrics/*`, and
+  `@braccato/core`'s `dist/styles`) to music.youtube.com and measure there
+  (`docs/look/better-lyrics-themes.md`). Their window can be clear, so
+  dark words on white use `PALETTE.ink`, never `PALETTE.window`.
 - **Three looks, two layouts.** YouTube Music's look and Dynamic
   Background put every part in the same place at the same size and
   differ only in colours, corners, glass and fonts (the owner's brother

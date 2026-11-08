@@ -56,9 +56,9 @@ pub fn show(app: &App, ui: &mut egui::Ui) {
     // Premium: only the floating bar, whatever is behind showing round it.
     let fill = if premium || refine {
         Color32::TRANSPARENT
-    } else if theme::glassy() {
-        // Glassy Blur and Darky: `rgba(20, 20, 20, 0.2)` glass over the
-        // page's black.
+    } else if theme::darky() {
+        // Darky: `rgba(20, 20, 20, 0.2)` glass over the page's black.
+        // (Glassy Blur's bar is Dynamic Background's, clear.)
         Color32::from_rgb(6, 6, 6)
     } else {
         PALETTE.panel

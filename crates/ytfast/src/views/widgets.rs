@@ -1685,8 +1685,10 @@ pub fn card_with_text(app: &App, ui: &mut egui::Ui, card: &Card, size: f32, text
     // A song's or a video's card: a play icon 48 in the middle, without a
     // disc, shown also without the pointer, as YouTube Music says
     // (`play_centered`; measured signed in, 8 November 2026). Premium, a
-    // look of YTFast's own, keeps its button at the corner.
-    let always = card.look.play_centered && !theme::premium();
+    // look of YTFast's own, keeps its button at the corner, and so do
+    // Dynamic Background and Glassy Blur (the theme's "Big Persistent Play
+    // Button To Small": 40, 12 from the corner, shown under the pointer).
+    let always = card.look.play_centered && !theme::premium() && !theme::dynamic();
     let centered = card.look.wide || always;
     let shown = if always { 1.0 } else { lit };
     if centered && shown > 0.0 && card.play.is_some() && !card.round {

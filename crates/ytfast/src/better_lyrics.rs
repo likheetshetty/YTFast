@@ -92,10 +92,11 @@ pub const APPLE_REFINE_BACKGROUND: Recipe = Recipe {
 /// Apple Music Refine's zoom of its background (`--bg-scale`).
 pub const APPLE_REFINE_SCALE: f32 = 1.6;
 
-/// Glassy Blur's and Darky's player page: Better Lyrics' moving background
-/// (`shader.json`: kawarp, opacity 0.57, saturation 2, 7 blur passes) over
-/// the cover at 30% (`ytmusic-player-page:before`), on the page's black;
-/// still here, its broad colours matched by eye to the themes' pictures.
+/// Darky's player page: Better Lyrics' moving background (`shader.json`:
+/// kawarp, opacity 0.57, saturation 2, 7 blur passes) over the cover at 30%
+/// (`ytmusic-player-page:before`), on the page's black; still here, its
+/// broad colours matched by eye to the theme's picture. (Glassy Blur's is
+/// Dynamic Background's: its CSS carries that theme.)
 pub const GLASSY_BACKGROUND: Recipe = Recipe {
     side: 64,
     blur: 4.0,
@@ -104,8 +105,8 @@ pub const GLASSY_BACKGROUND: Recipe = Recipe {
     contrast: 1.0,
 };
 
-/// How strongly Glassy Blur's and Darky's background shows (the shader's
-/// 0.57 over the cover's 0.30).
+/// How strongly Darky's background shows (the shader's 0.57 over the
+/// cover's 0.30).
 pub const GLASSY_OPACITY: f32 = 0.7;
 
 /// A new song's background comes in over this long (`--anim-bg-duration`).
@@ -118,7 +119,7 @@ const BASE: Color32 = Color32::from_rgb(0x03, 0x03, 0x03);
 pub fn recipe(look: Theme) -> Option<Recipe> {
     match look {
         Theme::AppleMusicRefine => Some(APPLE_REFINE_BACKGROUND),
-        Theme::GlassyBlur | Theme::Darky => Some(GLASSY_BACKGROUND),
+        Theme::Darky => Some(GLASSY_BACKGROUND),
         _ => None,
     }
 }
