@@ -104,19 +104,22 @@ crates/ytfast/        the app: an egui window on fastframe
   src/demo.rs         made-up music for `--demo`
   src/dynamic.rs      the Dynamic Background theme's background, glass
                       and buttons (its screens: views/dynamic.rs; see
-                      docs/look/dynamic-background.md)
+                      docs/look/dynamic-background.md); Glassy Blur's
+                      and Apple Music Refine's background too, each in
+                      its colours (`Wash`)
   src/better_lyrics.rs the looks from Better Lyrics' theme store (Apple
                       Music Refine, Glassy Blur, Darky): their colours,
-                      backgrounds made from the cover, glass and floating
-                      bars (docs/look/better-lyrics-themes.md)
+                      Darky's background made from the cover, glass and
+                      floating bars (docs/look/better-lyrics-themes.md)
   src/theme.rs        colours, fonts, icons, drawing helpers
   src/views/          what the window draws: backdrop, sidebar, top bar,
                       page, player bar, player page (now_playing), the
                       video mode's switch and picture (video), the
                       lyrics' words lit as sung and Translate
                       (lyric_lines), Up next, settings, the listener's
-                      numbers (stats), dialogs, sign-in, and Glassy
-                      Blur's player page and lyrics (glassy)
+                      numbers (stats), dialogs, sign-in, and the
+                      store looks' player page and lyrics (glassy:
+                      Glassy Blur's and Apple Music Refine's)
   assets/             icons (YouTube Music's own, from its web page, for
                       the owner's use: not open; Radar's is Material
                       Symbols'), the Roboto and Noto Emoji fonts (OFL)
@@ -481,7 +484,9 @@ Paolino), as `audio.rs` does.
   `docs/look/dynamic-background.md`), and from Better Lyrics' theme store
   Apple Music Refine and Darky (YouTube Music's look with what each
   theme's CSS changes: floating bars, Apple Music's menu and player bar,
-  SF Pro) and Glassy Blur (Dynamic Background's look, which its CSS
+  SF Pro; Apple Music Refine with its moving background and its own
+  player page and lyrics, `views/glassy.rs`) and Glassy Blur (Dynamic
+  Background's look, which its CSS
   carries, with its own player page, Apple Music's lyrics and SF Pro;
   `views/glassy.rs`; `docs/look/better-lyrics-themes.md`). YouTube Music's look and Dynamic
   Background lay the window out alike, every part in the same place and
@@ -1880,6 +1885,46 @@ back after): Home and the player page with "ぽ", beside the real theme
 on YouTube Music with the same song. Not yet: Apple Music Refine and
 Darky done again the same way, full screen with the owner's account,
 and the Mac.
+
+Then (10 November 2026, version 1.13.0), at the owner's word, still
+with GitHub suspended (committed on the laptop only, installed by hand):
+Apple Music Refine done again as Glassy Blur was
+(`docs/look/better-lyrics-themes.md`). Its sizes and places come from
+the theme as it is now, measured on music.youtube.com wearing it
+(signed in, in the built-in browser, at 1280 by 820 and 1920 by 1080,
+nothing played). Its store pictures (an older version) give what its
+CSS cannot show: the background vivid, darker and with more contrast,
+moving on the player page (Dynamic Background's engine in its own
+colours, `dynamic::Wash`), and clear glass on the menu and the player
+bar, the background under them brighter (`dynamic::lift`). Its player
+page is drawn by Glassy Blur's code (`views/glassy.rs`, each look's
+`Style`): the cover centred under the Song and Video switch (408 at
+296, 234 at 1280 by 820; 648 at 336, 260 at 1920 by 1080), corners 20
+and a thin outline; the tabs ≡, ❞ and ∞ placed as the theme's characters
+stand, over a line; the lyrics 58 on lines 449 wide (the panel less the
+room Chrome keeps for its scroll bar on Windows), words rising only when
+timed word by word, translations at 55%; full screen as its store
+picture. Lyrics in both looks now break as Chrome breaks them: a space
+at a line's end may pass the edge (`lyric_lines::layout_as_browser`;
+egui counted it, so "learned the way" went to the next line). Glassy
+Blur's cover starts where the measurements put it on larger windows too
+(the page's space above again, and 32, under the switch's top). Darky
+was not done again: its CSS must be measured on the page, YouTube Music
+sends a browser without a window a robot check, and the other ways show
+a browser on the owner's screen while they use the laptop. The demo
+script now starts the demo without taking the keyboard
+(`SW_SHOWMINNOACTIVE`: Windows' minimised start took it, which the owner
+noticed) and says if the active window changed. Tested on the owner's
+Windows laptop: the unit tests (466, among them each look's background
+colours, Apple Music Refine's cover as measured at both sizes, Glassy
+Blur's at both, each look's lyrics, the demo's twelve lines broken
+where Chrome breaks them wearing the theme, and full screen's places),
+and the demo off the screen: Apple Music Refine's player page (Up next,
+Lyrics, Related, and full screen's layout inside the window, without
+the window going full screen) and Glassy Blur's lyrics and full screen;
+the cover where the real theme has it to the point, the Lyrics tab's
+icon within 2 points of the real glyph. Not yet tested: with the owner's
+account (real covers and lyrics), and the Mac.
 
 Where the look still differs from YouTube Music's (the rest is in
 `docs/look/gaps.md`): YouTube Sans is not shipped (Roboto Bold stands in);

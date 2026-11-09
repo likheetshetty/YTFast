@@ -5333,17 +5333,11 @@ impl eframe::App for App {
         self.images.get_mut().begin_frame(&ctx);
         self.shortcuts(&ctx);
         self.want_song_extras();
-        // Dynamic Background: the song's cover behind everything; Apple
-        // Music Refine: the song's cover, still, behind every page.
-        if crate::theme::dynamic() {
+        // Dynamic Background (and Glassy Blur) and Apple Music Refine: the
+        // song's cover, blurred and slowly moving, behind everything, in
+        // each look's colours (`dynamic::Wash`).
+        if crate::theme::dynamic() || crate::theme::apple_refine() {
             crate::dynamic::paint(self, ui);
-        } else if crate::theme::apple_refine() {
-            crate::better_lyrics::paint(
-                self,
-                ui,
-                crate::theme::Theme::AppleMusicRefine,
-                crate::better_lyrics::APPLE_REFINE_SCALE,
-            );
         }
 
         views::show(self, ui);
@@ -5765,17 +5759,10 @@ mod tests {
                 let app = &h.app;
                 let mut output = h.ctx.run_ui(input, |ui| {
                     crate::theme::set(app.settings.theme);
-                    // As the window paints them: Glassy Blur on Dynamic
-                    // Background's background.
-                    if crate::theme::dynamic() {
+                    // As the window paints them: Glassy Blur and Apple
+                    // Music Refine on Dynamic Background's background.
+                    if crate::theme::dynamic() || crate::theme::apple_refine() {
                         crate::dynamic::paint(app, ui);
-                    } else if crate::theme::apple_refine() {
-                        crate::better_lyrics::paint(
-                            app,
-                            ui,
-                            look,
-                            crate::better_lyrics::APPLE_REFINE_SCALE,
-                        );
                     }
                     views::show(app, ui);
                 });

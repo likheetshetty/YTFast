@@ -120,9 +120,11 @@ pub fn show(app: &App, ui: &mut egui::Ui) {
                         .add(backdrop::listening(rising, texture, 1.0));
                 } else {
                     player.painter().rect_filled(rect, 0.0, PALETTE.window);
-                    // Apple Music Refine: its cover behind, under a veil
-                    // darker to the right.
+                    // Apple Music Refine: its background again (the page
+                    // rises over the page before it), under a veil darker
+                    // to the right.
                     if theme::apple_refine() {
+                        crate::dynamic::paint_again(player.painter(), rect);
                         crate::better_lyrics::apple_refine_veil(player.painter(), rect);
                     }
                     // Darky: the song's colours behind the player page

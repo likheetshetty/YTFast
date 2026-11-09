@@ -2,9 +2,10 @@
 # buttons by their screen-reader names, and saves pictures of it, without
 # moving the mouse or taking the keyboard. Windows only.
 #
-# The window opens out of sight (minimised, then placed far off the screen
-# without being brought forward), so whoever uses the computer meanwhile
-# keeps their screen; only its taskbar button shows. Pictures are still
+# The window opens out of sight (minimised without taking the keyboard,
+# then placed far off the screen without being brought forward), so whoever
+# uses the computer meanwhile keeps their screen and their keyboard; only
+# its taskbar button shows. Start says so if the active window changed. Pictures are still
 # taken. Pass -Visible to watch it on the screen instead. Off the screen,
 # use press, key, shot, list, size and cost; search and tour give the
 # window the keyboard, which brings it forward.
@@ -54,11 +55,11 @@ $root = Resolve-Path (Join-Path $PSScriptRoot '..\..')
 $shots = Join-Path $root 'target\look\app'
 
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing
-if (-not ('LookWin3' -as [type])) {
+if (-not ('LookWin4' -as [type])) {
     Add-Type -ReferencedAssemblies System.Drawing @'
 using System;
 using System.Runtime.InteropServices;
-public static class LookWin3 {
+public static class LookWin4 {
     [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
     [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr h);
     [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h, out RECT r);
@@ -74,6 +75,30 @@ public static class LookWin3 {
     [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr h);
     [DllImport("user32.dll")] public static extern bool GetWindowPlacement(IntPtr h, ref PLACEMENT p);
     [DllImport("user32.dll")] public static extern bool SetWindowPlacement(IntPtr h, ref PLACEMENT p);
+    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern bool CreateProcess(string app, string cmd, IntPtr pa, IntPtr ta, bool inherit, uint flags, IntPtr env, string dir, ref STARTUP si, out STARTED pi);
+    [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct STARTUP {
+        public int Cb; public string Reserved, Desktop, Title;
+        public int X, Y, XSize, YSize, XChars, YChars, Fill, Flags;
+        public short ShowWindow, Reserved2Size; public IntPtr Reserved2, StdIn, StdOut, StdErr;
+    }
+    [StructLayout(LayoutKind.Sequential)] struct STARTED { public IntPtr Process, Thread; public int ProcessId, ThreadId; }
+    // Starts `exe` with `args` in `dir`, its first window minimised and not
+    // activated (SW_SHOWMINNOACTIVE): Start-Process's Minimized activates
+    // it, which takes the keyboard from whoever uses the computer.
+    public static int StartQuietly(string exe, string args, string dir) {
+        var startup = new STARTUP();
+        startup.Cb = Marshal.SizeOf(startup);
+        startup.Flags = 1; // STARTF_USESHOWWINDOW
+        startup.ShowWindow = 7; // SW_SHOWMINNOACTIVE
+        STARTED started;
+        if (!CreateProcess(null, "\"" + exe + "\" " + args, IntPtr.Zero, IntPtr.Zero, false, 0, IntPtr.Zero, dir, ref startup, out started))
+            throw new InvalidOperationException("CreateProcess failed: error " + Marshal.GetLastWin32Error());
+        CloseHandle(started.Thread); CloseHandle(started.Process);
+        return started.ProcessId;
+    }
     [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
     [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
     [StructLayout(LayoutKind.Sequential)] public struct PLACEMENT {
@@ -82,7 +107,7 @@ public static class LookWin3 {
 }
 '@
 }
-[void][LookWin3]::SetProcessDPIAware()
+[void][LookWin4]::SetProcessDPIAware()
 
 # The demo this tool started: its process number is kept in
 # target\look\demo.pid, so the tool never acts on another demo (another
@@ -98,14 +123,14 @@ function Get-Demo {
     $process
 }
 
-function Get-Scale([IntPtr]$hwnd) { [LookWin3]::GetDpiForWindow($hwnd) / 96.0 }
+function Get-Scale([IntPtr]$hwnd) { [LookWin4]::GetDpiForWindow($hwnd) / 96.0 }
 
 # Shows the window in its normal state without bringing it forward (when
 # minimised or maximised), and when `$away`, far left of every screen.
 function Set-Placement([IntPtr]$hwnd, [bool]$away) {
-    $place = New-Object LookWin3+PLACEMENT
+    $place = New-Object LookWin4+PLACEMENT
     $place.Length = [System.Runtime.InteropServices.Marshal]::SizeOf($place)
-    [void][LookWin3]::GetWindowPlacement($hwnd, [ref]$place)
+    [void][LookWin4]::GetWindowPlacement($hwnd, [ref]$place)
     if ($away) {
         $normal = $place.Normal
         $w = $normal.R - $normal.L; $h = $normal.B - $normal.T
@@ -113,30 +138,30 @@ function Set-Placement([IntPtr]$hwnd, [bool]$away) {
         $place.Normal = $normal
     }
     $place.ShowCmd = 4 # SW_SHOWNOACTIVATE
-    [void][LookWin3]::SetWindowPlacement($hwnd, [ref]$place)
+    [void][LookWin4]::SetWindowPlacement($hwnd, [ref]$place)
 }
 
 function Set-Size([System.Diagnostics.Process]$demo, [double]$w, [double]$h) {
     $hwnd = $demo.MainWindowHandle
     $scale = Get-Scale $hwnd
-    if ([LookWin3]::IsIconic($hwnd) -or [LookWin3]::IsZoomed($hwnd)) {
+    if ([LookWin4]::IsIconic($hwnd) -or [LookWin4]::IsZoomed($hwnd)) {
         Set-Placement $hwnd $false
         Start-Sleep -Milliseconds 300
     }
-    $outer = New-Object LookWin3+RECT; $inner = New-Object LookWin3+RECT
-    [void][LookWin3]::GetWindowRect($hwnd, [ref]$outer); [void][LookWin3]::GetClientRect($hwnd, [ref]$inner)
+    $outer = New-Object LookWin4+RECT; $inner = New-Object LookWin4+RECT
+    [void][LookWin4]::GetWindowRect($hwnd, [ref]$outer); [void][LookWin4]::GetClientRect($hwnd, [ref]$inner)
     $frameW = ($outer.R - $outer.L) - ($inner.R - $inner.L)
     $frameH = ($outer.B - $outer.T) - ($inner.B - $inner.T)
     $flags = 0x0002 -bor 0x0004 -bor 0x0010 # keep its place and order, do not activate
     # Twice: the first change can change the frame (after a maximised window).
     for ($i = 0; $i -lt 2; $i++) {
-        [void][LookWin3]::GetWindowRect($hwnd, [ref]$outer); [void][LookWin3]::GetClientRect($hwnd, [ref]$inner)
+        [void][LookWin4]::GetWindowRect($hwnd, [ref]$outer); [void][LookWin4]::GetClientRect($hwnd, [ref]$inner)
         $frameW = ($outer.R - $outer.L) - ($inner.R - $inner.L)
         $frameH = ($outer.B - $outer.T) - ($inner.B - $inner.T)
-        [void][LookWin3]::SetWindowPos($hwnd, [IntPtr]::Zero, 0, 0, [int][math]::Round($w * $scale) + $frameW, [int][math]::Round($h * $scale) + $frameH, $flags)
+        [void][LookWin4]::SetWindowPos($hwnd, [IntPtr]::Zero, 0, 0, [int][math]::Round($w * $scale) + $frameW, [int][math]::Round($h * $scale) + $frameH, $flags)
         Start-Sleep -Milliseconds 400
     }
-    [void][LookWin3]::GetClientRect($hwnd, [ref]$inner)
+    [void][LookWin4]::GetClientRect($hwnd, [ref]$inner)
     "inside: {0}x{1} points ({2}x{3} pixels at {4:P0})" -f (($inner.R - $inner.L) / $scale), (($inner.B - $inner.T) / $scale), ($inner.R - $inner.L), ($inner.B - $inner.T), $scale
 }
 
@@ -165,12 +190,12 @@ function Invoke-Named([System.Diagnostics.Process]$demo, [string]$steps) {
 # keyboard).
 function Send-Key([System.Diagnostics.Process]$demo, [uint32]$vk) {
     $hwnd = $demo.MainWindowHandle
-    $scan = [LookWin3]::MapVirtualKey($vk, 0)
+    $scan = [LookWin4]::MapVirtualKey($vk, 0)
     $down = 1 -bor ($scan -shl 16)
     $up = [int64]$down -bor 0xC0000000
-    [void][LookWin3]::PostMessage($hwnd, 0x0100, [IntPtr]$vk, [IntPtr]$down)
+    [void][LookWin4]::PostMessage($hwnd, 0x0100, [IntPtr]$vk, [IntPtr]$down)
     Start-Sleep -Milliseconds 30
-    [void][LookWin3]::PostMessage($hwnd, 0x0101, [IntPtr]$vk, [IntPtr]$up)
+    [void][LookWin4]::PostMessage($hwnd, 0x0101, [IntPtr]$vk, [IntPtr]$up)
     Start-Sleep -Milliseconds 30
 }
 
@@ -180,14 +205,14 @@ function Save-Shot([System.Diagnostics.Process]$demo, [string]$name) {
     New-Item -ItemType Directory -Force $shots | Out-Null
     Start-Sleep -Milliseconds $PauseMs
     $hwnd = $demo.MainWindowHandle
-    $inner = New-Object LookWin3+RECT
-    [void][LookWin3]::GetClientRect($hwnd, [ref]$inner)
+    $inner = New-Object LookWin4+RECT
+    [void][LookWin4]::GetClientRect($hwnd, [ref]$inner)
     $w = $inner.R - $inner.L; $h = $inner.B - $inner.T
     if ($w -le 0 -or $h -le 0) { throw 'the window has no size (minimised?)' }
     $bitmap = New-Object System.Drawing.Bitmap $w, $h
     $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
     $hdc = $graphics.GetHdc()
-    [void][LookWin3]::PrintWindow($hwnd, $hdc, 3) # the inside only, drawn by the window itself
+    [void][LookWin4]::PrintWindow($hwnd, $hdc, 3) # the inside only, drawn by the window itself
     $graphics.ReleaseHdc($hdc); $graphics.Dispose()
     $out = Join-Path $shots "$name.png"
     $bitmap.Save($out, [System.Drawing.Imaging.ImageFormat]::Png); $bitmap.Dispose()
@@ -200,7 +225,7 @@ function Search-For([System.Diagnostics.Process]$demo, [string]$words) {
     $box.SetFocus(); Start-Sleep -Milliseconds 300
     # The app ignores a screen reader's "set the value", so the words are
     # typed: each letter a key posted to the window.
-    foreach ($c in $words.ToCharArray()) { Send-Key $demo ([uint32]([LookWin3]::VkKeyScan($c) -band 0xFF)) }
+    foreach ($c in $words.ToCharArray()) { Send-Key $demo ([uint32]([LookWin4]::VkKeyScan($c) -band 0xFF)) }
     Start-Sleep -Milliseconds $PauseMs
     if ($NoEnter) { return "typed: $words" }
     Send-Key $demo $keys.Return
@@ -213,8 +238,12 @@ switch ($Action) {
             $Exe = @('target\release\ytfast.exe', 'target\debug\ytfast.exe') | ForEach-Object { Join-Path $root $_ } | Where-Object { Test-Path $_ } | Select-Object -First 1
             if (-not $Exe) { throw 'no ytfast.exe built in target\ (build it, or pass -Exe)' }
         }
-        $style = if ($Visible) { 'Normal' } else { 'Minimized' }
-        $process = Start-Process -FilePath $Exe -ArgumentList '--demo' -PassThru -WindowStyle $style
+        $active = [LookWin4]::GetForegroundWindow()
+        $process = if ($Visible) {
+            Start-Process -FilePath $Exe -ArgumentList '--demo' -PassThru -WindowStyle Normal
+        } else {
+            Get-Process -Id ([LookWin4]::StartQuietly((Resolve-Path $Exe).Path, '--demo', (Get-Location).Path))
+        }
         New-Item -ItemType Directory -Force (Split-Path $pidFile) | Out-Null
         Set-Content -Path $pidFile -Value $process.Id
         for ($i = 0; $i -lt 50 -and $process.MainWindowHandle -eq [IntPtr]::Zero; $i++) { Start-Sleep -Milliseconds 200; $process.Refresh() }
@@ -223,6 +252,9 @@ switch ($Action) {
         $where = if ($Visible) { 'on the screen' } else { 'off the screen' }
         "started the demo (process $($process.Id)) from $Exe, $where"
         Set-Size $process $Width $Height
+        if (-not $Visible -and [LookWin4]::GetForegroundWindow() -ne $active) {
+            'note: the active window changed while the demo started'
+        }
     }
     'size' { Set-Size (Get-Demo) $Width $Height }
     'press' { Invoke-Named (Get-Demo) $Names }
@@ -231,7 +263,7 @@ switch ($Action) {
     # Letters to whatever has the keyboard (shortcuts), without Shift.
     'type' {
         $demo = Get-Demo
-        foreach ($c in $Text.ToCharArray()) { Send-Key $demo ([uint32]([LookWin3]::VkKeyScan($c) -band 0xFF)) }
+        foreach ($c in $Text.ToCharArray()) { Send-Key $demo ([uint32]([LookWin4]::VkKeyScan($c) -band 0xFF)) }
         "typed: $Text"
     }
     'rclick' {
@@ -241,16 +273,16 @@ switch ($Action) {
         $hwnd = $demo.MainWindowHandle
         $scale = Get-Scale $hwnd
         $at = [IntPtr]((([int]($Y * $scale)) -shl 16) -bor (([int]($X * $scale)) -band 0xFFFF))
-        [void][LookWin3]::PostMessage($hwnd, 0x0200, [IntPtr]0, $at)
-        [void][LookWin3]::PostMessage($hwnd, 0x0204, [IntPtr]2, $at)
-        [void][LookWin3]::PostMessage($hwnd, 0x0205, [IntPtr]0, $at)
+        [void][LookWin4]::PostMessage($hwnd, 0x0200, [IntPtr]0, $at)
+        [void][LookWin4]::PostMessage($hwnd, 0x0204, [IntPtr]2, $at)
+        [void][LookWin4]::PostMessage($hwnd, 0x0205, [IntPtr]0, $at)
         "right-clicked at $X,$Y"
     }
     'shot' { Save-Shot (Get-Demo) $Name }
     'list' {
         $demo = Get-Demo
         $scale = Get-Scale $demo.MainWindowHandle
-        $origin = New-Object LookWin3+POINT; [void][LookWin3]::ClientToScreen($demo.MainWindowHandle, [ref]$origin)
+        $origin = New-Object LookWin4+POINT; [void][LookWin4]::ClientToScreen($demo.MainWindowHandle, [ref]$origin)
         foreach ($e in Get-Named $demo) {
             $c = $e.Current; $r = $c.BoundingRectangle
             if ($r.IsEmpty -or -not $c.Name) { continue }

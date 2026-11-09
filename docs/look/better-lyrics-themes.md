@@ -35,8 +35,10 @@ the lyrics (`blyrics-target-scroll-pos-ratio`, `@braccato/core`'s
 
 ## How they were measured
 
-In the built-in browser, signed in, at 1280 by 820 (nothing played: the
-song YouTube Music had kept in its player bar, paused): the theme
+In the built-in browser, signed in, at 1280 by 820 (Glassy Blur, 9
+November 2026; Apple Music Refine, 9 and 10 November, also at 1920 by
+1080; nothing played: the song YouTube Music had kept in its player bar,
+paused): the theme
 compiled as Better Lyrics compiles it, and Better Lyrics' own CSS (above),
 fetched from GitHub and jsDelivr, put in `<style>`s on music.youtube.com,
 with `--blyrics-background-img` set to the player bar's cover. Better
@@ -56,17 +58,28 @@ everything written in rics: for Glassy Blur, half the theme.
 
 ## Apple Music Refine
 
-What it changes (everything else is YouTube Music's):
+Its file is plain CSS (no rics). Its store pictures are of an older
+version, at 125%. YTFast takes the sizes and places from the theme as it
+is now, measured on YouTube Music wearing it, and from the pictures what
+the CSS cannot show: the moving background's colours and how clear its
+glass is. What it changes (everything else is YouTube Music's):
 
 - **Font:** SF Pro Display Bold for every word (`* { font-family }`; the
   Bold face only, so every weight is bold). Line boxes stay YouTube
   Music's.
-- **Background:** behind every page, the playing song's cover,
-  `background-size: cover`, centred, `scale(1.6)`, `blur(12px)
-  saturate(0.5) brightness(0.55) contrast(1.3)`. On the player page also
-  a veil `linear-gradient(to right, black 15%, black 45%)`, and Better
-  Lyrics' moving background (kawarp: opacity 0.57, saturation 2, 7 blur
-  passes; not on other pages).
+- **Background:** the playing song's cover, blurred and moving, behind
+  every page, as the store pictures show it: vivid, darker, with more
+  contrast. Better Lyrics' moving background (kawarp: opacity 0.57,
+  saturation 2, 7 passes) over the theme's `brightness(0.55)
+  contrast(1.3)`. YTFast draws it on Dynamic Background's engine
+  (`dynamic::paint`) in its own colours (`dynamic::APPLE_REFINE_WASH`:
+  `saturate(3)`, `brightness(0.55)`, `contrast(1.3)`, a light cover not
+  dimmed further), matched by the averages of the pictures' background,
+  away from the cover and the words, with the covers they show (After
+  Hours: deep red on black; Amala: orange-red). It moves on the player
+  page only (`showOnBrowsePages: false`) and is still elsewhere. On the
+  player page a veil darker to the right (`linear-gradient(to right,
+  black 15%, black 45%)`).
 - **Top bar:** a capsule floating over the page: 4 from the top, 54 high,
   95% of the page's width (1201.4 of 1264.6 at 1280; at most 1400),
   centred, round ends, `rgba(30, 30, 30, 0.75)` with a 10 blur, a 1 edge
@@ -74,12 +87,14 @@ What it changes (everything else is YouTube Music's):
   the menu button 40 at x 58.3 y 11, the logo at x 110.3 y 19; the search
   box from x 382.3, 738.4 wide, 43.3 high at y 9.3 (round ends,
   white@0.10, a 1 edge of white@0.08); the account 26 at x 1193.4 y 18.
-- **Menu on the left:** glass, `rgba(10, 10, 10, 0.15)` with a 50 blur,
-  a 1 edge of white@0.06 at its right; no dividers. Home, Explore and
-  Library are 24 high (26.7 apart from y 72), words 16, icons 24 at x 24;
-  New playlist at x 20 y 152, 199.3 by 36; the playlists 43 high (4 16
-  padding) from y 204, their second line kept. Entries r 6, white@0.08
-  under the pointer.
+- **Menu on the left:** glass, `rgba(10, 10, 10, 0.15)` with a 50 blur
+  and `saturate(200%)`, a 1 edge of white@0.06 at its right; no
+  dividers. In the store pictures it glows in the cover's colours: YTFast
+  makes the background under it 45% brighter (`dynamic::lift`). Home,
+  Explore and Library are 24 high (26.7 apart from y 72), words 16, icons
+  24 at x 24; New playlist at x 20 y 152, 199.3 by 36; the playlists 43
+  high (4 16 padding) from y 204, their second line kept. Entries r 6,
+  white@0.08 under the pointer.
 - **Menus (⋮):** `rgba(10, 10, 10, 0.25)` with an 80 blur, a 1 edge of
   white@0.15, r 16, shadow `0 15px 50px` black@0.75, 4 above and below;
   entries 34 high, padding 0 14, the words (white, 14/500) at the left
@@ -89,29 +104,64 @@ What it changes (everything else is YouTube Music's):
   box; entries white@0.12 under the pointer, r 4.
 - **Pictures:** a 1 edge of `rgb(175, 175, 175)` at 15% on every picture
   but the player page's cover; rows' covers (56) r 16 with a 10% edge;
-  32 ones r 8. The player page's cover r 32 with a 1 outline at 15%.
+  32 ones r 8.
 - **Player bar:** a pill floating over the page: 20 from the bottom, 60
   high, 92% of the area right of the menu (956.8 of 1040 at 1280; at most
-  1200), centred in that area, round ends, `rgba(30, 30, 30, 0.85)` with
-  a 25 blur, a 1 edge of white@0.08, shadow `0 10px 40px` black@0.50,
-  padding 0 24. Its three parts share the width as `flex: 1 / 2 / 1`
-  (each at least as wide as what it holds): previous 36 at +8, play 57.2
-  (`scale(1.1)`) at +53.4, next 36 at +120, the time (12, 60.2 wide) at
-  +168 (from the pill's inner left, 306.3 at 1280); the song: its cover
-  40 (r 10) then 31 later the title (15/700 white) over the artist line
-  (500, white@0.45), like and dislike (82) and ⋮ after it; at the right
-  volume, repeat, shuffle and the player page's button, 36 each, 48
-  apart, the last ending at the inner right. The song's line inside the
-  pill: 11 above its foot, 3 thick, as wide as the pill less 120,
-  centred, white on white@0.15, a white knob only under the pointer.
-- **Player page:** the tabs as icons (≡ Up next, ❞ Lyrics, a speech
-  bubble Related), 50 by 50, 8 either side, r 8; the others at 5%
-  opacity (80% under the pointer), the one chosen at full with
-  white@0.15 behind it; no line under them.
-- **Lyrics:** SF Pro Display Bold; the line sung white, the others
-  white@0.20 and blurred 9.5 (2, 3.5, 5, 6.5, 8 and 9.5 for the lines
-  after the one sung), lines sung fade out; words rise 3 as they are
-  sung.
+  1200), centred in that area, round ends, a 1 edge of white@0.08, shadow
+  `0 10px 40px` black@0.50, padding 0 24. The CSS now fills it with
+  `rgba(30, 30, 30, 0.85)`; the store pictures show clear glass, the
+  background under it brighter: YTFast makes it half again as bright,
+  under `rgba(30, 30, 30, 0.12)`. Its three parts share the width as
+  `flex: 1 / 2 / 1` (each at least as wide as what it holds): previous 36
+  at +8, play 57.2 (`scale(1.1)`) at +53.4, next 36 at +120, the time
+  (12, 60.2 wide) at +168 (from the pill's inner left, 306.3 at 1280);
+  the song: its cover 40 (r 10) then 31 later the title (15/700 white)
+  over the artist line (500, white@0.45), like and dislike (82) and ⋮
+  after it; at the right volume, repeat, shuffle and the player page's
+  button, 36 each, 48 apart, the last ending at the inner right. The
+  song's line inside the pill: 11 above its foot, 3 thick, as wide as the
+  pill less 120, centred, white on white@0.15, a white knob only under
+  the pointer.
+- **Player page (1280 by 820, the menu open):** laid out over YouTube
+  Music's 72 high bar (`--ytmusic-player-bar-height`), not the pill's 80:
+  the page from y 64 to 748. Better Lyrics' panel half the page (464 from
+  x 760, 96 to 748); the Song and Video switch at the top of the column
+  left of it (296 to 704, from y 96); the cover centred in the room under
+  the switch (from the switch's top, the page's space above again and
+  32: y 160 to the column's foot, 716), as large as fits: 408 at (296,
+  234); at 1920 by 1080, 648 at (336, 260). Corners 20 (`2rem`), a 0.67
+  outline of `rgb(175 175 175 / 15%)`, no shadow.
+- **Tabs:** the characters ≡ (Up next), ❞ (Lyrics), 🗨 (Comments; YTFast
+  has none) and ∞ (Related) in SF Pro, 50, 50, 42 and 41, each in a
+  block 60 high centred in its tab: their ink 28 by 25 a little low (3.5),
+  38 by 24 high (5) and 37 by 18 a little low (2.5). YTFast draws Glassy
+  Blur's icons (the same signs) at 38, 62 and 40, placed to match. The
+  bar 48.7 high over a 0.67 line of white@0.10; each tab 50 high, 8 at
+  either side, r 8; at 5% (80% on white@0.08 under the pointer), the one
+  chosen at full on white@0.15. Their widths follow their hidden words
+  (93.6 to 104.8, four in 464); YTFast's three share the width.
+- **Lyrics:** SF Pro Bold `5.8rem` (58) on lines 1.333 tall (77.3), each
+  with 20 above and below and 14.5 at the sides, every line at
+  `scale(0.95)` from its left middle; the lines 449 wide: the panel's 464
+  less the 15 Chrome keeps for the scroll bar on Windows (none on a Mac).
+  The line sung white; the lines after it at white@0.20, blurred 2, 3.5,
+  5, 6.5, 8, then 9.5; lines sung fade out (opacity 0, blur 5); before any
+  line every line at full, blurred 9.5. Words rise 3 as they are sung only
+  when timed word by word (`translateY(0px) !important` for
+  `data-sync="synced"`). Colours change over 0.4 s. Translations 20 (16
+  under rōmaji) at white@0.20 and `opacity: 0.55`. Chrome lets a space at
+  a line's end hang past the edge, so a line holds one more word than
+  egui's rule gives: YTFast breaks these lines as Chrome does
+  (`lyric_lines::layout_as_browser`); the demo's twelve lines break where
+  Chrome breaks them.
+- **Full screen:** the store picture (a 1534 by 862 window): the cover
+  55.7% of the window's height across, 5.2% of its width from the left
+  and 20.7% of its height from the top; under it, centred, 20 below, the
+  song's name (25, the theme's `2.5rem`) and its artists (15, `1.5rem`, at
+  50%); the lyrics from 59% across to the margin. (The theme's CSS now
+  joins a box with a dashed outline to the cover's foot, but the newest
+  Better Lyrics builds its own full screen column, with controls, by
+  script, and that was not measured: YTFast keeps the picture.)
 
 ## Glassy Blur
 
@@ -150,7 +200,8 @@ theme), with:
   left of its entry, level with its name), all from the theme's CSS.
 - **Player page (1280 by 820, the menu open):** Better Lyrics' panel half
   the page (464 from x 760); the Song and Video switch 32 high at the
-  top; the cover under it from y 160 (64 under the room's top), at most
+  top; the cover under it from y 160 (the switch's top, the page's space
+  above again and 32: 64 at 1280, 96 at 1920), at most
   `55vh` (408 here, the room's width), corners 16, shadow `0 20px 50px`
   black@0.40. The tabs are icons (Up next's three lines, Lyrics' quotes,
   the Comments tab's bubble, Related's infinity; YTFast has no Comments
@@ -169,7 +220,8 @@ theme), with:
   opacity 0, blurred 5 (opacity over 0.9 s); before any line, every line
   at 40%, blurred 9.5. Under the pointer a line shows sharp; scrolled by
   hand every line does. Translations 20 (16 under rōmaji), white@0.20.
-  The line sung sits with its middle 37% of the way down.
+  The line sung sits with its middle 37% of the way down. Lines break
+  as Chrome breaks them (Apple Music Refine's, below).
 - **Full screen:** the store picture (the theme's earlier "corner"
   layout): margins 64, the cover `55vh` in the lower left corner (its
   foot 150 above the screen's at 1080), the song's name (25) and artist
@@ -194,17 +246,39 @@ still). Measured at 1280:
   right as YouTube Music's.
 - **Player page:** as Glassy Blur's.
 
+Not done again yet (10 November 2026). Its file is plain CSS but for two
+nested hover rules, 4042 lines in several layers, later ones overriding
+earlier ones, so it must be measured on the page: YouTube Music sends a
+browser without a window (headless) a robot check, and the other ways
+show a browser window on the owner's screen. Its CSS changes much more
+than 1.11.0 drew: the top bar 56 high and the player bar 64
+(`--ytmusic-nav-bar-height`, `--ytmusic-player-bar-height`); the player
+page's tabs a small pill of 30 wide icons (white@0.15, r 8, 30 high) at
+the panel's lower right; the cover at most 400 high; in full screen the
+cover 600 (550 up to 1700 wide, 500 up to 1590, 450 up to 1400, 400 up
+to 1279, 350 up to 1170, 300 up to 1024) with the song's name and
+artists (`2rem`) centred under it, and the panel 55%; the lyrics `3rem`,
+`5rem` from 1279 wide, a second singer's lines at the right. Its store
+pictures show only full screen.
+
 ## In YTFast
 
 - Glassy Blur is drawn on Dynamic Background's code: `theme::dynamic()`
   holds for it (its background, `PALETTE`, glass, chips, buttons, rows),
-  and `theme::glassy_blur()` for its own parts: `views/glassy.rs` (the
-  player page, the tabs, the lyrics, full screen), the menu's entries,
-  icons and edge (`views/sidebar.rs`), and its background moving on the
-  player page only (`dynamic::paint`). Its icons are files in
-  `assets/icons` (`glassy-*.svg`), from the theme's CSS.
-- `src/better_lyrics.rs`: Apple Music Refine's and Darky's colours, the
-  backgrounds (`Recipe`, made from the playing song's cover by the
+  and `theme::glassy_blur()` for its own parts: the menu's entries, icons
+  and edge (`views/sidebar.rs`), and its background moving on the player
+  page only (`dynamic::paint`). Its icons are files in `assets/icons`
+  (`glassy-*.svg`), from the theme's CSS.
+- Apple Music Refine's background is Dynamic Background's engine too
+  (`dynamic::paint`, `dynamic::Wash` for its colours, `dynamic::lift` for
+  its brighter glass), while the rest of the window is YouTube Music's
+  look with its own parts.
+- `views/glassy.rs`: the player page of both, from one code, each by its
+  `Style` (`GLASSY`, `APPLE_REFINE`: the cover's corners, shadow, outline
+  and place, the tabs' icons, the lyrics' size and width, words rising,
+  full screen's layout).
+- `src/better_lyrics.rs`: Apple Music Refine's and Darky's colours,
+  Darky's background (`Recipe`, made from the playing song's cover by the
   backend, `Request::Backdrop`, off the window's thread: decoded at 160
   or 64 across, blurred and toned as the CSS filters say), glass, the
   floating bars' shapes and places.
@@ -215,8 +289,7 @@ still). Measured at 1280:
   (`refine_places`), the menu on the left (`refine_nav_item`,
   `darky_menu`), the player bar (`refine_floating`, `refine_middle`,
   `darky_bar`), menus (`refine_menu_entry`), the search suggestions,
-  pictures' edges (`widgets::picture_at`), the player page's tabs
-  (`refine_tabs`), cover and veil, chips (`theme::chip`).
+  pictures' edges (`widgets::picture_at`), chips (`theme::chip`).
 - `theme::Face::SfPro`: Apple's SF Pro Display Bold
   (`assets/fonts/SF-Pro-Display-Bold.otf`, from the copy the themes load,
   github.com/sahibjotsaggu/San-Francisco-Pro-Fonts) in front of Roboto at
@@ -225,6 +298,4 @@ still). Measured at 1280:
 - Saved as YouTube Music's look with `Settings::store_look` (the theme's
   ID in the store), so a build without these looks still reads the
   settings.
-- Not yet: Apple Music Refine and Darky done again as Glassy Blur was
-  (their lyrics, moving backgrounds and player pages; Apple Music
-  Refine's file is plain CSS, Darky's has no rics but its own nesting).
+- Not yet: Darky done again as the other two were (above).

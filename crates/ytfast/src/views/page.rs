@@ -98,7 +98,7 @@ impl Look {
 /// for its scroll bar (YouTube Music's rows scroll with `overflow-x:
 /// scroll`; the bar is hidden, its room is not). A Mac's scroll bars take
 /// no room.
-const CHROME_SCROLL_BAR: f32 = if cfg!(windows) { 15.0 } else { 0.0 };
+pub(super) const CHROME_SCROLL_BAR: f32 = if cfg!(windows) { 15.0 } else { 0.0 };
 
 /// The space under a page's shelf that scrolls sideways, beyond the 24
 /// after every shelf: the carousel's own margin (`ytmusic-carousel`,

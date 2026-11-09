@@ -90,11 +90,51 @@ pub const SHADOW: Shadow = Shadow {
     color: Color32::from_rgba_premultiplied(0, 0, 0, 51),
 };
 
-/// The background's settings (`$bg-blur: 0.6`, 60 points; `$bg-saturate`,
-/// `$bg-scale`; the default preset's `bg-brightness`).
-const SATURATE: f32 = 1.5;
-const BRIGHTNESS: f32 = 0.7;
+/// The background's zoom (`$bg-scale`).
 const SCALE: f32 = 1.2;
+
+/// How a look turns the cover into its background: `saturate`, then
+/// `brightness`, then `contrast`, as CSS's `filter` applies them; a light
+/// cover dimmed further when `dim`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Wash {
+    pub saturate: f32,
+    pub brightness: f32,
+    pub contrast: f32,
+    pub dim: bool,
+}
+
+/// Dynamic Background's (and Glassy Blur's, which carries it):
+/// `saturate(1.5) brightness(0.7)` (`$bg-saturate`, the default preset's
+/// `bg-brightness`), a light cover dimmed further.
+pub const DYNAMIC_WASH: Wash = Wash {
+    saturate: 1.5,
+    brightness: 0.7,
+    contrast: 1.0,
+    dim: true,
+};
+
+/// Apple Music Refine's, as its store pictures show it: Better Lyrics'
+/// moving background (`kawarpSaturation: 2`) over the theme's
+/// `brightness(0.55) contrast(1.3)`. Matched by the averages of the
+/// pictures' background, away from the cover and the words, with the
+/// covers they show (After Hours: deep red on black; Amala: orange-red).
+pub const APPLE_REFINE_WASH: Wash = Wash {
+    saturate: 3.0,
+    brightness: 0.55,
+    contrast: 1.3,
+    dim: false,
+};
+
+impl Wash {
+    /// The look's.
+    pub fn of(look: theme::Theme) -> Self {
+        match look {
+            theme::Theme::AppleMusicRefine => APPLE_REFINE_WASH,
+            _ => DYNAMIC_WASH,
+        }
+    }
+}
 /// The cover's blur, in the background texture's own pixels (64 across).
 /// The theme blurs 60 points on top of kawarp's ten blur passes, which
 /// leaves only the cover's broad areas of colour: matched by eye against
@@ -130,6 +170,8 @@ struct Backdrop {
     clock: f64,
     /// The time of the last frame drawn.
     last: Option<f64>,
+    /// How the current one was made (the look's [`Wash`]).
+    made: Option<Wash>,
 }
 
 /// What the background shows this frame, for the glass to show again.
@@ -163,17 +205,19 @@ pub fn paint(app: &App, ui: &egui::Ui) {
         .as_ref()
         .and_then(|entry| entry.track.thumbnail.as_ref())
         .map(|thumb| thumb.sized(120));
+    let made = Wash::of(theme::current());
     if let Some(url) = wanted
-        && state.current.as_ref().map(|(had, _)| had) != Some(&url)
+        && (state.current.as_ref().map(|(had, _)| had) != Some(&url) || state.made != Some(made))
         && let Some(soft) = app.images.borrow_mut().soft(&url, &app.backend)
     {
         let texture = ctx.load_texture(
             "dynamic-background",
-            wash(&soft),
+            wash_with(&soft, &made),
             egui::TextureOptions::LINEAR,
         );
         state.previous = state.current.take().map(|(_, texture)| texture);
         state.current = Some((url, texture));
+        state.made = Some(made);
         state.arrived = now;
     }
     let fade = ((now - state.arrived) / FADE).clamp(0.0, 1.0) as f32;
@@ -189,9 +233,9 @@ pub fn paint(app: &App, ui: &egui::Ui) {
     let sounding = app.playback.state == PlayState::Playing && !app.audio_status.paused;
     let elapsed = state.last.map_or(0.0, |last| (now - last).clamp(0.0, 0.1));
     state.last = Some(now);
-    // Glassy Blur's moves only on the player page (its shader's
-    // `showOnBrowsePages: false`).
-    let moves_here = !theme::glassy_blur() || app.now_playing;
+    // Glassy Blur's and Apple Music Refine's move only on the player page
+    // (their shaders' `showOnBrowsePages: false`).
+    let moves_here = !(theme::glassy_blur() || theme::apple_refine()) || app.now_playing;
     if sounding && app.settings.moving_background && moves_here {
         state.clock += elapsed;
         theme::repaint_in(ctx, MOVING_FRAME);
@@ -294,10 +338,10 @@ fn flow(uv: Pos2, clock: f32) -> Pos2 {
     pos2(0.5 + x * cos - y * sin + du, 0.5 + x * sin + y * cos + dv)
 }
 
-/// A cover's 24 × 24 pixels made into the background: 64 × 64, blurred,
-/// its colours richer (`saturate(1.5)`) and darker (`brightness(0.7)`), in
-/// that order, as the theme's `filter` has them.
-pub fn wash(soft: &ColorImage) -> ColorImage {
+/// A cover's 24 × 24 pixels made into a background: 64 × 64, blurred, its
+/// colours changed by `recipe` (richer, darker, more contrast), in that
+/// order, as CSS's `filter` has them.
+pub fn wash_with(soft: &ColorImage, recipe: &Wash) -> ColorImage {
     let [width, height] = soft.size;
     if width == 0 || height == 0 {
         return ColorImage::new([SIDE, SIDE], vec![BASE; SIDE * SIDE]);
@@ -333,7 +377,12 @@ pub fn wash(soft: &ColorImage) -> ColorImage {
     blur(&mut pixels, SIDE, BLUR);
     let toned: Vec<[f32; 3]> = pixels
         .into_iter()
-        .map(|rgb| saturate(rgb, SATURATE).map(|c| (c * BRIGHTNESS).clamp(0.0, 255.0)))
+        .map(|rgb| {
+            saturate(rgb, recipe.saturate).map(|c| {
+                let lit = (c * recipe.brightness).clamp(0.0, 255.0);
+                ((lit - 127.5) * recipe.contrast + 127.5).clamp(0.0, 255.0)
+            })
+        })
         .collect();
     // A bright cover is dimmed further, so white words stay readable on it
     // (kawarp's `autoDimBrightArtwork`): past a quarter of white on
@@ -343,7 +392,7 @@ pub fn wash(soft: &ColorImage) -> ColorImage {
         .map(|[r, g, b]| (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255.0)
         .sum::<f32>()
         / toned.len() as f32;
-    let dim = if light > DIM_FROM {
+    let dim = if recipe.dim && light > DIM_FROM {
         (DIM_FROM + (light - DIM_FROM) * 0.4) / light
     } else {
         1.0
@@ -407,37 +456,60 @@ fn saturate([r, g, b]: [f32; 3], s: f32) -> [f32; 3] {
 /// a breath of white over it, so a menu or a dialog reads as a pane over
 /// the page (the theme's `backdrop-filter: blur(10px)` over clear).
 pub fn glass(painter: &Painter, rect: Rect, corners: CornerRadius) {
-    match SHOWN.with(|cell| *cell.borrow()) {
-        Some(shown) => {
-            painter.rect_filled(rect, corners, BASE);
-            let uv = Rect::from_min_max(
-                cover_uv(
-                    shown.screen,
-                    (rect.left() - shown.screen.left()) / shown.screen.width(),
-                    (rect.top() - shown.screen.top()) / shown.screen.height(),
-                ),
-                cover_uv(
-                    shown.screen,
-                    (rect.right() - shown.screen.left()) / shown.screen.width(),
-                    (rect.bottom() - shown.screen.top()) / shown.screen.height(),
-                ),
-            );
-            if let Some(previous) = shown.previous {
-                painter.add(
-                    RectShape::filled(rect, corners, Color32::WHITE).with_texture(previous, uv),
-                );
-            }
-            if let Some((current, fade)) = shown.current {
-                let alpha = (fade * 255.0).round() as u8;
-                painter
-                    .add(RectShape::filled(rect, corners, white(alpha)).with_texture(current, uv));
-            }
-        }
-        None => {
-            painter.rect_filled(rect, corners, BASE);
-        }
+    glass_with(painter, rect, corners, white(10));
+}
+
+/// Glass in `rect` with `veil` over the background (Apple Music Refine's
+/// menus: `rgba(10, 10, 10, 0.25)`).
+pub fn glass_with(painter: &Painter, rect: Rect, corners: CornerRadius, veil: Color32) {
+    painter.rect_filled(rect, corners, BASE);
+    background_in(painter, rect, corners, white);
+    painter.rect_filled(rect, corners, veil);
+}
+
+/// The background in `rect` once more, added to what is there: `amount` of
+/// it (0.5 makes it half again as bright). Apple Music Refine's glass makes
+/// what is behind it brighter and richer (`backdrop-filter: saturate()`),
+/// as its store pictures show on the menu and the player bar.
+pub fn lift(painter: &Painter, rect: Rect, corners: CornerRadius, amount: f32) {
+    let add = |alpha: u8| {
+        let k = (f32::from(alpha) * amount.clamp(0.0, 1.0)).round() as u8;
+        // No coverage: added to what is below, not drawn over it.
+        Color32::from_rgba_premultiplied(k, k, k, 0)
+    };
+    background_in(painter, rect, corners, add);
+}
+
+/// The background as it lies in `rect` (still), each cover drawn with the
+/// tint `tint` makes of its opacity.
+fn background_in(
+    painter: &Painter,
+    rect: Rect,
+    corners: CornerRadius,
+    tint: impl Fn(u8) -> Color32,
+) {
+    let Some(shown) = SHOWN.with(|cell| *cell.borrow()) else {
+        return;
+    };
+    let uv = Rect::from_min_max(
+        cover_uv(
+            shown.screen,
+            (rect.left() - shown.screen.left()) / shown.screen.width(),
+            (rect.top() - shown.screen.top()) / shown.screen.height(),
+        ),
+        cover_uv(
+            shown.screen,
+            (rect.right() - shown.screen.left()) / shown.screen.width(),
+            (rect.bottom() - shown.screen.top()) / shown.screen.height(),
+        ),
+    );
+    if let Some(previous) = shown.previous {
+        painter.add(RectShape::filled(rect, corners, tint(255)).with_texture(previous, uv));
     }
-    painter.rect_filled(rect, corners, white(10));
+    if let Some((current, fade)) = shown.current {
+        let alpha = (fade * 255.0).round() as u8;
+        painter.add(RectShape::filled(rect, corners, tint(alpha)).with_texture(current, uv));
+    }
 }
 
 /// Glass behind what is being drawn in a menu, a dialog or another pop-up,
@@ -658,7 +730,7 @@ mod tests {
                 }
             })
             .collect();
-        let washed = wash(&ColorImage::new([24, 24], pixels));
+        let washed = wash_with(&ColorImage::new([24, 24], pixels), &DYNAMIC_WASH);
         assert_eq!(washed.size, [SIDE, SIDE]);
         let left = washed.pixels[SIDE * 32 + 2];
         let middle = washed.pixels[SIDE * 32 + SIDE / 2];
@@ -676,17 +748,20 @@ mod tests {
         // Light grey: 240 × 0.7 = 168, about two thirds of white, kept
         // at about two fifths.
         let light = ColorImage::new([24, 24], vec![Color32::from_rgb(240, 240, 240); 24 * 24]);
-        let washed = wash(&light);
+        let washed = wash_with(&light, &DYNAMIC_WASH);
         let pixel = washed.pixels[SIDE * 10 + 10];
         assert!((95..=115).contains(&pixel.r()), "{pixel:?}");
         // A dark one is left as the theme has it.
         let dark = ColorImage::new([24, 24], vec![Color32::from_rgb(60, 60, 60); 24 * 24]);
-        assert_eq!(wash(&dark).pixels[0], Color32::from_rgb(42, 42, 42));
+        assert_eq!(
+            wash_with(&dark, &DYNAMIC_WASH).pixels[0],
+            Color32::from_rgb(42, 42, 42)
+        );
     }
 
     #[test]
     fn an_empty_cover_gives_the_plain_background() {
-        let washed = wash(&ColorImage::new([0, 0], Vec::new()));
+        let washed = wash_with(&ColorImage::new([0, 0], Vec::new()), &DYNAMIC_WASH);
         assert_eq!(washed.size, [SIDE, SIDE]);
         assert!(washed.pixels.iter().all(|p| *p == BASE));
     }
@@ -780,7 +855,26 @@ mod tests {
 
     #[test]
     fn saturate_keeps_greys_grey() {
-        let [r, g, b] = saturate([100.0, 100.0, 100.0], SATURATE);
+        let [r, g, b] = saturate([100.0, 100.0, 100.0], DYNAMIC_WASH.saturate);
         assert!((r - 100.0).abs() < 0.01 && (g - 100.0).abs() < 0.01 && (b - 100.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn each_look_makes_its_own_background() {
+        assert_eq!(Wash::of(theme::Theme::DynamicBackground), DYNAMIC_WASH);
+        assert_eq!(Wash::of(theme::Theme::GlassyBlur), DYNAMIC_WASH);
+        assert_eq!(Wash::of(theme::Theme::AppleMusicRefine), APPLE_REFINE_WASH);
+        // Apple Music Refine's is darker, with more contrast: mid grey
+        // (128 × 0.55 - 127.5) × 1.3 + 127.5, about 53.
+        let grey = ColorImage::new([24, 24], vec![Color32::from_rgb(128, 128, 128); 576]);
+        let p = wash_with(&grey, &APPLE_REFINE_WASH).pixels[0];
+        assert!((i32::from(p.r()) - 53).abs() <= 1, "{p:?}");
+        assert_eq!((p.r(), p.r()), (p.g(), p.b()));
+        // A light cover is not dimmed further there, as it is in Dynamic
+        // Background.
+        let light = ColorImage::new([24, 24], vec![Color32::from_rgb(240, 240, 240); 576]);
+        let refined = wash_with(&light, &APPLE_REFINE_WASH).pixels[0];
+        let dynamic = wash_with(&light, &DYNAMIC_WASH).pixels[0];
+        assert!(refined.r() > dynamic.r(), "{refined:?} {dynamic:?}");
     }
 }

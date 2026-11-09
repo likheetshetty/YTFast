@@ -89,7 +89,11 @@ there, not in `App::ui`.
 - **Better Lyrics' looks are the look under them plus their CSS.**
   Apple Music Refine and Darky (`better_lyrics.rs`) keep YouTube Music's
   code and places and draw only what their CSS changes, behind
-  `theme::apple_refine()` and `theme::darky()`. Glassy Blur's CSS
+  `theme::apple_refine()` and `theme::darky()`. Apple Music Refine's
+  moving background is Dynamic Background's engine in its own colours
+  (`dynamic::Wash`), and its player page is Glassy Blur's code with its
+  own sizes (`views/glassy.rs`, `Style`); their lyrics break lines as
+  Chrome does (`lyric_lines::layout_as_browser`). Glassy Blur's CSS
   carries Dynamic Background's theme, so it is drawn on that look's code
   (`theme::dynamic()` holds for it too; `theme::glassy_blur()` for its
   own parts, `views/glassy.rs`): a check of `theme::glassy()` made after

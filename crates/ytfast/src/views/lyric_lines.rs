@@ -301,6 +301,87 @@ pub(super) fn layout(
     ui.fonts_mut(|f| f.layout_job(job))
 }
 
+/// [`layout`], broken into lines where a browser breaks them: a space at
+/// the end of a line hangs past `width`. egui counts it, and so sends the
+/// word before it to the next line when the word fits and the space does
+/// not ("learned the way" in 399 when it takes 396 and its space 11, in
+/// Apple Music Refine's lyrics). The breaks are made new lines; a word too
+/// long alone egui still breaks, and right-to-left text keeps egui's own.
+pub(super) fn layout_as_browser(
+    ui: &egui::Ui,
+    text: &str,
+    font: &egui::FontId,
+    width: f32,
+    line_height: Option<f32>,
+) -> Arc<Galley> {
+    let whole = layout(ui, text, font, f32::INFINITY, line_height);
+    if !width.is_finite() || whole.size().x <= width {
+        return whole;
+    }
+    let [placed] = whole.rows.as_slice() else {
+        return layout(ui, text, font, width, line_height);
+    };
+    let glyphs = &placed.row.glyphs;
+    if glyphs.windows(2).any(|pair| pair[1].pos.x < pair[0].pos.x) {
+        return layout(ui, text, font, width, line_height);
+    }
+    let breaks = browser_breaks(glyphs, width);
+    if breaks.is_empty() {
+        return layout(ui, text, font, width, line_height);
+    }
+    let mut bytes = text.as_bytes().to_vec();
+    for at in breaks {
+        if let Some(byte) = bytes.get_mut(at) {
+            *byte = b'\n';
+        }
+    }
+    // A space made a new line keeps the text whole and every byte where it
+    // was, so the words' places (`Word::from`) still hold. Each line fits
+    // as measured; a point to spare keeps egui from breaking one again for
+    // a fraction lost in rounding.
+    let broken = String::from_utf8(bytes).unwrap_or_else(|_| text.to_string());
+    layout(ui, &broken, font, width + 1.0, line_height)
+}
+
+/// Where a browser breaks one long row of `glyphs` into lines `width`
+/// wide: the bytes of the spaces that end a line. Each line takes as many
+/// words as fit, not counting the space after the last.
+fn browser_breaks(glyphs: &[egui::epaint::text::Glyph], width: f32) -> Vec<usize> {
+    let mut breaks = Vec::new();
+    let mut left = glyphs.first().map_or(0.0, |glyph| glyph.pos.x);
+    // The last space this line could end at.
+    let mut fits: Option<usize> = None;
+    let mut word_end = |end: f32, space: Option<usize>, breaks: &mut Vec<usize>| {
+        if end - left <= width {
+            fits = space;
+            return;
+        }
+        if let Some(at) = fits.take() {
+            // The word before goes to a new line, from after that space.
+            breaks.push(glyphs[at].cluster as usize);
+            left = glyphs.get(at + 1).map_or(end, |glyph| glyph.pos.x);
+            if end - left <= width {
+                fits = space;
+                return;
+            }
+        }
+        // Too long alone: egui breaks it, and the next word starts a line.
+        if let Some(at) = space {
+            breaks.push(glyphs[at].cluster as usize);
+            left = glyphs.get(at + 1).map_or(end, |glyph| glyph.pos.x);
+        }
+    };
+    for (i, glyph) in glyphs.iter().enumerate() {
+        if glyph.chr == ' ' && i > 0 && glyphs[i - 1].chr != ' ' {
+            word_end(glyph.pos.x, Some(i), &mut breaks);
+        }
+    }
+    if let Some(last) = glyphs.iter().rev().find(|glyph| !glyph.chr.is_whitespace()) {
+        word_end(last.max_x(), None, &mut breaks);
+    }
+    breaks
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -77,21 +77,6 @@ pub struct Recipe {
     pub contrast: f32,
 }
 
-/// Apple Music Refine's background: `transform: scale(1.6)`, `filter:
-/// blur(12px) saturate(0.5) brightness(0.55) contrast(1.3)`. The cover is
-/// drawn about 2000 across on a laptop's window, so 12 points of blur are
-/// about one pixel of a cover decoded 160 across.
-pub const APPLE_REFINE_BACKGROUND: Recipe = Recipe {
-    side: 160,
-    blur: 1.0,
-    saturate: 0.5,
-    brightness: 0.55,
-    contrast: 1.3,
-};
-
-/// Apple Music Refine's zoom of its background (`--bg-scale`).
-pub const APPLE_REFINE_SCALE: f32 = 1.6;
-
 /// Darky's player page: Better Lyrics' moving background (`shader.json`:
 /// kawarp, opacity 0.57, saturation 2, 7 blur passes) over the cover at 30%
 /// (`ytmusic-player-page:before`), on the page's black; still here, its
@@ -118,7 +103,6 @@ const BASE: Color32 = Color32::from_rgb(0x03, 0x03, 0x03);
 /// The background's recipe for the look worn, if it has one.
 pub fn recipe(look: Theme) -> Option<Recipe> {
     match look {
-        Theme::AppleMusicRefine => Some(APPLE_REFINE_BACKGROUND),
         Theme::Darky => Some(GLASSY_BACKGROUND),
         _ => None,
     }
@@ -251,21 +235,11 @@ fn take_arrived(app: &App, ctx: &egui::Context, state: &mut Backdrop, now: f64) 
     }
 }
 
-/// Paints the look's background behind everything (the window's own
-/// colour first): the playing song's cover, toned by the look's recipe,
-/// covering the window zoomed `scale` times; a new song's coming in over
-/// [`FADE`]. Asks the backend for the cover when the song or the look
-/// changes. Call each frame before the views.
-pub fn paint(app: &App, ui: &egui::Ui, look: Theme, scale: f32) {
-    let ctx = ui.ctx();
-    let screen = ctx.content_rect();
-    let state = update(app, ctx, look);
-    let painter = ctx.layer_painter(egui::LayerId::background());
-    draw(&painter, screen, &state, look, scale, 1.0, true);
-}
-
-/// The look's background inside `rect` only (Glassy Blur's and Darky's
-/// player page), at `opacity`, over what is already there.
+/// The look's background inside `rect` only (Darky's player page), at
+/// `opacity`, over what is already there: the playing song's cover, toned
+/// by the look's recipe, covering `rect` zoomed `scale` times; a new
+/// song's coming in over [`FADE`]. Asks the backend for the cover when the
+/// song or the look changes.
 pub fn paint_in(app: &App, painter: &Painter, rect: Rect, look: Theme, scale: f32, opacity: f32) {
     let state = update(app, painter.ctx(), look);
     draw(
@@ -275,7 +249,6 @@ pub fn paint_in(app: &App, painter: &Painter, rect: Rect, look: Theme, scale: f3
         look,
         scale,
         opacity,
-        false,
     );
 }
 
@@ -318,23 +291,10 @@ fn update(app: &App, ctx: &egui::Context, look: Theme) -> Backdrop {
 }
 
 /// Draws `state`'s cover covering `area` zoomed `scale` times, at
-/// `opacity`, the one before under it while the new one comes in; `whole`
-/// for the window's own background (its base first, and kept for glass).
-fn draw(
-    painter: &Painter,
-    area: Rect,
-    state: &Backdrop,
-    look: Theme,
-    scale: f32,
-    opacity: f32,
-    whole: bool,
-) {
+/// `opacity`, the one before under it while the new one comes in.
+fn draw(painter: &Painter, area: Rect, state: &Backdrop, look: Theme, scale: f32, opacity: f32) {
     let now = painter.ctx().input(|i| i.time);
     let fade = ((now - state.arrived) / FADE).clamp(0.0, 1.0) as f32;
-    if whole {
-        painter.rect_filled(area, 0.0, BASE);
-        SHOWN.with(|cell| cell.set(None));
-    }
     let cover = Rect::from_center_size(
         area.center(),
         egui::Vec2::splat(area.width().max(area.height()) * scale),
@@ -347,21 +307,19 @@ fn draw(
     if let Some((_, made_for, texture)) = &state.current
         && *made_for == look
     {
-        let alpha = tint(fade);
-        painter.image(texture.id(), cover, uv, alpha);
-        if whole {
-            SHOWN.with(|cell| cell.set(Some((texture.id(), cover, alpha.a()))));
-        }
+        painter.image(texture.id(), cover, uv, tint(fade));
     }
 }
 
-/// A capsule or a pill floating over the page: its fill, a 1 edge and its
-/// shadow.
+/// A capsule or a pill floating over the page: the background under it
+/// made brighter by `lift` ([`crate::dynamic::lift`]), its fill, a 1 edge
+/// and its shadow.
 #[derive(Clone, Copy, Debug)]
 pub struct Floating {
     pub fill: Color32,
     pub edge: Color32,
     pub shadow: Shadow,
+    pub lift: f32,
 }
 
 impl Floating {
@@ -369,6 +327,9 @@ impl Floating {
     pub fn paint(&self, painter: &Painter, rect: Rect) {
         let corners = CornerRadius::same((rect.height() / 2.0).min(255.0) as u8);
         painter.add(self.shadow.as_shape(rect, corners));
+        if self.lift > 0.0 {
+            crate::dynamic::lift(painter, rect, corners, self.lift);
+        }
         painter.rect_filled(rect, corners, self.fill);
         painter.rect_stroke(
             rect,
@@ -390,12 +351,15 @@ pub const APPLE_REFINE_TOP: Floating = Floating {
         spread: 0,
         color: Color32::from_rgba_premultiplied(0, 0, 0, 102),
     },
+    lift: 0.0,
 };
 
-/// Apple Music Refine's player bar: `rgba(30, 30, 30, 0.85)`, a 1 edge of
+/// Apple Music Refine's player bar, as its store pictures show it: clear
+/// glass, the background under it brighter (half again) and a breath of
+/// `rgb(30, 30, 30)` (the theme's CSS now darkens it to 85%), a 1 edge of
 /// white@0.08, shadow `0 10px 40px` black@0.50.
 pub const APPLE_REFINE_PLAYER: Floating = Floating {
-    fill: rgba(30, 30, 30, 0.85),
+    fill: rgba(30, 30, 30, 0.12),
     edge: white(20),
     shadow: Shadow {
         offset: [0, 10],
@@ -403,6 +367,7 @@ pub const APPLE_REFINE_PLAYER: Floating = Floating {
         spread: 0,
         color: Color32::from_rgba_premultiplied(0, 0, 0, 128),
     },
+    lift: 0.5,
 };
 
 /// Where Apple Music Refine's top bar floats in the window `bar` (the top
@@ -434,10 +399,12 @@ pub fn apple_refine_player_bar(area: Rect) -> Rect {
     )
 }
 
-/// Apple Music Refine's menu on the left (`#guide-wrapper`): glass,
-/// `rgba(10, 10, 10, 0.15)` over the cover, with a 1 edge of white@0.06 at
-/// its right.
+/// Apple Music Refine's menu on the left (`#guide-wrapper`): glass, the
+/// background under it brighter and richer (`backdrop-filter: saturate(200%)`;
+/// in the store pictures the menu glows in the cover's colours), then
+/// `rgba(10, 10, 10, 0.15)`, with a 1 edge of white@0.06 at its right.
 pub fn apple_refine_guide(painter: &Painter, rect: Rect) {
+    crate::dynamic::lift(painter, rect, CornerRadius::ZERO, 0.45);
     painter.rect_filled(rect, 0.0, rgba(10, 10, 10, 0.15));
     painter.vline(
         rect.right() - 0.5,
@@ -480,32 +447,10 @@ pub fn apple_refine_menu_glass(ui: &egui::Ui) {
 }
 
 /// Glass in `rect`: the background drawn there as it lies behind
-/// ([`paint`]), then `veil` over it.
+/// (Dynamic Background's, [`crate::dynamic::glass_with`]), then `veil`
+/// over it.
 pub fn glass(painter: &Painter, rect: Rect, corners: CornerRadius, veil: Color32) {
-    painter.rect_filled(rect, corners, BASE);
-    if let Some((texture, cover, alpha)) = SHOWN.with(std::cell::Cell::get) {
-        let uv = Rect::from_min_max(
-            egui::pos2(
-                (rect.left() - cover.left()) / cover.width(),
-                (rect.top() - cover.top()) / cover.height(),
-            ),
-            egui::pos2(
-                (rect.right() - cover.left()) / cover.width(),
-                (rect.bottom() - cover.top()) / cover.height(),
-            ),
-        );
-        painter.add(
-            egui::epaint::RectShape::filled(rect, corners, white(alpha)).with_texture(texture, uv),
-        );
-    }
-    painter.rect_filled(rect, corners, veil);
-}
-
-thread_local! {
-    /// What the background showed this frame (its texture, where the cover
-    /// lay, its opacity), for glass to show again.
-    static SHOWN: std::cell::Cell<Option<(egui::TextureId, Rect, u8)>> =
-        const { std::cell::Cell::new(None) };
+    crate::dynamic::glass_with(painter, rect, corners, veil);
 }
 
 /// Apple Music Refine's veil over its player page: `linear-gradient(to
@@ -535,19 +480,29 @@ pub fn palette(look: Theme) -> Option<&'static Palette> {
 mod tests {
     use super::*;
 
+    /// `blur(12px) saturate(0.5) brightness(0.55) contrast(1.3)`, Apple
+    /// Music Refine's CSS for its background, decoded 160 across.
+    const FILTERED: Recipe = Recipe {
+        side: 160,
+        blur: 1.0,
+        saturate: 0.5,
+        brightness: 0.55,
+        contrast: 1.3,
+    };
+
     #[test]
     fn a_cover_is_toned_as_the_theme_filters_it() {
         // Mid grey stays grey (saturate), darker (brightness), then pulled
         // from the middle (contrast): (128 × 0.55 - 127.5) × 1.3 + 127.5.
         let grey = ColorImage::new([8, 8], vec![Color32::from_rgb(128, 128, 128); 64]);
-        let toned = tone(&grey, &APPLE_REFINE_BACKGROUND);
+        let toned = tone(&grey, &FILTERED);
         assert_eq!(toned.size, [160, 160]);
         let p = toned.pixels[0];
         assert_eq!((p.r(), p.g(), p.b()), (53, 53, 53));
         // A red stays red, greyed half way (saturate 0.5) and darker:
         // (200 × 0.6065 × 0.55 - 127.5) × 1.3 + 127.5 ≈ 48.
         let red = ColorImage::new([8, 8], vec![Color32::from_rgb(200, 0, 0); 64]);
-        let p = tone(&red, &APPLE_REFINE_BACKGROUND).pixels[0];
+        let p = tone(&red, &FILTERED).pixels[0];
         assert!(p.r() > p.g() && (45..=52).contains(&p.r()), "{p:?}");
     }
 
