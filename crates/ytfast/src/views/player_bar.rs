@@ -959,6 +959,21 @@ fn expanding_menu(app: &App, ui: &mut egui::Ui, bar: Rect, button: Rect) {
                 strip.shrink2(vec2(0.0, 10.0)),
                 CornerRadius::same(crate::dynamic::RADIUS_PANEL),
             );
+        } else if theme::apple_refine() {
+            // Apple Music Refine: a capsule inside the pill, which hides
+            // the song's words under it wholly (through dark glass they
+            // showed faintly behind the buttons), with the pills' edge.
+            let capsule = strip.shrink2(vec2(0.0, 8.0));
+            let corners = CornerRadius::same((capsule.height() / 2.0) as u8);
+            let mut faded = ui.painter().clone();
+            faded.set_opacity(shown);
+            faded.rect_filled(capsule, corners, Color32::from_rgb(26, 26, 30));
+            faded.rect_stroke(
+                capsule,
+                corners,
+                egui::Stroke::new(1.0, Color32::from_white_alpha(31)),
+                egui::StrokeKind::Inside,
+            );
         } else {
             ui.painter()
                 .rect_filled(strip, 0.0, PALETTE.panel.gamma_multiply(shown));

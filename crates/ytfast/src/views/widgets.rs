@@ -2144,6 +2144,18 @@ pub fn chip_sized(app: &App, ui: &mut egui::Ui, card: &Card, height: f32) {
     }
 }
 
+/// The fill of one of Explore's buttons under the pointer: YouTube Music's
+/// `#212121` (the panel's colour). Apple Music Refine's panels are dark
+/// glass, for what lies over a page; its buttons grow lighter instead, as
+/// its other surfaces do.
+fn under_pointer() -> Color32 {
+    if theme::apple_refine() {
+        PALETTE.surface_hover
+    } else {
+        PALETTE.panel
+    }
+}
+
 /// One of Explore's big buttons (New releases, Charts, Moods & genres),
 /// as YouTube Music's (`ytmusic-navigation-button-renderer`,
 /// `STYLE_ICON`): `width` × 56, white@0.15 (`#212121` under the pointer),
@@ -2159,7 +2171,7 @@ pub fn big_button(app: &App, ui: &mut egui::Ui, card: &Card, width: f32, gap: f3
         let icon_color = if theme::dynamic() {
             super::dynamic::big_button_look(ui, rect, hover)
         } else {
-            let fill = lerp_color(PALETTE.field, PALETTE.panel, hover);
+            let fill = lerp_color(PALETTE.field, under_pointer(), hover);
             ui.painter().rect_filled(rect, CornerRadius::same(8), fill);
             PALETTE.dim
         };
@@ -2210,24 +2222,25 @@ pub fn mood_button(app: &App, ui: &mut egui::Ui, card: &Card, width: f32) {
         let rest = if theme::dynamic() {
             super::dynamic::mood_button_look(ui, rect, stripe, response.hovered())
         } else {
-            // The whole button in the stripe's colour, then the rest over
-            // it.
-            ui.painter()
-                .rect_filled(rect, CornerRadius::same(8), stripe);
+            // The button's round shape twice: its first 6 in the stripe's
+            // colour, the rest in the button's. (Each cut to its part: the
+            // stripe was once the whole button with the rest painted over
+            // it in the window's colour, which is clear in Apple Music
+            // Refine, so the whole button showed in its stripe's colour.)
             let rest = Rect::from_min_max(pos2(rect.left() + 6.0, rect.top()), rect.max);
-            let corners = CornerRadius {
-                nw: 0,
-                sw: 0,
-                ne: 8,
-                se: 8,
-            };
-            ui.painter().rect_filled(rest, corners, PALETTE.window);
+            let first = Rect::from_min_max(rect.min, pos2(rect.left() + 6.0, rect.bottom()));
             let fill = if response.hovered() {
-                PALETTE.panel
+                under_pointer()
             } else {
                 PALETTE.field
             };
-            ui.painter().rect_filled(rest, corners, fill);
+            let corners = CornerRadius::same(8);
+            ui.painter()
+                .with_clip_rect(first.intersect(ui.clip_rect()))
+                .rect_filled(rect, corners, stripe);
+            ui.painter()
+                .with_clip_rect(rest.intersect(ui.clip_rect()))
+                .rect_filled(rect, corners, fill);
             rest
         };
         let words = theme::fit(
