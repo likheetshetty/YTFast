@@ -53,7 +53,11 @@ with file and line, on 8 October 2026; it goes stale as the code changes).
 4. **Check the cost**: `demo.ps1 cost` with nothing playing must say 0%
    CPU; memory must stay well under 200 MB (the demo was 112 MB private,
    53 MB working set on 8 October 2026). A new font, picture or effect
-   costs memory: measure it before and after.
+   costs memory: measure it before and after. `demo.ps1 frames` counts
+   the frames the window draws meanwhile (a song playing: 4 a second;
+   paused: none): a window that draws while nothing changes is what to
+   look for, and a short `cost` alone misleads (with the screen asleep
+   the same frames cost from 0% to 10% in waves).
 5. **Tick the item** in gaps.md and say what was tested and how (demo
    only, or with the owner's account on a laptop).
 

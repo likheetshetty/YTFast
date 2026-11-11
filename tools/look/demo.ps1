@@ -16,6 +16,7 @@
 #   .\tools\look\demo.ps1 start                 # target\release (else debug) ytfast.exe --demo
 #   .\tools\look\demo.ps1 start -Visible        # on the screen
 #   .\tools\look\demo.ps1 start -Exe C:\path\YTFast.exe
+#   .\tools\look\demo.ps1 start -FullLog        # everything in ytfast-demo.log
 #   .\tools\look\demo.ps1 press -Names "Explore"          # ";" between several; "Name#2" = the second
 #   .\tools\look\demo.ps1 search -Text "mara"             # types in the search box and searches
 #   .\tools\look\demo.ps1 key -Key Escape
@@ -27,6 +28,7 @@
 #   .\tools\look\demo.ps1 size -Width 960 -Height 600     # the inside of the window, in points
 #   .\tools\look\demo.ps1 tour                            # pictures of every main screen
 #   .\tools\look\demo.ps1 cost -Seconds 10                # CPU and memory while left alone
+#   .\tools\look\demo.ps1 frames -Seconds 10              # how many frames it draws meanwhile
 #   .\tools\look\demo.ps1 stop                            # closes the demo it started (never another)
 #
 # Pictures are of the window's inside at the screen's own pixels (1920x1230
@@ -50,7 +52,7 @@
 #   "off"             leaves the window
 param(
     [Parameter(Mandatory, Position = 0)]
-    [ValidateSet('start', 'press', 'search', 'type', 'key', 'rclick', 'pointer', 'shot', 'list', 'size', 'tour', 'cost', 'stop')]
+    [ValidateSet('start', 'press', 'search', 'type', 'key', 'rclick', 'pointer', 'shot', 'list', 'size', 'tour', 'cost', 'frames', 'stop')]
     [string]$Action,
     [string]$Exe,
     [string]$Names,
@@ -64,7 +66,8 @@ param(
     [double]$X,
     [double]$Y,
     [switch]$NoEnter,
-    [switch]$Visible
+    [switch]$Visible,
+    [switch]$FullLog
 )
 
 $ErrorActionPreference = 'Stop'
@@ -275,7 +278,8 @@ function Get-OwnNames([System.Diagnostics.Process]$demo) {
     if (-not (Get-FromDemo $demo '--names' $file)) { throw 'the demo did not write its names' }
     foreach ($line in [System.IO.File]::ReadAllLines($file)) {
         $f = $line.Split("`t")
-        if ($f.Count -lt 2) { continue }
+        # (The list begins with the frames drawn: see Get-Frames.)
+        if ($f.Count -lt 2 -or $f[0] -eq 'frames') { continue }
         $place = $f.Count -ge 6
         [pscustomobject]@{
             Kind = $f[0]; Name = $f[1]; Placed = $place
@@ -283,6 +287,21 @@ function Get-OwnNames([System.Diagnostics.Process]$demo) {
             Width = if ($place) { [double]$f[4] } else { 0 }; Height = if ($place) { [double]$f[5] } else { 0 }
         }
     }
+}
+
+# How many frames the demo has drawn (its list of names begins with the
+# count, in builds after 1.14.1). Each frame costs the processor a few
+# milliseconds whatever it shows, so a window that draws while nothing
+# changes is what to look for; asking draws one or two frames itself.
+# Count frames before trusting a short `cost`: with the screen asleep the
+# same four frames a second cost from nothing to 25 ms each, in waves of
+# about 20 s (the graphics driver, by all that could be measured).
+function Get-Frames([System.Diagnostics.Process]$demo) {
+    $file = Join-Path $root 'target\look\demo.names'
+    if (-not (Get-FromDemo $demo '--names' $file)) { throw 'the demo did not write its names' }
+    $first = [System.IO.File]::ReadAllLines($file) | Select-Object -First 1
+    if ($first -notmatch '^frames\t(\d+)$') { throw 'this demo does not count its frames (it needs a build after 1.14.1)' }
+    [long]$Matches[1]
 }
 
 function Invoke-Named([System.Diagnostics.Process]$demo, [string]$steps) {
@@ -375,9 +394,12 @@ switch ($Action) {
             $Exe = @('target\release\ytfast.exe', 'target\debug\ytfast.exe') | ForEach-Object { Join-Path $root $_ } | Where-Object { Test-Path $_ } | Select-Object -First 1
             if (-not $Exe) { throw 'no ytfast.exe built in target\ (build it, or pass -Exe)' }
         }
+        # -FullLog: everything in ytfast-demo.log (the cache folder), not
+        # only warnings.
+        $how = if ($FullLog) { '--demo --verbose' } else { '--demo' }
         $process = if ($Visible) {
             Remove-Item $awayFile -ErrorAction SilentlyContinue
-            Start-Process -FilePath $Exe -ArgumentList '--demo' -PassThru -WindowStyle Normal
+            Start-Process -FilePath $Exe -ArgumentList $how -PassThru -WindowStyle Normal
         } else {
             New-Item -ItemType Directory -Force (Split-Path $awayFile) | Out-Null
             # From 1.14.0 the demo makes its own pictures and lists, and
@@ -386,7 +408,7 @@ switch ($Action) {
             $can = $(if ($built -ge [version]'1.14.0') { '; own files' }) + $(if ($built -ge [version]'1.14.1') { '; pointer' })
             Set-Content -Path $awayFile -Value ('the demo was started out of the way' + $can)
             $env:YTFAST_DEMO_AWAY = '1'
-            try { Get-Process -Id ([LookWin5]::Start((Resolve-Path $Exe).Path, '--demo', (Get-Location).Path)) }
+            try { Get-Process -Id ([LookWin5]::Start((Resolve-Path $Exe).Path, $how, (Get-Location).Path)) }
             finally { Remove-Item Env:YTFAST_DEMO_AWAY }
         }
         New-Item -ItemType Directory -Force (Split-Path $pidFile) | Out-Null
@@ -483,6 +505,16 @@ switch ($Action) {
         $used = ($demo.TotalProcessorTime - $before).TotalSeconds
         "CPU: {0:0.00}% of one core over {1} s" -f (100 * $used / $Seconds), $Seconds
         "memory: {0:0} MB private, {1:0} MB working set" -f ($demo.PrivateMemorySize64 / 1MB), ($demo.WorkingSet64 / 1MB)
+    }
+    'frames' {
+        # How many frames the window draws while nobody touches it: the
+        # count before and after -Seconds. Playing, about four a second;
+        # paused or idle, none.
+        $demo = Get-Demo
+        $before = Get-Frames $demo
+        Start-Sleep -Seconds $Seconds
+        $drawn = (Get-Frames $demo) - $before
+        "frames: {0} in {1} s ({2:0.0} a second)" -f $drawn, $Seconds, ($drawn / $Seconds)
     }
     'stop' {
         $demo = Get-Demo

@@ -2162,6 +2162,20 @@ the listener's numbers. Not yet tested: with the owner's account, and
 the Mac (the made-up pointer is egui's own, the same there; `demo.ps1`
 is Windows only).
 
+The same morning, look tools only (no new version): the demo's list of
+names begins with the frames it has drawn, and `demo.ps1 frames` counts
+them over some seconds (`start -FullLog` puts everything in the demo's
+log). Measured in the demo out of the way, its screen asleep (1.14.1's
+release build, 1707 by 1019): with a song playing the window drew 4
+frames a second in YouTube Music's look and 15 in Dynamic Background,
+none paused, 29 on the lyrics page while words lit; 137 to 141 MB
+private; paused, 0.00% of one core. The processor time for those same
+frames swung between 0% and about 10% of one core in waves of some 20 s,
+in 1.14.0 as in 1.14.1 and in every look, on the window's thread and one
+without a name (the graphics driver's, by all that could be told): not
+more frames, and nothing in the log. With the screen asleep each frame
+seems to cost up to 25 ms there; not measured with the screen on.
+
 Where the look still differs from YouTube Music's (the rest is in
 `docs/look/gaps.md`): YouTube Sans is not shipped (Roboto Bold stands in);
 a playlist's rows have no votes (YouTube Music's newer rows do);

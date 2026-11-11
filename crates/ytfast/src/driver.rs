@@ -79,6 +79,10 @@ pub struct Driver {
     pointer: Option<egui::Pos2>,
     /// What the made-up pointer does next, in the order asked.
     steps: VecDeque<Step>,
+    /// The frames the window has drawn: each costs the processor a few
+    /// milliseconds, so how many it draws while nothing changes is what
+    /// to measure (the list of names begins with the count).
+    frames: u64,
 }
 
 /// The driver, shared by the app (which is handed the presses) and the
@@ -215,9 +219,10 @@ impl Driver {
     }
 
     /// The named parts as lines of `role<tab>name<tab>x<tab>y<tab>width
-    /// <tab>height`, in points; a part without a place has none.
+    /// <tab>height`, in points; a part without a place has none. Before
+    /// them, one line: `frames<tab>` and the frames drawn so far.
     fn list(&self) -> String {
-        let mut lines = String::new();
+        let mut lines = format!("frames\t{}\n", self.frames);
         for part in &self.named {
             let role = format!("{:?}", part.role).to_lowercase();
             let name = part.name.replace(['\t', '\n', '\r'], " ");
@@ -354,6 +359,7 @@ impl egui::Plugin for Plugin {
         let Ok(mut driver) = self.0.lock() else {
             return;
         };
+        driver.frames += 1;
         // The demo out of the way never has the keyboard, and draws as the
         // window in front all the same, which is what its pictures are
         // for: what has the keyboard within it is marked, the search
@@ -475,6 +481,8 @@ mod tests {
         let mut pressed = Vec::new();
         frame(&ctx, &mut pressed);
         let list = std::fs::read_to_string(&names).expect("the names");
+        // First, how many frames the window has drawn.
+        assert_eq!(list.lines().next(), Some("frames\t1"));
         let play = list
             .lines()
             .find(|line| line.contains("\tPlay\t"))

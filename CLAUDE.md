@@ -244,7 +244,11 @@ there, not in `App::ui`.
   takes (16.7 ms at 60 Hz): a steady animation asked with
   `request_repaint_after` runs faster than meant (66 ms became 49). Use
   `theme::repaint_in` for one; each drawn frame costs the processor a few
-  ms in painting and the driver, whatever it shows.
+  ms in painting and the driver, whatever it shows. Count the frames
+  with `tools/look/demo.ps1 frames` (a song playing: 4 a second; paused:
+  none; Dynamic Background: 15; words lighting: 30) before trusting a
+  short `cost`: with the screen asleep the same frames cost from 0% to
+  10% of one core in waves of some 20 s.
 - **The window can go away; YTFast stays.** With "Keep playing when
   closed" on, closing destroys the window (fastframe-shell) and `App`
   runs on without one. Everything tied to a window's egui (textures,
