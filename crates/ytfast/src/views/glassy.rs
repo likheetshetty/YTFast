@@ -661,13 +661,13 @@ fn lines(app: &App, ui: &mut egui::Ui, lyrics: &Lyrics, video_id: &str, style: &
                     }
                 }
                 let mut y = at.y + galley.size().y;
-                for under in &under {
+                for (k, under) in under.iter().enumerate() {
                     y += 8.0 * SCALE;
                     blurred(
                         painter,
                         pos2(at.x, y),
                         under,
-                        opacity * INACTIVE * style.under,
+                        opacity * under_share(k, lit, style.under),
                         blur * SCALE,
                     );
                     y += under.size().y;
@@ -700,6 +700,20 @@ fn lines(app: &App, ui: &mut egui::Ui, lyrics: &Lyrics, video_id: &str, style: &
         ui.data_mut(|d| d.insert_temp(id, new_middles));
     });
     lyric_lines::drawn(ui, id.with("scroll"), drawn.state.offset.y);
+}
+
+/// How much of white a line under a lyric line shows (the first: in Latin
+/// letters, or in English when that is all there is; the second: in
+/// English), by how far its line has lit (0 to 1). Under a line not sung
+/// it is the look's quiet share (white@0.20 times `under`, as the themes
+/// have it for every line); under the line being sung it lights with it,
+/// to 78% and 62%, so the line can be read along with. (The themes leave
+/// it at the quiet share there too: 11% in Apple Music Refine, which
+/// nobody could read beside a line 58 high.)
+fn under_share(k: usize, lit: f32, under: f32) -> f32 {
+    let quiet = INACTIVE * under;
+    let most = if k == 0 { 0.78 } else { 0.62 };
+    quiet + (most - quiet) * lit.clamp(0.0, 1.0)
 }
 
 /// The line being sung, ready to draw: in its colours (`drawn`), and only
@@ -1329,5 +1343,27 @@ mod tests {
         // A panel narrower than a readable column still shows one, no
         // narrower than YouTube Music's.
         assert_eq!(related_look(200.0).column, page::Look::PANEL.column);
+    }
+
+    /// The words under a lyric line (in Latin letters, in English) are
+    /// quiet under a line not sung, as the themes have them, and light with
+    /// the line being sung, the first more than the second, so they can be
+    /// read along with.
+    #[test]
+    fn a_translation_lights_with_its_line() {
+        for style in [&GLASSY, &APPLE_REFINE] {
+            let quiet = INACTIVE * style.under;
+            assert!((under_share(0, 0.0, style.under) - quiet).abs() < 1e-6);
+            assert!((under_share(1, 0.0, style.under) - quiet).abs() < 1e-6);
+            assert!((under_share(0, 1.0, style.under) - 0.78).abs() < 1e-6);
+            assert!((under_share(1, 1.0, style.under) - 0.62).abs() < 1e-6);
+            // Part way, between the two; never past them.
+            let half = under_share(0, 0.5, style.under);
+            assert!(half > quiet && half < 0.78, "{half}");
+            assert_eq!(
+                under_share(0, 2.0, style.under),
+                under_share(0, 1.0, style.under)
+            );
+        }
     }
 }
