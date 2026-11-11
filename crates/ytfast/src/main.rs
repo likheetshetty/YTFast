@@ -154,6 +154,11 @@ fn main() -> eframe::Result<()> {
         return Ok(());
     };
     start_log(verbose, demo);
+    // Other launches (the Start menu, `--quit`) reach this YTFast through
+    // its slot: said in the log when they cannot.
+    if let Err(error) = instance::reachable(demo) {
+        log::warn!("other launches cannot reach this YTFast: {error}");
+    }
     if let Some(error) = &launch.error {
         log::warn!("updates: {error}");
     }

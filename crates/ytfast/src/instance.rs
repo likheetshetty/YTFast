@@ -127,6 +127,17 @@ pub fn claim(
     }
 }
 
+/// Whether a launch can reach the YTFast running: sends it the request
+/// that asks for nothing, as a launch at sign-in does. Called by the
+/// YTFast running itself, once it has its slot and its log: twice on the
+/// owner's laptop a YTFast held its slot while the slot's file named a
+/// port nobody listened on, so `--quit` and a second launch did nothing,
+/// and the log (started only after the slot is claimed) said nothing of
+/// it.
+pub fn reachable(demo: bool) -> std::io::Result<()> {
+    slot(demo).send(request::START).map(drop)
+}
+
 /// Asks the YTFast running (the demo, with `demo`) to quit; nothing when
 /// none runs.
 pub fn quit_running(demo: bool) {
