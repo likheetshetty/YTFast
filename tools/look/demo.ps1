@@ -21,6 +21,7 @@
 #   .\tools\look\demo.ps1 key -Key Escape
 #   .\tools\look\demo.ps1 type -Text "gl"                 # letters as shortcuts (no Shift)
 #   .\tools\look\demo.ps1 rclick -X 400 -Y 300             # a right-click there, in points
+#   .\tools\look\demo.ps1 pointer -Text "over Low Tide"   # the demo's made-up pointer (below)
 #   .\tools\look\demo.ps1 shot -Name explore              # saves target\look\app\explore.png
 #   .\tools\look\demo.ps1 list                            # every named thing on screen, in points
 #   .\tools\look\demo.ps1 size -Width 960 -Height 600     # the inside of the window, in points
@@ -34,9 +35,22 @@
 #
 # A screen larger than this one: set $env:YTFAST_DEMO_ZOOM before start
 # (0.4962 with size 1707x715 lays it out as a 3440x1440 screen, smaller).
+#
+# What shows only under the pointer (a row's buttons, a card's play button,
+# a menu opened with the right button, a row being dragged): a demo out of
+# the way, from 1.14.1, has a made-up pointer of its own (--pointer:
+# driver.rs), which the real one has no part in. -Text says what it does:
+#   "over Low Tide"   goes over the middle of that part ("Name#2": the second)
+#   "at 520,300"      goes to that point of the window, in points
+#   "down", "up"      presses its first button, lets go of it (a drag: down,
+#                     then at ..., a picture, then up)
+#   "click", "menu"   its first button, or its second, pressed and let go
+#   "wheel 0,-300"    turns its wheel: what is under it moves that far, in
+#                     points (up here: what was below comes into sight)
+#   "off"             leaves the window
 param(
     [Parameter(Mandatory, Position = 0)]
-    [ValidateSet('start', 'press', 'search', 'type', 'key', 'rclick', 'shot', 'list', 'size', 'tour', 'cost', 'stop')]
+    [ValidateSet('start', 'press', 'search', 'type', 'key', 'rclick', 'pointer', 'shot', 'list', 'size', 'tour', 'cost', 'stop')]
     [string]$Action,
     [string]$Exe,
     [string]$Names,
@@ -233,6 +247,19 @@ function Get-Named([System.Diagnostics.Process]$demo) {
 # second launch and show its window, so it is never asked.
 function Test-OwnFiles { (Test-Path $awayFile) -and ((Get-Content $awayFile -Raw) -match 'own files') }
 
+# A demo out of the way, from 1.14.1, has a made-up pointer (--pointer).
+# An older build is never asked, as for its own files.
+function Test-Pointer { (Test-Path $awayFile) -and ((Get-Content $awayFile -Raw) -match 'pointer') }
+
+# One step of the demo's made-up pointer ("over Name", "at 520,300",
+# "down", "up", "click", "menu", "wheel 0,-300", "off"), and time for the
+# frames it takes.
+function Send-Pointer([System.Diagnostics.Process]$demo, [string]$what) {
+    if (-not (Test-Pointer)) { throw 'this demo has no pointer of its own: it needs a build from 1.14.1, started out of the way' }
+    Start-Process -FilePath $demo.Path -ArgumentList '--demo', '--pointer', "`"$what`"" -WindowStyle Hidden -Wait
+    Start-Sleep -Milliseconds 250
+}
+
 # Asks the demo for a file of its own making; true once the file is there.
 function Get-FromDemo([System.Diagnostics.Process]$demo, [string]$flag, [string]$file) {
     Remove-Item $file -ErrorAction SilentlyContinue
@@ -353,9 +380,11 @@ switch ($Action) {
             Start-Process -FilePath $Exe -ArgumentList '--demo' -PassThru -WindowStyle Normal
         } else {
             New-Item -ItemType Directory -Force (Split-Path $awayFile) | Out-Null
-            # From 1.14.0 the demo makes its own pictures and lists.
-            $own = try { [version](Get-Item $Exe).VersionInfo.ProductVersion -ge [version]'1.14.0' } catch { $false }
-            Set-Content -Path $awayFile -Value ('the demo was started out of the way' + $(if ($own) { '; own files' }))
+            # From 1.14.0 the demo makes its own pictures and lists, and
+            # from 1.14.1 it has a pointer of its own.
+            $built = try { [version](Get-Item $Exe).VersionInfo.ProductVersion } catch { [version]'0.0' }
+            $can = $(if ($built -ge [version]'1.14.0') { '; own files' }) + $(if ($built -ge [version]'1.14.1') { '; pointer' })
+            Set-Content -Path $awayFile -Value ('the demo was started out of the way' + $can)
             $env:YTFAST_DEMO_AWAY = '1'
             try { Get-Process -Id ([LookWin5]::Start((Resolve-Path $Exe).Path, '--demo', (Get-Location).Path)) }
             finally { Remove-Item Env:YTFAST_DEMO_AWAY }
@@ -381,10 +410,17 @@ switch ($Action) {
         foreach ($c in $Text.ToCharArray()) { Send-Key $demo ([uint32]([LookWin5]::VkKeyScan($c) -band 0xFF)) }
         "typed: $Text"
     }
+    'pointer' { Send-Pointer (Get-Demo) $Text; "pointer: $Text" }
     'rclick' {
         # The pointer is posted there, then the right button pressed and
-        # let go (the real pointer does not move).
+        # let go (the real pointer does not move). Out of the way a posted
+        # pointer is taken as gone at once: the demo's own goes there.
         $demo = Get-Demo
+        if (Test-Pointer) {
+            Send-Pointer $demo "at $X,$Y"
+            Send-Pointer $demo 'menu'
+            return "right-clicked at $X,$Y"
+        }
         $hwnd = Get-Window $demo
         $scale = Get-Scale $hwnd
         $at = [IntPtr]((([int]($Y * $scale)) -shl 16) -bor (([int]($X * $scale)) -band 0xFFFF))

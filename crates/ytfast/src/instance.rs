@@ -28,6 +28,9 @@ pub mod request {
     /// Write the window's named parts and their places in the file named
     /// after it (`--names`, the demo out of the way).
     pub const NAMES: &str = "names ";
+    /// Move or press the demo's made-up pointer, as the words after it say
+    /// (`--pointer`, the demo out of the way: `driver.rs`).
+    pub const POINTER: &str = "pointer ";
 }
 
 /// The most presses kept until the app takes them: a script sends one at
@@ -40,8 +43,9 @@ pub struct Asked {
     show: AtomicBool,
     quit: AtomicBool,
     presses: Mutex<Vec<String>>,
-    /// The files asked for (`shot ...` and `names ...`), as asked.
-    files: Mutex<Vec<String>>,
+    /// What else was asked of the demo's driver (`shot ...`, `names ...`
+    /// and `pointer ...`), as asked.
+    driver: Mutex<Vec<String>>,
 }
 
 impl Asked {
@@ -64,12 +68,13 @@ impl Asked {
             .unwrap_or_default()
     }
 
-    /// The pictures and lists of names launches asked for since the last
-    /// look, each as its request (`shot <file>`, `names <file>`), in order.
-    pub fn take_files(&self) -> Vec<String> {
-        self.files
+    /// The pictures, lists of names and steps of the made-up pointer
+    /// launches asked for since the last look, each as its request (`shot
+    /// <file>`, `names <file>`, `pointer <what>`), in order.
+    pub fn take_driver(&self) -> Vec<String> {
+        self.driver
             .lock()
-            .map(|mut files| std::mem::take(&mut *files))
+            .map(|mut asked| std::mem::take(&mut *asked))
             .unwrap_or_default()
     }
 
@@ -86,12 +91,16 @@ impl Asked {
                 }
                 presses.push(press[request::PRESS.len()..].to_owned());
             }
-            file if file.starts_with(request::SHOT) || file.starts_with(request::NAMES) => {
-                let mut files = self.files.lock().ok()?;
-                if files.len() >= MOST_PRESSES {
+            other
+                if [request::SHOT, request::NAMES, request::POINTER]
+                    .iter()
+                    .any(|kind| other.starts_with(kind)) =>
+            {
+                let mut asked = self.driver.lock().ok()?;
+                if asked.len() >= MOST_PRESSES {
                     return None;
                 }
-                files.push(file.to_owned());
+                asked.push(other.to_owned());
             }
             _ => return None,
         }
@@ -152,12 +161,13 @@ pub fn press_in_demo(name: &str) {
     }
 }
 
-/// Asks the demo running for a picture of its window (`shot`) or the list
-/// of its named parts (`names`), saved in `file` (`driver.rs`); nothing
-/// when none runs.
-pub fn file_from_demo(kind: &str, file: &str) {
-    if !file.contains('\n') {
-        let _ = slot(true).send(&format!("{kind}{file}"));
+/// Asks the demo running's driver (`driver.rs`) for a picture of its window
+/// (`request::SHOT`) or the list of its named parts (`request::NAMES`),
+/// saved in the file `what` names, or for a step of its made-up pointer
+/// (`request::POINTER`); nothing when none runs.
+pub fn ask_demo(kind: &str, what: &str) {
+    if !what.contains('\n') {
+        let _ = slot(true).send(&format!("{kind}{what}"));
     }
 }
 
@@ -183,14 +193,23 @@ mod tests {
             assert!(asked.handle("press Home", &wake).is_some());
         }
         assert_eq!(asked.handle("press Home", &wake), None, "full");
-        // A picture and a list of names, by their files, in order, once.
+        // A picture, a list of names and the made-up pointer's steps, as
+        // asked, in order, once.
+        assert!(asked.handle("pointer over Neon Harbour", &wake).is_some());
         assert!(asked.handle("shot C:/pictures/home.png", &wake).is_some());
         assert!(asked.handle("names C:/pictures/home.txt", &wake).is_some());
+        assert!(asked.handle("pointer menu", &wake).is_some());
         assert_eq!(
-            asked.take_files(),
-            ["shot C:/pictures/home.png", "names C:/pictures/home.txt"]
+            asked.take_driver(),
+            [
+                "pointer over Neon Harbour",
+                "shot C:/pictures/home.png",
+                "names C:/pictures/home.txt",
+                "pointer menu"
+            ]
         );
-        assert!(asked.take_files().is_empty());
+        assert!(asked.take_driver().is_empty());
+        assert_eq!(asked.handle("pointer", &wake), None, "no words after it");
         assert!(asked.take_show());
         assert!(!asked.take_show(), "taken once");
         assert!(!asked.take_quit());

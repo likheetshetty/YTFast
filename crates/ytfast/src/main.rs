@@ -124,18 +124,21 @@ fn main() -> eframe::Result<()> {
     }
     // A picture of the demo's window, or the list of its named parts,
     // saved by the demo running itself (`driver.rs`): PrintWindow and
-    // Windows' UI Automation give nothing while the screen sleeps.
+    // Windows' UI Automation give nothing while the screen sleeps. And a
+    // step of its made-up pointer (`--pointer "over Name"`), for what
+    // shows only under one.
     for (flag, kind) in [
         ("--shot", instance::request::SHOT),
         ("--names", instance::request::NAMES),
+        ("--pointer", instance::request::POINTER),
     ] {
-        if let Some(file) = args
+        if let Some(what) = args
             .iter()
             .position(|a| a == flag)
             .and_then(|at| args.get(at + 1))
             .filter(|_| demo)
         {
-            instance::file_from_demo(kind, file);
+            instance::ask_demo(kind, what);
             return Ok(());
         }
     }

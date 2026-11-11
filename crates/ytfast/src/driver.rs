@@ -13,13 +13,42 @@
 //! while the screen sleeps, Windows gives a script neither (`PrintWindow`
 //! returns a blank picture, UI Automation an empty tree), and the owner's
 //! screen sleeps whenever they are away.
+//!
+//! And it has a made-up pointer (`--pointer "over Name"`, `"at 520,300"`,
+//! `down`, `up`, `click`, `menu`, `wheel 0,-300`, `off`), for what shows
+//! only under one: a row's buttons, a card's play button, a menu opened
+//! with the right button, a row being dragged, a list scrolled to its end.
+//! The demo out of the way never has the real
+//! pointer over it, and a mouse message posted to its window is taken as
+//! gone at once; this one is handed to egui with the frame's input, so the
+//! real pointer stays where its owner has it. For the same pictures, the
+//! demo out of the way draws as the window in front does, though it never
+//! has the keyboard: egui counts nothing as having the keyboard in a
+//! window that has not, so the search box's suggestions never opened.
 
+use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
 use egui::accesskit;
 
 /// The most presses kept waiting: a script sends one at a time.
 const MOST_WAITING: usize = 32;
+
+/// What the made-up pointer does next, one step a frame.
+#[derive(Debug, PartialEq)]
+enum Step {
+    /// Goes to a point of the window, in points.
+    At(egui::Pos2),
+    /// Goes over the middle of the part so named.
+    Over(String),
+    /// Presses a button where it is (true), or lets go of it.
+    Button(egui::PointerButton, bool),
+    /// Turns its wheel where it is: what is under it moves this far, in
+    /// points (up, with a `y` under 0: what was below comes into sight).
+    Wheel(egui::Vec2),
+    /// Leaves the window.
+    Off,
+}
 
 /// One named part the window drew: its name, what it is, and where (in
 /// points, when it has a place).
@@ -35,7 +64,9 @@ struct Part {
 pub struct Driver {
     /// The names to press, in the order asked.
     waiting: Vec<String>,
-    /// Every named part the window last drew, in the order drawn.
+    /// Every named part the window last drew, as they are read: from the
+    /// top down, and from the left in one row (those without a place
+    /// last). egui hands them over in no order.
     named: Vec<Part>,
     /// The pictures asked for, by the file each goes to.
     shots: Vec<std::path::PathBuf>,
@@ -43,6 +74,11 @@ pub struct Driver {
     shooting: bool,
     /// The lists of names asked for, by the file each goes to.
     lists: Vec<std::path::PathBuf>,
+    /// Where the made-up pointer is, in points: nowhere until it is put
+    /// somewhere, and after it has left.
+    pointer: Option<egui::Pos2>,
+    /// What the made-up pointer does next, in the order asked.
+    steps: VecDeque<Step>,
 }
 
 /// The driver, shared by the app (which is handed the presses) and the
@@ -58,21 +94,123 @@ impl Driver {
         }
     }
 
-    /// Takes one request for a file: `shot <file>.png`, a picture of the
-    /// window as it draws next, or `names <file>`, its named parts. A
-    /// picture goes only to a `.png` file; anything else is let go.
-    pub fn save(&mut self, request: &str) {
-        let (kind, file) = request.split_once(' ').unwrap_or((request, ""));
-        let path = std::path::PathBuf::from(file.trim());
+    /// Takes one request: `shot <file>.png`, a picture of the window as it
+    /// draws next; `names <file>`, its named parts; or `pointer <what>`,
+    /// for the made-up pointer ([`Driver::point`]). A picture goes only to
+    /// a `.png` file; anything else is let go.
+    pub fn ask(&mut self, request: &str) {
+        let (kind, rest) = request.split_once(' ').unwrap_or((request, ""));
+        let path = std::path::PathBuf::from(rest.trim());
         let png = path
             .extension()
             .is_some_and(|e| e.eq_ignore_ascii_case("png"));
         match kind {
             "shot" if png && self.shots.len() < MOST_WAITING => self.shots.push(path),
-            "names" if !file.trim().is_empty() && self.lists.len() < MOST_WAITING => {
+            "names" if !rest.trim().is_empty() && self.lists.len() < MOST_WAITING => {
                 self.lists.push(path);
             }
-            _ => log::warn!("asked for a file the demo does not make: {request:?}"),
+            "pointer" => self.point(rest),
+            _ => log::warn!("asked for what the demo does not do: {request:?}"),
+        }
+    }
+
+    /// Takes one request for the made-up pointer: `over <name>` (the
+    /// middle of that part; `Name#2` for the second so named), `at
+    /// <x>,<y>` (a point of the window, in points), `down` and `up` (its
+    /// first button), `click` (both), `menu` (the second button, pressed
+    /// and let go), `wheel <x>,<y>` (its wheel: what is under it moves that
+    /// far, in points; `0,-300` brings what was below into sight) and
+    /// `off` (it leaves the window). Each step takes a frame, so a press
+    /// and its release are a frame apart, as a hand's.
+    fn point(&mut self, request: &str) {
+        use egui::PointerButton::{Primary, Secondary};
+        let request = request.trim();
+        let (verb, rest) = request.split_once(' ').unwrap_or((request, ""));
+        // "x,y": two numbers.
+        let pair = |words: &str| {
+            let (x, y) = words.split_once(',')?;
+            let (x, y) = (x.trim().parse::<f32>().ok()?, y.trim().parse::<f32>().ok()?);
+            (x.is_finite() && y.is_finite()).then_some((x, y))
+        };
+        let steps = match (verb, rest.trim()) {
+            ("off", "") => vec![Step::Off],
+            ("down", "") => vec![Step::Button(Primary, true)],
+            ("up", "") => vec![Step::Button(Primary, false)],
+            ("click", "") => vec![Step::Button(Primary, true), Step::Button(Primary, false)],
+            ("menu", "") => vec![
+                Step::Button(Secondary, true),
+                Step::Button(Secondary, false),
+            ],
+            ("over", name) if !name.is_empty() => vec![Step::Over(name.to_owned())],
+            ("at", point) => pair(point)
+                .map(|(x, y)| vec![Step::At(egui::pos2(x, y))])
+                .unwrap_or_default(),
+            ("wheel", by) => pair(by)
+                .map(|(x, y)| vec![Step::Wheel(egui::vec2(x, y))])
+                .unwrap_or_default(),
+            _ => Vec::new(),
+        };
+        if steps.is_empty() {
+            log::warn!("asked of the pointer what it does not do: {request:?}");
+        } else if self.steps.len() + steps.len() <= MOST_WAITING {
+            self.steps.extend(steps);
+        }
+    }
+
+    /// Carries out the made-up pointer's next step: what egui is told of
+    /// it with this frame's input. A part not on screen, or a button asked
+    /// of a pointer that is nowhere, is said in the log and let go.
+    fn step(&mut self) -> Vec<egui::Event> {
+        let Some(step) = self.steps.pop_front() else {
+            return Vec::new();
+        };
+        let to = |pointer: &mut Option<egui::Pos2>, pos: egui::Pos2| {
+            *pointer = Some(pos);
+            vec![egui::Event::PointerMoved(pos)]
+        };
+        match step {
+            Step::At(pos) => to(&mut self.pointer, pos),
+            Step::Over(name) => match self.part(&name).and_then(|part| part.place) {
+                Some(place) => {
+                    let middle = egui::pos2(
+                        ((place.x0 + place.x1) / 2.0) as f32,
+                        ((place.y0 + place.y1) / 2.0) as f32,
+                    );
+                    to(&mut self.pointer, middle)
+                }
+                None => {
+                    log::warn!("asked to point at {name:?}, which is not on screen");
+                    Vec::new()
+                }
+            },
+            Step::Button(button, pressed) => match self.pointer {
+                Some(pos) => vec![egui::Event::PointerButton {
+                    pos,
+                    button,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                }],
+                None => {
+                    log::warn!("the pointer was asked for a button, and is nowhere");
+                    Vec::new()
+                }
+            },
+            Step::Wheel(delta) => match self.pointer {
+                Some(_) => vec![egui::Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    delta,
+                    phase: egui::TouchPhase::Move,
+                    modifiers: egui::Modifiers::NONE,
+                }],
+                None => {
+                    log::warn!("the pointer was asked for its wheel, and is nowhere");
+                    Vec::new()
+                }
+            },
+            Step::Off => {
+                self.pointer = None;
+                vec![egui::Event::PointerGone]
+            }
         }
     }
 
@@ -97,8 +235,10 @@ impl Driver {
         lines
     }
 
-    /// The part `wanted` names, among those last drawn.
-    fn find(&self, wanted: &str) -> Option<accesskit::NodeId> {
+    /// The part `wanted` names ("Name", or "Name#2" for the second so
+    /// named, counted from the top down, then from the left), among those
+    /// last drawn.
+    fn part(&self, wanted: &str) -> Option<&Part> {
         let (name, nth) = match wanted.rsplit_once('#') {
             Some((name, n)) => match n.parse::<usize>() {
                 Ok(n) if n > 0 => (name, n),
@@ -110,7 +250,6 @@ impl Driver {
             .iter()
             .filter(|part| part.name == name)
             .nth(nth - 1)
-            .map(|part| part.id)
     }
 
     /// The presses waiting, as the clicks a screen reader would ask for;
@@ -119,7 +258,7 @@ impl Driver {
         std::mem::take(&mut self.waiting)
             .into_iter()
             .filter_map(|wanted| {
-                let found = self.find(&wanted);
+                let found = self.part(&wanted).map(|part| part.id);
                 if found.is_none() {
                     log::warn!("asked to press {wanted:?}, which is not on screen");
                 }
@@ -148,6 +287,17 @@ impl Driver {
                 })
             })
             .collect();
+        // As they are read, so that "Name#2" is the same part every time.
+        self.named.sort_by(|a, b| {
+            use std::cmp::Ordering;
+            let corner = |part: &Part| part.place.map(|place| (place.y0, place.x0));
+            match (corner(a), corner(b)) {
+                (Some(a), Some(b)) => a.partial_cmp(&b).unwrap_or(Ordering::Equal),
+                (Some(_), None) => Ordering::Less,
+                (None, Some(_)) => Ordering::Greater,
+                (None, None) => Ordering::Equal,
+            }
+        });
         for path in std::mem::take(&mut self.lists) {
             if let Err(error) = write_whole(&path, self.list().as_bytes()) {
                 log::warn!("could not write the names: {error}");
@@ -204,6 +354,14 @@ impl egui::Plugin for Plugin {
         let Ok(mut driver) = self.0.lock() else {
             return;
         };
+        // The demo out of the way never has the keyboard, and draws as the
+        // window in front all the same, which is what its pictures are
+        // for: what has the keyboard within it is marked, the search
+        // box's suggestions open, the window's own buttons are white.
+        input.focused = true;
+        if let Some(viewport) = input.viewports.get_mut(&input.viewport_id) {
+            viewport.focused = Some(true);
+        }
         // A picture the window took of itself, asked for a frame ago.
         for event in &input.events {
             if let egui::Event::Screenshot { image, .. } = event {
@@ -218,6 +376,13 @@ impl egui::Plugin for Plugin {
         if !driver.shots.is_empty() || !driver.lists.is_empty() {
             ctx.request_repaint();
         }
+        // The made-up pointer's next step; the frame after shows what it
+        // changed, and takes the step after it.
+        let pointed = driver.step();
+        if !pointed.is_empty() || !driver.steps.is_empty() {
+            ctx.request_repaint();
+        }
+        input.events.extend(pointed);
         input.events.extend(
             driver
                 .take_clicks()
@@ -279,6 +444,11 @@ mod tests {
         pressed.clear();
         frame(&ctx, &mut pressed);
         assert!(pressed.is_empty());
+        // The second of a name is the lower one (egui hands the parts over
+        // in no order: they are counted from the top down).
+        driver.lock().expect("driver").press("Next#2".into());
+        frame(&ctx, &mut pressed);
+        assert_eq!(pressed, ["c"]);
     }
 
     /// A list of names is written with each part's kind and place, a
@@ -296,10 +466,10 @@ mod tests {
         ctx.add_plugin(Plugin(Arc::clone(&driver)));
         {
             let mut driver = driver.lock().expect("driver");
-            driver.save(&format!("names {}", names.display()));
-            driver.save(&format!("shot {}", shot.display()));
-            driver.save("shot not-a-picture.txt");
-            driver.save("open something");
+            driver.ask(&format!("names {}", names.display()));
+            driver.ask(&format!("shot {}", shot.display()));
+            driver.ask("shot not-a-picture.txt");
+            driver.ask("open something");
             assert_eq!((driver.lists.len(), driver.shots.len()), (1, 1));
         }
         let mut pressed = Vec::new();
@@ -331,8 +501,8 @@ mod tests {
 
         let mut full = Driver::default();
         for i in 0..100 {
-            full.save(&format!("shot {i}.png"));
-            full.save(&format!("names {i}.txt"));
+            full.ask(&format!("shot {i}.png"));
+            full.ask(&format!("names {i}.txt"));
         }
         assert_eq!(
             (full.shots.len(), full.lists.len()),
@@ -348,5 +518,143 @@ mod tests {
             driver.press(format!("Button {i}"));
         }
         assert_eq!(driver.waiting.len(), MOST_WAITING);
+    }
+
+    /// What a frame of the three buttons saw of the pointer: which it was
+    /// over, and which its first and second buttons clicked.
+    #[derive(Debug, Default, PartialEq)]
+    struct Seen {
+        under: Vec<&'static str>,
+        clicked: Vec<&'static str>,
+        menu: Vec<&'static str>,
+    }
+
+    fn pointed_frame(ctx: &egui::Context) -> Seen {
+        let mut seen = Seen::default();
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            for (name, id) in [("Play", "a"), ("Next", "b"), ("Next", "c")] {
+                let response = ui.push_id(id, |ui| ui.button(name)).inner;
+                response.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::WidgetType::Button, true, name)
+                });
+                if response.hovered() {
+                    seen.under.push(id);
+                }
+                if response.clicked() {
+                    seen.clicked.push(id);
+                }
+                if response.secondary_clicked() {
+                    seen.menu.push(id);
+                }
+            }
+        });
+        output.textures_delta.clear();
+        seen
+    }
+
+    /// The made-up pointer rests on a part by its name and stays there,
+    /// clicks with either button a frame after pressing, goes to a point,
+    /// and leaves; what it cannot do is let go.
+    #[test]
+    fn the_made_up_pointer_rests_presses_and_leaves() {
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let driver = Shared::default();
+        ctx.add_plugin(Plugin(Arc::clone(&driver)));
+        let ask = |what: &str| driver.lock().expect("driver").ask(what);
+        let at = |ctx: &egui::Context| ctx.input(|i| i.pointer.latest_pos());
+        // The first frame draws the buttons: their places are known after.
+        assert_eq!(pointed_frame(&ctx), Seen::default());
+        assert_eq!(at(&ctx), None);
+
+        ask("pointer over Next#2");
+        assert_eq!(pointed_frame(&ctx).under, ["c"]);
+        assert_eq!(pointed_frame(&ctx).under, ["c"], "it stays there");
+
+        // A click: pressed in one frame, let go in the next.
+        ask("pointer click");
+        assert!(pointed_frame(&ctx).clicked.is_empty());
+        assert_eq!(pointed_frame(&ctx).clicked, ["c"]);
+        assert!(pointed_frame(&ctx).clicked.is_empty(), "once");
+
+        // The second button, on another part.
+        ask("pointer over Play");
+        ask("pointer menu");
+        assert_eq!(pointed_frame(&ctx).under, ["a"]);
+        assert!(pointed_frame(&ctx).menu.is_empty());
+        let let_go = pointed_frame(&ctx);
+        assert_eq!((let_go.menu, let_go.clicked), (vec!["a"], vec![]));
+
+        // Held and moved, as a drag starts; then let go.
+        ask("pointer down");
+        ask("pointer at 4000,4000");
+        pointed_frame(&ctx);
+        pointed_frame(&ctx);
+        assert_eq!(at(&ctx), Some(egui::pos2(4000.0, 4000.0)));
+        assert!(ctx.input(|i| i.pointer.primary_down()));
+        ask("pointer up");
+        let after = pointed_frame(&ctx);
+        assert!(!ctx.input(|i| i.pointer.primary_down()));
+        assert_eq!(after, Seen::default(), "away from every button");
+
+        // Its wheel: what is under it is to move up.
+        ask("pointer wheel 0,-120");
+        pointed_frame(&ctx);
+        assert!(ctx.input(|i| i.smooth_scroll_delta.y) < 0.0);
+
+        ask("pointer off");
+        pointed_frame(&ctx);
+        assert_eq!(at(&ctx), None);
+
+        // A button asked of a pointer that is nowhere, a part not on
+        // screen, and words it does not know change nothing.
+        for what in [
+            "pointer down",
+            "pointer over Missing",
+            "pointer over",
+            "pointer at x,y",
+            "pointer at NaN,1",
+            "pointer wheel down",
+            "pointer jump",
+        ] {
+            ask(what);
+        }
+        assert_eq!(driver.lock().expect("driver").steps.len(), 2);
+        assert_eq!(pointed_frame(&ctx), Seen::default());
+        assert_eq!(pointed_frame(&ctx), Seen::default());
+        assert_eq!(at(&ctx), None);
+        assert!(driver.lock().expect("driver").steps.is_empty());
+
+        // And its steps have a limit.
+        let mut full = Driver::default();
+        for _ in 0..100 {
+            full.ask("pointer click");
+        }
+        assert_eq!(full.steps.len(), MOST_WAITING);
+    }
+
+    /// The demo out of the way draws as the window in front does, whatever
+    /// Windows says of it: what has the keyboard within it counts as
+    /// having it (the search box's suggestions wait for that).
+    #[test]
+    fn the_demo_draws_as_the_window_in_front() {
+        let ctx = egui::Context::default();
+        ctx.add_plugin(Plugin(Shared::default()));
+        let behind = || egui::RawInput {
+            focused: false,
+            ..Default::default()
+        };
+        let mut has_keyboard = false;
+        for _ in 0..2 {
+            let mut output = ctx.run_ui(behind(), |ui| {
+                let field = ui.text_edit_singleline(&mut String::new());
+                field.request_focus();
+                has_keyboard = field.has_focus();
+            });
+            output.textures_delta.clear();
+        }
+        assert!(ctx.input(|i| i.focused));
+        assert_eq!(ctx.input(|i| i.viewport().focused), Some(true));
+        assert!(has_keyboard);
     }
 }
