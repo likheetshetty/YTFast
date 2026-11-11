@@ -136,6 +136,28 @@ YouTube Music's):
   white@0.15, r 16, shadow `0 15px 50px` black@0.75, 4 above and below;
   entries 34 high, padding 0 14, the words (white, 14/500) at the left
   and the icon at the right; white@0.12 under the pointer.
+- **Dialogs and panels (YTFast's own, 1.14.0):** the theme styles no
+  dialog, and YouTube Music's are filled with its panel colour, which
+  this look had clear: a dialog's words lay on the page's words. A dialog
+  (New playlist, Save to playlist, the questions, the update window), the
+  Library's sort menu and the account's menu are the menus' glass, darker
+  (the background as it lies there under `rgba(12, 12, 14, 0.62)`), with
+  the menus' edge, corners 16 and shadow
+  (`better_lyrics::apple_refine_dialog_frame`, `apple_refine_dialog_glass`).
+  The look's panel colour is the menus' dark glass (`rgba(18, 18, 18,
+  0.92)`), for the small surfaces that lie over a page: the bar for
+  ticked songs (round, as a short message), a row being dragged in Up
+  next, the time under the pointer. In a window under 1150 wide, volume,
+  repeat and shuffle open in a capsule of their own inside the player
+  bar's pill. Explore's mood buttons draw their stripe cut to its 6, not
+  as a whole button under a window-coloured cover (the window is clear
+  here, and the buttons showed whole in their stripes' colours), and
+  Explore's buttons grow lighter under the pointer.
+- **Related (YTFast's own, 1.14.0, in Glassy Blur too):** YouTube Music's
+  shelves, but the songs in as many columns as keep a name readable: one,
+  two or three across the panel, each at least 280 wide, 16 apart (two on
+  a window 1707 wide; `glassy::related_look`). YouTube Music's own
+  columns are 216 wide whatever the room and cut nearly every name.
 - **Search suggestions:** `rgba(15, 15, 15, 0.35)` with a 55 blur, a 1
   edge of white@0.12, r 8, shadow `0 20px 50px` black@0.65, 12 under the
   box; entries white@0.12 under the pointer, r 4. YTFast's corners are 16,
@@ -209,7 +231,10 @@ YouTube Music's):
   line every line at full, blurred 9.5. Words rise 3 as they are sung only
   when timed word by word (`translateY(0px) !important` for
   `data-sync="synced"`). Colours change over 0.4 s. Translations 20 (16
-  under rōmaji) at white@0.20 and `opacity: 0.55`. Chrome lets a space at
+  under rōmaji) at white@0.20 and `opacity: 0.55`; under the line being
+  sung YTFast lights them with it, to 78% (the first) and 62% (English
+  under Latin letters), in Glassy Blur too (`glassy::under_share`): at the
+  themes' share (11% here) nobody could read them along. Chrome lets a space at
   a line's end hang past the edge, so a line holds one more word than
   egui's rule gives: YTFast breaks these lines as Chrome does
   (`lyric_lines::layout_as_browser`); the demo's twelve lines break where
@@ -261,6 +286,11 @@ theme), with:
   white@0.10, r 16 (Dynamic Background's). Explore's and Library's icons
   are Apple Music's grids, and each playlist has a note before it (24, 8
   left of its entry, level with its name), all from the theme's CSS.
+  YTFast (1.14.0) draws the two grids at 32 and 28, as their ink is 14
+  and 16 across in a 24 box where Home's and Radar's is 19, and puts each
+  playlist's note in the column of icons (in the entry's middle) and its
+  name in the column of names (60 in): the theme's hung out of line with
+  everything above.
 - **Player page (1280 by 820, the menu open):** Better Lyrics' panel half
   the page (464 from x 760); the Song and Video switch 32 high at the
   top; the cover under it from y 160 (the switch's top, the page's space

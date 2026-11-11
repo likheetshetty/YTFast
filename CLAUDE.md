@@ -112,7 +112,14 @@ there, not in `App::ui`.
   with Better Lyrics' own CSS (`public/css/ytmusic/*`, `blyrics/*`, and
   `@braccato/core`'s `dist/styles`) to music.youtube.com and measure there
   (`docs/look/better-lyrics-themes.md`). Their window can be clear, so
-  dark words on white use `PALETTE.ink`, never `PALETTE.window`.
+  dark words on white use `PALETTE.ink`, never `PALETTE.window`. A clear
+  colour hides nothing: never paint `PALETTE.window` to cover part of a
+  shape (Explore's mood buttons showed whole in their stripe's colour in
+  Apple Music Refine: cut the shape to its part with a clip instead), and
+  whatever lies over a page (a dialog, a menu, a bar) needs a fill that
+  can be seen in every look (until 1.14.0 Apple Music Refine's panel
+  colour was clear, and its dialogs' words lay on the page's): look at a
+  dialog and a menu in each look after changing either.
 - **Three looks, two layouts.** YouTube Music's look and Dynamic
   Background put every part in the same place at the same size and
   differ only in colours, corners, glass and fonts (the owner's brother

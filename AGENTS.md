@@ -78,9 +78,9 @@ crates/ytfast-core/   the engine (no user interface)
   tests/fixtures/     saved YouTube replies (see its README)
 crates/ytfast/        the app: an egui window on fastframe
   src/main.rs         starts YTFast (`--demo`, `--verbose`, `--hidden`,
-                      `--quit`, the demo's `--press`): one copy at a
-                      time, then its windows; the updaters' helpers and
-                      `--version` first
+                      `--quit`, the demo's `--press`, `--shot` and
+                      `--names`): one copy at a time, then its windows;
+                      the updaters' helpers and `--version` first
   src/store.rs        the settings and the queue saved while no window
                       is open, in eframe's own file
   src/tray.rs         the icon by the clock (Windows' notification area,
@@ -104,7 +104,9 @@ crates/ytfast/        the app: an egui window on fastframe
   src/lyrics.rs       lyrics as the player page shows them
   src/demo.rs         made-up music for `--demo`
   src/driver.rs       the demo's buttons pressed by name from outside
-                      (`--press`), when it is opened out of the way
+                      (`--press`), its own picture (`--shot`) and list
+                      of names (`--names`), when it is opened out of the
+                      way
   src/dynamic.rs      the Dynamic Background theme's background, glass
                       and buttons (its screens: views/dynamic.rs; see
                       docs/look/dynamic-background.md); Glassy Blur's
@@ -2046,6 +2048,48 @@ and Home and the player page at 1150 by 720, 1000 by 700 and 960 by
 a real artist's picture), the search suggestions under the new search
 box (typed into without the keyboard, the box took the words, but its
 suggestions did not open), and the Mac.
+
+Then (12 November 2026, version 1.14.0), at the owner's word before
+sleeping ("take your own direction ... see if you can improve the themes
+even more, and see if there's anything which needs work"), still with
+GitHub suspended (committed on the laptop only, installed by hand).
+Every screen of the five looks was looked at in the demo out of the way
+at the owner's window (1707 by 1019): Home at its top and scrolled,
+Explore, Library, an album, a playlist, an artist, Radar, a search,
+Settings, the menu closed, a dialog, the player page's three tabs and
+full screen's layout. The screen slept, so `PrintWindow` gave blank
+pictures and UI Automation no names: the demo now saves its own picture
+and its own list of names (`--shot`, `--names`, `driver.rs`; above,
+"Where things can be tested"). Premium, Dynamic Background and YouTube
+Music's own look needed no change of place; in Dynamic Background and
+Glassy Blur the account's letter is on a darker disc (it was white on
+nearly white). Put right in the two looks from Better Lyrics' store
+(`docs/look/better-lyrics-themes.md`): Apple Music Refine's dialogs, sort
+menu, account menu and small panels have a background (its panel colour
+was clear, and their words lay on the page's); its Explore mood buttons
+no longer show whole in their stripes' colours; its small window's
+volume, repeat and shuffle open in a capsule; Related in both looks keeps
+names whole (two columns of songs on the owner's window, where YouTube
+Music's 216 wide columns cut nearly every name); a translation lights
+with the line being sung (it was at 11% and 20% of white); Glassy Blur's
+menu has its icons at one weight and its playlists in the menu's two
+columns. And YTFast says in its log when other launches cannot reach it
+(`instance::reachable`): twice a YTFast running held its slot while the
+slot's file named a port nobody listened on, so `--quit` and a second
+launch did nothing; the cause is not found. Tested on the owner's
+Windows laptop: the unit tests (481, among them the demo's list of names
+and picture written to the files asked for, the requests kept until
+taken, Related's columns at five panel widths, the look's panels and
+dialog frame, and a translation's share of white by how far its line has
+lit), and the demo out of the way with its screen asleep: the screens
+above in each look with dark covers, and in Apple Music Refine a dialog,
+the account's menu, a playlist's sort menu, a header's menu, Save to
+playlist, Explore, Related and Japanese lyrics with Translate on, a
+dialog and Related with pale covers, a dialog with bright covers, and
+the small window's capsule at 1000 by 700. Not seen: the bar for ticked
+songs and a row being dragged (they need the pointer), the Library's
+sort menu (its press did not open it), the search suggestions. Not yet
+tested: with the owner's account, and the Mac.
 
 Where the look still differs from YouTube Music's (the rest is in
 `docs/look/gaps.md`): YouTube Sans is not shipped (Roboto Bold stands in);
