@@ -78,9 +78,9 @@ crates/ytfast-core/   the engine (no user interface)
   tests/fixtures/     saved YouTube replies (see its README)
 crates/ytfast/        the app: an egui window on fastframe
   src/main.rs         starts YTFast (`--demo`, `--verbose`, `--hidden`,
-                      `--quit`, the demo's `--press`, `--shot` and
-                      `--names`): one copy at a time, then its windows;
-                      the updaters' helpers and `--version` first
+                      `--quit`, the demo's `--press`, `--shot`, `--names`
+                      and `--pointer`): one copy at a time, then its
+                      windows; the updaters' helpers and `--version` first
   src/store.rs        the settings and the queue saved while no window
                       is open, in eframe's own file
   src/tray.rs         the icon by the clock (Windows' notification area,
@@ -105,8 +105,8 @@ crates/ytfast/        the app: an egui window on fastframe
   src/demo.rs         made-up music for `--demo`
   src/driver.rs       the demo's buttons pressed by name from outside
                       (`--press`), its own picture (`--shot`) and list
-                      of names (`--names`), when it is opened out of the
-                      way
+                      of names (`--names`), and its made-up pointer
+                      (`--pointer`), when it is opened out of the way
   src/dynamic.rs      the Dynamic Background theme's background, glass
                       and buttons (its screens: views/dynamic.rs; see
                       docs/look/dynamic-background.md); Glassy Blur's
@@ -925,8 +925,20 @@ Paolino), as `audio.rs` does.
   script
   looks where the window is, and closes the demo at once if it is on a
   screen or in front. Posted mouse moves do not work (the pointer is taken
-  as gone at once), so what shows only under the pointer cannot be seen
-  this way. Give new buttons a name, for this and for screen readers.
+  as gone at once), so the demo has a made-up pointer of its own (from
+  1.14.1: `ytfast --demo --pointer "over Low Tide"`, or `at 520,300`,
+  `down`, `up`, `click`, `menu` for the right button, `wheel 0,-300`,
+  `off`; the script's `pointer -Text`), handed to egui with a frame's
+  input, which the real pointer has no part in. It shows what shows only
+  under the pointer: a row's buttons, a card's play button, tooltips, the
+  menu a right click opens, a row carried in Up next, a list scrolled to
+  its end. The demo out of the way also draws as
+  the window in front does, though it never has the keyboard: egui counts
+  nothing as having the keyboard in a window that has not, so the search
+  box's suggestions never opened (go to the box, named "Search", with
+  the made-up pointer, `click`, then type). A name said twice is counted
+  from the top down, then from the left ("More#2"). Give new buttons a
+  name, for this and for screen readers.
   search and tour give the window the keyboard, which brings it forward:
   not while the owner uses the laptop. The demo's covers are pastel;
   `YTFAST_DEMO_COVERS` makes them dark, bright or pale: look at a
@@ -2090,6 +2102,65 @@ the small window's capsule at 1000 by 700. Not seen: the bar for ticked
 songs and a row being dragged (they need the pointer), the Library's
 sort menu (its press did not open it), the search suggestions. Not yet
 tested: with the owner's account, and the Mac.
+
+Then (12 November 2026, version 1.14.1), the same night, still with
+GitHub suspended (committed on the laptop only, installed by hand). What
+shows only under the pointer had never been seen in the demo out of the
+way (a mouse message posted to its window is taken as gone at once), nor
+had the search box's suggestions, and faults sat there. The demo now has
+a made-up pointer (`--pointer`, `driver.rs`: over a named part, at a
+point, its buttons pressed, held and let go, its wheel turned), handed
+to egui with a frame's input, so the real pointer and keyboard have no
+part in it; it draws as the window in front does (egui counts nothing as
+having the keyboard in a window that has not, which kept the suggestions
+shut); its named parts are counted from the top down ("Name#2" was
+whichever egui handed over second); and the search box has a name for
+screen readers, "Search". Looked at with it, in each of the five looks
+at 1707 by 1019 with dark covers: a song's row, a card, a chip, the
+menu's entries, the player bar's buttons and volume, the top bar, the
+search box and its suggestions, an album's row with its tick box and the
+bar for ticked songs, an Up next row, a row carried, the player page's
+tabs, the menus a right click opens on a row, a card and a playlist in
+the menu, Explore's buttons, the Library's chips and sort menu, an
+album's header and the entries of its menu, the account's menu,
+Settings, a dialog, Up next's Save, a lyric line and the cover. Premium
+and YouTube Music's own look needed nothing but the tooltips. Put right
+in every look: a tooltip opens centred under its widget, and for the
+player bar's buttons over them, 4 clear of the bar (`theme::tip`: egui
+opened it under them, on the bar's lower edge and against the window's).
+Put right in the three looks on glass (Dynamic Background, Glassy Blur,
+Apple Music Refine): in the account's menu and the Library's sort menu,
+the fill of the entry under the pointer is set in from the sides with
+round corners (`theme::entry_fill`: from edge to edge, the last entry's
+corners stood out past the menu's round ones). Put right in Apple Music
+Refine (`docs/look/better-lyrics-themes.md`): an artist's small picture
+is round again (the look's corners for small covers had made it a
+square); the dark square with Play on a row's cover under the pointer
+has the cover's round corners; the bar for ticked songs stands over the
+player bar's pill, on the look's middle line (it stood in the window's
+middle, 120 to the left); a row carried in Up next hides the row under
+it; Up next's Autoplay switch and Related's last row can be scrolled
+clear of where the page dissolves over the floating bar; a menu's entry
+under the pointer is filled inside the menu's round corners; and the
+line under the Library's tab is as wide as the content. And in a window
+too small for the search box's whole hint, the box says "Search" (it
+said "Search songs, ..."). Tested on the owner's Windows laptop: the
+unit tests (490, among them the made-up pointer resting on a part by its
+name, clicking with either button a frame after pressing, held and
+moved, its wheel, and leaving; a name's second part counted from the
+top; the demo drawing as the window in front; a tooltip's side and gap
+for each look's player bar; an artist kept round, and a cover's corners
+for what lies over it; the bar for ticked songs over the pill with the
+menu open, closed and gone; the lists' foot; an entry's fill in each
+look; the Library's line; the short hint), and the demo out of the way,
+its screen asleep, with the made-up pointer: the parts above in each
+look, and in Apple Music Refine again after each change (a list scrolled
+to its end with the made-up wheel, a menu's first and last entries), the
+menus again in Dynamic Background. Not seen under the pointer: the
+playlist form, the credits and update windows, the equalizer's sliders,
+the listener's numbers. Not yet tested: with the owner's account, and
+the Mac (the made-up pointer is egui's own, the same there; `demo.ps1`
+is Windows only).
 
 Where the look still differs from YouTube Music's (the rest is in
 `docs/look/gaps.md`): YouTube Sans is not shipped (Roboto Bold stands in);

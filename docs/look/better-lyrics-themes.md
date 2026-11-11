@@ -158,6 +158,30 @@ YouTube Music's):
   two or three across the panel, each at least 280 wide, 16 apart (two on
   a window 1707 wide; `glassy::related_look`). YouTube Music's own
   columns are 216 wide whatever the room and cut nearly every name.
+- **Found under the pointer (1.14.1):** the demo's made-up pointer showed
+  what no picture had. An artist's small picture (32 among the search
+  box's suggestions, 56 in a list) was a square with the look's corners
+  for covers, and is round again (`widgets::refine_radius`). The dark
+  square with Play that a row's cover wears under the pointer (and the
+  playing song's, with its bars) kept the row's own corners, which stood
+  out past the cover's round ones: it takes the cover's corners as drawn
+  (`widgets::drawn_radius`), as the placeholder before a cover arrives
+  does. The bar for ticked songs stood in the window's middle, 120 left
+  of the player bar's pill under it, and stands on the look's middle line
+  (`selection_bar::middle`). A row carried in Up next let the row under
+  it show through the panel colour, and is solid, as the small window's
+  capsule is (`better_lyrics::apple_refine_solid`). Up next's Autoplay
+  switch and Related's last row ended inside the 48 where the page
+  dissolves over the floating bar, and could not be scrolled out of it:
+  those lists have 56 more room at their foot (`views::list_foot`). A
+  menu's entry under the pointer was filled from edge to edge, and the
+  first and last entries' corners stood out past the menu's round ones:
+  the fill is 6 in from each side with corners 8, as the suggestions'
+  (`theme::refine_menu_entry`; in the account's menu and the Library's
+  sort menu, `theme::entry_fill`). And the line under the Library's tab,
+  which YouTube Music runs from 16 before the content to 16 before its
+  end, is as wide as the content: from the first card's edge to the sort
+  button's (`page::library_line`).
 - **Search suggestions:** `rgba(15, 15, 15, 0.35)` with a 55 blur, a 1
   edge of white@0.12, r 8, shadow `0 20px 50px` black@0.65, 12 under the
   box; entries white@0.12 under the pointer, r 4. YTFast's corners are 16,

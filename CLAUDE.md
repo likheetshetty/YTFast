@@ -166,6 +166,16 @@ there, not in `App::ui`.
   show the open hand, cover included, closed while one is dragged, where
   YouTube Music shows move arrows; their ⋮ keeps the pointing hand (a
   button's hand is set after the row's, so it wins).
+- **A tooltip is `theme::tip`**, never egui's `on_hover_text`. egui opens
+  a tooltip under its widget, at the widget's left, wherever it fits:
+  the player bar's lay on the bar's lower edge, against the window's.
+  `tip` centres it under the widget; for something in the player bar,
+  over it and clear of the bar.
+- **Apple Music Refine's corners for small covers are for covers.**
+  `widgets::drawn_radius` gives a picture the corners it is drawn with
+  (16 for a row's cover, 8 for a smaller one, an artist's round picture
+  left round): whatever is drawn over a picture, or in its place before
+  it arrives, takes them too, or its corners stand out past the cover's.
 - **Give every new button a name** (`response.widget_info`). Screen
   readers need it, and it is how the demo is driven on the owner's laptop
   (see AGENTS.md, "Where things can be tested").
@@ -179,6 +189,12 @@ there, not in `App::ui`.
   buttons (`--press`, `driver.rs`); reading names that way is safe, but
   gives nothing while the screen sleeps, nor does `PrintWindow`, so the
   demo saves its own picture and list of names too (`--shot`, `--names`).
+  A mouse message posted to the window is taken as gone at once: the demo
+  has a made-up pointer (`--pointer`, from 1.14.1) and draws as the
+  window in front, so what shows only under the pointer and the search
+  box's suggestions can be looked at. Look at them in each look after
+  changing a row, a card, a menu or a bar: faults sat there unseen until
+  then.
   And
   eframe opens a window where its file says even with `persist_window`
   off: the demo out of the way has a file of its own (`demo-away.ron`).

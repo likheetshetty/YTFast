@@ -14,7 +14,11 @@ This folder is how that work is done.
   way (off every screen, never in front, no taskbar button), presses its
   buttons by name, takes pictures, and checks CPU and memory (Windows).
   The demo makes the pictures and the lists of names itself (from
-  1.14.0), so they are right while the screen sleeps too.
+  1.14.0), so they are right while the screen sleeps too. From 1.14.1 it
+  has a made-up pointer (`pointer -Text "over <name>"`, `"at <x>,<y>"`,
+  `down`, `up`, `click`, `menu`, `wheel <x>,<y>`, `off`) for what shows
+  only under the pointer, which the real one has no part in, and draws as
+  the window in front.
   `YTFAST_DEMO_COVERS` (dark, bright or pale) changes the demo's covers,
   to see a look's background with each kind.
 - `tools/look/window.ps1`: a picture of the installed YTFast's own
@@ -43,7 +47,9 @@ with file and line, on 8 October 2026; it goes stale as the code changes).
 3. **Look at the demo at the same size**: `demo.ps1 start`, then
    `demo.ps1 shot -Name <page>` (or `tour` for every screen), and compare
    with the real page. `demo.ps1 list` gives every button's place in
-   points, to check positions against the measurement.
+   points, to check positions against the measurement. For what shows
+   only under the pointer (a row's buttons, a tooltip, a menu a right
+   click opens): `demo.ps1 pointer -Text "over <name>"`, then `shot`.
 4. **Check the cost**: `demo.ps1 cost` with nothing playing must say 0%
    CPU; memory must stay well under 200 MB (the demo was 112 MB private,
    53 MB working set on 8 October 2026). A new font, picture or effect
