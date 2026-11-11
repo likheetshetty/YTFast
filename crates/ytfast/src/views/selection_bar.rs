@@ -39,6 +39,10 @@ pub fn show(app: &App, ui: &egui::Ui) {
                 ui.painter()
                     .add(crate::dynamic::SHADOW.as_shape(bar, corners));
                 crate::dynamic::glass(ui.painter(), bar, corners);
+            } else if crate::theme::apple_refine() {
+                // Apple Music Refine: glass with round corners, as its
+                // short messages'.
+                crate::better_lyrics::apple_refine_notice(ui.painter(), bar);
             } else {
                 ui.painter()
                     .rect_filled(bar, CornerRadius::same(2), PALETTE.panel);

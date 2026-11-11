@@ -363,9 +363,12 @@ fn account(app: &App, ui: &mut egui::Ui, rect: Rect) {
             spread: 0,
             color: egui::Color32::from_black_alpha(26),
         });
-    // Dynamic Background: glass, corners 24.
+    // Dynamic Background: glass, corners 24. Apple Music Refine: its own
+    // glass, as its other menus (YouTube Music's grey box stood apart).
     let menu = if theme::dynamic() {
         crate::dynamic::dialog_frame()
+    } else if theme::apple_refine() {
+        crate::better_lyrics::apple_refine_dialog_frame()
     } else {
         menu
     };
@@ -377,6 +380,9 @@ fn account(app: &App, ui: &mut egui::Ui, rect: Rect) {
         .show(|ui| {
             if theme::dynamic() {
                 crate::dynamic::glass_behind(ui, crate::dynamic::RADIUS_PANEL_LG);
+            }
+            if theme::apple_refine() {
+                crate::better_lyrics::apple_refine_dialog_glass(ui);
             }
             ui.set_width(300.0);
             ui.spacing_mut().item_spacing = Vec2::ZERO;
@@ -459,8 +465,15 @@ fn account(app: &App, ui: &mut egui::Ui, rect: Rect) {
 /// The account's photo in `rect`, round on `#909090`; the name's first
 /// letter while it has none.
 fn face(app: &App, ui: &egui::Ui, rect: Rect, name: &str, photo: Option<&str>) {
+    // Dynamic Background's quiet grey is nearly white: the name's letter,
+    // white too, did not show on it.
+    let disc = if theme::dynamic() {
+        egui::Color32::from_white_alpha(56)
+    } else {
+        PALETTE.quiet
+    };
     ui.painter()
-        .circle_filled(rect.center(), rect.width() / 2.0, PALETTE.quiet);
+        .circle_filled(rect.center(), rect.width() / 2.0, disc);
     let texture = photo.and_then(|url| app.picture(url));
     if let Some(texture) = texture {
         egui::Image::new((texture.id(), rect.size()))

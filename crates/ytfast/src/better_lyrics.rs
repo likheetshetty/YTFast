@@ -31,12 +31,15 @@ const fn times(c: u8, alpha: u8) -> u8 {
     ((c as u16 * alpha as u16 + 127) / 255) as u8
 }
 
-/// Apple Music Refine's colours: YouTube Music's, the window and the bars
-/// clear so the cover behind every page shows (`background: transparent`
-/// on the nav bar's and player bar's backgrounds), no hairlines.
+/// Apple Music Refine's colours: YouTube Music's, the window clear so the
+/// cover behind every page shows (`background: transparent` on the nav
+/// bar's and player bar's backgrounds), no hairlines. Its panels (the
+/// small surfaces that lie over a page: the bar for ticked songs, a row
+/// being dragged, the time under the pointer) are the menus' dark glass:
+/// clear, as they were until 1.14.0, their words lay on the page's.
 pub const APPLE_REFINE: Palette = Palette {
     window: Color32::TRANSPARENT,
-    panel: Color32::TRANSPARENT,
+    panel: rgba(18, 18, 18, 0.92),
     surface: white(26),
     surface_hover: white(51),
     field: white(26),
@@ -406,15 +409,33 @@ pub fn apple_refine_menu_frame() -> egui::Frame {
 /// `backdrop-filter: blur(80px)`, which leaves little but the colours
 /// behind). Call first inside the menu.
 pub fn apple_refine_menu_glass(ui: &egui::Ui) {
+    glass_behind(ui, rgba(10, 10, 10, 0.25));
+}
+
+/// Apple Music Refine's dialogs: clear (glass is painted behind them,
+/// [`apple_refine_dialog_glass`]), a 1 edge of white@0.15, corners 16 and
+/// the menus' shadow; their parts keep their own padding. (YouTube
+/// Music's dialogs are filled with the panel colour, which was clear in
+/// this look: a dialog's words lay on the page's.)
+pub fn apple_refine_dialog_frame() -> egui::Frame {
+    apple_refine_menu_frame().inner_margin(egui::Margin::ZERO)
+}
+
+/// Glass behind a dialog as large as it was last frame: the background as
+/// it lies there under `rgba(12, 12, 14, 0.62)`, darker than a menu's, as
+/// a dialog holds words to read and fields to fill in. Call first inside
+/// the dialog.
+pub fn apple_refine_dialog_glass(ui: &egui::Ui) {
+    glass_behind(ui, rgba(12, 12, 14, 0.62));
+}
+
+/// Glass behind what is being drawn in a menu, a dialog or another pop-up,
+/// as large as it was last frame, corners 16, under `veil`.
+fn glass_behind(ui: &egui::Ui, veil: Color32) {
     let layer = ui.layer_id();
     if let Some(rect) = ui.ctx().memory(|m| m.area_rect(layer.id)) {
         let painter = ui.ctx().layer_painter(layer);
-        glass(
-            &painter,
-            rect,
-            CornerRadius::same(16),
-            rgba(10, 10, 10, 0.25),
-        );
+        glass(&painter, rect, CornerRadius::same(16), veil);
     }
 }
 
@@ -546,5 +567,21 @@ mod tests {
             apple_refine_veil_at(page, 0.0),
             apple_refine_veil_at(page, 240.0)
         );
+    }
+
+    /// Apple Music Refine's panels can be seen: what YouTube Music's look
+    /// fills with its panel colour (the bar for ticked songs, a row being
+    /// dragged, the time under the pointer) lies over the page, so a clear
+    /// panel left its words on the page's; and its dialogs are framed
+    /// (their glass is painted behind them).
+    #[test]
+    fn apple_music_refines_panels_and_dialogs_can_be_seen() {
+        assert!(APPLE_REFINE.panel.a() >= 230, "{:?}", APPLE_REFINE.panel);
+        // The window itself stays clear, for the song's colours.
+        assert_eq!(APPLE_REFINE.window, Color32::TRANSPARENT);
+        let frame = apple_refine_dialog_frame();
+        assert!(frame.stroke.width >= 1.0 && frame.stroke.color.a() > 0);
+        assert_eq!(frame.corner_radius, CornerRadius::same(16));
+        assert_eq!(frame.inner_margin, egui::Margin::ZERO);
     }
 }

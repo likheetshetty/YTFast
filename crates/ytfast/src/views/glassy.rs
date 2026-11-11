@@ -230,10 +230,31 @@ pub(super) fn page(app: &App, ui: &mut egui::Ui, entry: &Entry) {
     match app.np_tab {
         NpTab::UpNext => queue_panel::list(app, &mut panel),
         NpTab::Lyrics => lyrics(app, &mut panel, entry, false, style),
-        // Apple Music Refine's is YouTube Music's look under the theme's
-        // CSS; Glassy Blur's, Dynamic Background's.
-        NpTab::Related if theme::apple_refine() => now_playing::related(app, &mut panel, entry),
-        NpTab::Related => super::dynamic::related(app, &mut panel, entry),
+        NpTab::Related => {
+            let look = related_look(panel.available_width());
+            now_playing::related_in(app, &mut panel, entry, &look);
+        }
+    }
+}
+
+/// The narrowest a column of songs is in the store looks' Related: a
+/// cover, a name that can be read, and its like.
+const RELATED_COLUMN: f32 = 280.0;
+
+/// Related in the store looks' panel: YouTube Music's sizes, but its songs
+/// in as many columns as keep their names readable: one, two or three
+/// across the panel, each at least 280 wide, 16 apart (more columns scroll
+/// sideways). YouTube Music's own columns are 216 wide whatever the room,
+/// which cuts nearly every name short ("Blue Note ...").
+fn related_look(width: f32) -> page::Look {
+    let panel = page::Look::PANEL;
+    let gap = panel.column_gap;
+    let across = ((width + gap) / (RELATED_COLUMN + gap))
+        .floor()
+        .clamp(1.0, 3.0);
+    page::Look {
+        column: ((width - gap * (across - 1.0)) / across).max(panel.column),
+        ..panel
     }
 }
 
@@ -1276,5 +1297,37 @@ mod tests {
         assert!(places.cover.right() + 200.0 <= places.panel.left());
         // The switch over the cover.
         assert!(places.switch.bottom() <= places.cover.top());
+    }
+
+    /// Related in the store looks' panel keeps a song's name readable: its
+    /// columns are at least 280 wide, as many as the panel holds (one, two
+    /// or three), 16 apart and together as wide as the panel; never
+    /// narrower than YouTube Music's own 216.
+    #[test]
+    fn related_keeps_the_songs_names_readable() {
+        let gap = page::Look::PANEL.column_gap;
+        // The panel at 1280 wide, on the owner's window, and a wide one.
+        for (panel, across) in [
+            (464.0, 1.0),
+            (650.0, 2.0),
+            (700.0, 2.0),
+            (960.0, 3.0),
+            (1400.0, 3.0),
+        ] {
+            let look = related_look(panel);
+            assert!(look.column >= RELATED_COLUMN, "{panel}: {}", look.column);
+            let all = look.column * across + gap * (across - 1.0);
+            assert!(
+                (all - panel).abs() < 0.01,
+                "{panel}: {across} of {}",
+                look.column
+            );
+            // Everything else is the panel's own.
+            assert_eq!(look.card, page::Look::PANEL.card);
+            assert_eq!(look.column_gap, gap);
+        }
+        // A panel narrower than a readable column still shows one, no
+        // narrower than YouTube Music's.
+        assert_eq!(related_look(200.0).column, page::Look::PANEL.column);
     }
 }

@@ -380,13 +380,15 @@ fn nav_item(app: &App, ui: &mut egui::Ui, icons: (Icon, Icon), text: &str, route
         Vec2::splat(24.0),
     );
     let icon = if lit { icons.1 } else { icons.0 };
-    // Glassy Blur: Apple Music's grids for Explore and Library.
-    let icon = match route {
-        Route::Explore if theme::glassy_blur() => Icon::GlassyExplore,
-        Route::LibraryRecent if theme::glassy_blur() => Icon::GlassyLibrary,
-        _ => icon,
+    // Glassy Blur: Apple Music's grids for Explore and Library. Their ink
+    // is 14 and 16 across in a 24 box, where Home's and Radar's is 19: so
+    // they are drawn larger, and all four weigh the same.
+    let (icon, size) = match route {
+        Route::Explore if theme::glassy_blur() => (Icon::GlassyExplore, 32.0),
+        Route::LibraryRecent if theme::glassy_blur() => (Icon::GlassyLibrary, 28.0),
+        _ => (icon, 24.0),
     };
-    theme::paint_icon(ui, icon, icon_rect, 24.0, PALETTE.text);
+    theme::paint_icon(ui, icon, icon_rect, size, PALETTE.text);
     // 16/400, and 500 for the page showing (Premium: 15, the others
     // quieter).
     let size = if premium { 15.0 } else { 16.0 };
@@ -543,11 +545,18 @@ fn playlist_item(app: &App, ui: &mut egui::Ui, card: &Card, route: Route) {
         showing(app, &route),
         hovered || (premium && response.has_focus()),
     );
-    // Glassy Blur: a playlist's note before each one, 8 left of the entry
-    // and level with its name (`::before`, `left: -8px`).
-    if theme::glassy_blur() {
-        let at = Rect::from_min_size(pos2(rect.left() - 8.0, rect.top() + 4.0), Vec2::splat(24.0));
-        theme::paint_icon(ui, Icon::GlassyPlaylist, at, 24.0, PALETTE.text);
+    // Glassy Blur: a playlist's note before each one, in the menu's column
+    // of icons (under Home's, in the entry's middle), its name in the
+    // column of names. (The theme hangs the note 8 left of the entry,
+    // level with the name, `::before`, `left: -8px`: it stood out of line
+    // with everything above it.)
+    let noted = theme::glassy_blur();
+    if noted {
+        let at = Rect::from_min_size(
+            pos2(rect.left() + 16.0, rect.center().y - 12.0),
+            Vec2::splat(24.0),
+        );
+        theme::paint_icon(ui, Icon::GlassyPlaylist, at, 24.0, PALETTE.secondary);
     }
     // Under the pointer, a white disc 24 with a play icon 16 at the right
     // (16 in), and the words stop 50 from the right.
@@ -619,8 +628,10 @@ fn playlist_item(app: &App, ui: &mut egui::Ui, card: &Card, route: Route) {
         response.on_hover_text(subtitle);
         return;
     }
-    let left = rect.left() + 16.0;
-    let width = rect.width() - 16.0 - if hovered { 50.0 } else { 16.0 };
+    // Glassy Blur: under the pages' names (60 in).
+    let inset = if noted { 60.0 } else { 16.0 };
+    let left = rect.left() + inset;
+    let width = rect.width() - inset - if hovered { 50.0 } else { 16.0 };
     // Its name 14/500 on an 18 line at 10.5, 3 under it the line under,
     // 12/400 on a 16 line (measured: 10.5 and 30.5 from the top); in Apple
     // Music Refine's 43 the two centred the same way.

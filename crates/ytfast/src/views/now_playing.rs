@@ -787,6 +787,12 @@ fn lines(app: &App, ui: &mut egui::Ui, lyrics: &Lyrics, video_id: &str) {
 }
 
 pub(super) fn related(app: &App, ui: &mut egui::Ui, entry: &Entry) {
+    related_in(app, ui, entry, &page::Look::PANEL);
+}
+
+/// Related, its shelves sized as `look` says (YouTube Music's panel:
+/// [`page::Look::PANEL`]).
+pub(super) fn related_in(app: &App, ui: &mut egui::Ui, entry: &Entry, look: &page::Look) {
     match app.related.get(&entry.track.video_id) {
         Some(crate::app::Loadable::Ready(found)) => {
             // Songs played from here start a queue of their own, not one
@@ -811,7 +817,7 @@ pub(super) fn related(app: &App, ui: &mut egui::Ui, entry: &Entry) {
                         };
                         page::sections(app, ui, &route, found, &look);
                     } else {
-                        page::sections(app, ui, &route, found, &page::Look::PANEL);
+                        page::sections(app, ui, &route, found, look);
                     }
                     ui.add_space(32.0);
                 });
