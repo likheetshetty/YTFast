@@ -56,6 +56,19 @@ impl Theme {
         Self::Darky,
     ];
 
+    /// The looks Settings offers. Darky is left out until it is done again
+    /// as the other two from Better Lyrics' store were: its first version
+    /// (1.11.0) is two designs side by side, which the owner found ugly.
+    /// Its code stays, and settings that named it wear YouTube Music's
+    /// look ([`crate::app::Settings::loaded`]).
+    pub const OFFERED: [Self; 5] = [
+        Self::YouTubeMusic,
+        Self::Premium,
+        Self::DynamicBackground,
+        Self::AppleMusicRefine,
+        Self::GlassyBlur,
+    ];
+
     /// Its ID in Better Lyrics' theme store, for a look from there: how it
     /// is saved (`Settings::store_look`).
     pub fn store_id(self) -> Option<&'static str> {

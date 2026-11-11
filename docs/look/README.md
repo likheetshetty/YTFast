@@ -10,8 +10,11 @@ This folder is how that work is done.
 - [gaps.md](gaps.md): every known difference between YTFast and YouTube
   Music, as a checklist, in the order to work through it.
 - `tools/look/measure.js`: measures the real page in a browser.
-- `tools/look/demo.ps1`: starts the demo at the same size, presses its
+- `tools/look/demo.ps1`: starts the demo at the same size, out of the
+  way (off every screen, never in front, no taskbar button), presses its
   buttons by name, takes pictures, and checks CPU and memory (Windows).
+  `YTFAST_DEMO_COVERS` (dark, bright or pale) changes the demo's covers,
+  to see a look's background with each kind.
 
 Kept on this computer only (in `target/look/`, which git ignores, so it
 is never committed): `ytm/ytmusic.css` (YouTube Music's own stylesheet),

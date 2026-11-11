@@ -264,8 +264,8 @@ fn looks(app: &App, ui: &mut egui::Ui) {
     let worn = app.settings.theme;
     row(ui, |ui| {
         ui.vertical(|ui| {
-            // YTFast's own three, then Better Lyrics' three, a row each.
-            for (row, looks) in Theme::ALL.chunks(3).enumerate() {
+            // YTFast's own three, then Better Lyrics' two, a row each.
+            for (row, looks) in Theme::OFFERED.chunks(3).enumerate() {
                 if row > 0 {
                     ui.add_space(12.0);
                 }

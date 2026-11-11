@@ -5,8 +5,8 @@
 //! playing over the first. The demo has a slot of its own, so it runs beside
 //! the real app.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
 /// The slot's name: YTFast's bundle id, as on a Mac.
 const APP_ID: &str = "io.github.likheet.ytfast";
@@ -19,13 +19,21 @@ pub mod request {
     pub const START: &str = "start";
     /// Quit (`--quit`, for scripts such as `tools/look/demo.ps1`).
     pub const QUIT: &str = "quit";
+    /// Press the button named after it (`--press`, for the demo opened out
+    /// of the way: `driver.rs`).
+    pub const PRESS: &str = "press ";
 }
+
+/// The most presses kept until the app takes them: a script sends one at
+/// a time.
+const MOST_PRESSES: usize = 32;
 
 /// What other launches asked for, until the app takes it in.
 #[derive(Default)]
 pub struct Asked {
     show: AtomicBool,
     quit: AtomicBool,
+    presses: Mutex<Vec<String>>,
 }
 
 impl Asked {
@@ -39,12 +47,28 @@ impl Asked {
         self.quit.swap(false, Ordering::Relaxed)
     }
 
+    /// The buttons launches asked to have pressed since the last look, by
+    /// name, in order.
+    pub fn take_presses(&self) -> Vec<String> {
+        self.presses
+            .lock()
+            .map(|mut presses| std::mem::take(&mut *presses))
+            .unwrap_or_default()
+    }
+
     /// Takes in one request; the answer goes back to the launch.
     pub fn handle(&self, request: &str, wake: &dyn Fn()) -> Option<String> {
         match request {
             request::SHOW => self.show.store(true, Ordering::Relaxed),
             request::QUIT => self.quit.store(true, Ordering::Relaxed),
             request::START => {}
+            press if press.starts_with(request::PRESS) => {
+                let mut presses = self.presses.lock().ok()?;
+                if presses.len() >= MOST_PRESSES {
+                    return None;
+                }
+                presses.push(press[request::PRESS.len()..].to_owned());
+            }
             _ => return None,
         }
         wake();
@@ -85,6 +109,14 @@ pub fn quit_running(demo: bool) {
     let _ = slot(demo).send(request::QUIT);
 }
 
+/// Asks the demo running to press its button named `name` (`driver.rs`);
+/// nothing when none runs.
+pub fn press_in_demo(name: &str) {
+    if !name.contains('\n') {
+        let _ = slot(true).send(&format!("{}{name}", request::PRESS));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -98,6 +130,15 @@ mod tests {
         assert_eq!(asked.handle(request::START, &wake).as_deref(), Some("ok"));
         assert_eq!(asked.handle("open-link x", &wake), None, "declined");
         assert_eq!(woken.get(), 2);
+        // Presses are kept in order until taken, once, and at most 32.
+        assert_eq!(asked.handle("press Home", &wake).as_deref(), Some("ok"));
+        assert_eq!(asked.handle("press Next#2", &wake).as_deref(), Some("ok"));
+        assert_eq!(asked.take_presses(), ["Home", "Next#2"]);
+        assert!(asked.take_presses().is_empty());
+        for _ in 0..MOST_PRESSES {
+            assert!(asked.handle("press Home", &wake).is_some());
+        }
+        assert_eq!(asked.handle("press Home", &wake), None, "full");
         assert!(asked.take_show());
         assert!(!asked.take_show(), "taken once");
         assert!(!asked.take_quit());

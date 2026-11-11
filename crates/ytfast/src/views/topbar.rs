@@ -37,7 +37,12 @@ pub fn show(app: &App, ui: &mut egui::Ui) {
             let refine = theme::apple_refine();
             if refine && !app.settings.mini_guide {
                 let corner = Rect::from_min_max(bar.min, pos2(bar.left() + guide, bar.bottom()));
-                crate::better_lyrics::apple_refine_guide(ui.painter(), corner);
+                crate::better_lyrics::apple_refine_guide(app, ui.painter(), corner);
+            }
+            if refine {
+                // Over the player page, its veil starts at the window's top.
+                let beside = Rect::from_min_max(pos2(bar.left() + guide, bar.top()), bar.max);
+                crate::better_lyrics::apple_refine_veil_beside(app, ui.painter(), beside);
             }
             if !app.settings.mini_guide && !premium && !refine {
                 // The open menu is solid from the window's top, behind the

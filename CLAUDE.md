@@ -93,7 +93,9 @@ there, not in `App::ui`.
   moving background is Dynamic Background's engine in its own colours
   (`dynamic::Wash`), and its player page is Glassy Blur's code with its
   own sizes (`views/glassy.rs`, `Style`); their lyrics break lines as
-  Chrome does (`lyric_lines::layout_as_browser`). Glassy Blur's CSS
+  Chrome does (`lyric_lines::layout_as_browser`). Darky is drawn but not
+  offered in Settings (`Theme::OFFERED`) until it is done again. Glassy
+  Blur's CSS
   carries Dynamic Background's theme, so it is drawn on that look's code
   (`theme::dynamic()` holds for it too; `theme::glassy_blur()` for its
   own parts, `views/glassy.rs`): a check of `theme::glassy()` made after
@@ -154,6 +156,24 @@ there, not in `App::ui`.
 - **Give every new button a name** (`response.widget_info`). Screen
   readers need it, and it is how the demo is driven on the owner's laptop
   (see AGENTS.md, "Where things can be tested").
+- **The demo's window never comes forward.** The owner uses the laptop
+  meanwhile, and three things that looked right were not (November 2026).
+  .NET's `MainWindowHandle` is the window library's unseen helper window
+  (empty, at 0, 0, counted as visible) whenever the app's window is not in
+  front: find the window by its name (`AppWindow` in
+  `tools/look/demo.ps1`). A press through Windows' UI Automation brings
+  the window in front whatever its style: the demo presses its own
+  buttons (`--press`, `driver.rs`); reading names that way is safe. And
+  eframe opens a window where its file says even with `persist_window`
+  off: the demo out of the way has a file of its own (`demo-away.ron`).
+  Start the demo only with the script, which looks where the window is
+  before every step and closes the demo if it is on a screen or in front.
+- **A look's background is checked with four kinds of cover.** Dark,
+  pastel, pale and bright (`YTFAST_DEMO_COVERS`): a rule that suits one
+  can be ugly with another, as 1.13.0's Apple Music Refine was (matched
+  to its store pictures' dark covers, neon with a pale one).
+  `no_cover_makes_a_background_loud` (`dynamic.rs`) keeps its backgrounds
+  dark.
 - **A menu's YouTube entries need its row's tokens.** Pin to Listen
   again, a song's Save to library, Remove from history, Not interested
   and Don't recommend artist are carried out by YouTube with tokens each

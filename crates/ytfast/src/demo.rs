@@ -1674,18 +1674,62 @@ pub fn tuned_radio(key: &str, playlist_id: &str) -> Vec<Track> {
         .collect()
 }
 
+/// What the demo's covers are like: pastel, or with `YTFAST_DEMO_COVERS`
+/// dark (deep colours near black), bright (as strong as colours get) or
+/// pale (nearly white), to see a look's background with each kind: a rule
+/// that suits one kind can be ugly with another.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Covers {
+    Pastel,
+    Dark,
+    Bright,
+    Pale,
+}
+
+impl Covers {
+    /// The kind `name` asks for (`YTFAST_DEMO_COVERS`); pastel otherwise.
+    pub fn named(name: Option<&str>) -> Self {
+        match name {
+            Some("dark") => Self::Dark,
+            Some("bright") => Self::Bright,
+            Some("pale") => Self::Pale,
+            _ => Self::Pastel,
+        }
+    }
+
+    /// How strong and how light its colours are (HSV's S and V, of light
+    /// itself: 0.08 is about a third of the way to white on a screen).
+    fn tone(self) -> (f32, f32) {
+        match self {
+            Self::Pastel => (0.55, 0.75),
+            Self::Dark => (0.85, 0.08),
+            Self::Bright => (0.95, 1.0),
+            Self::Pale => (0.12, 0.97),
+        }
+    }
+}
+
 /// A made-up cover: two colours from the name, as a diagonal gradient; a
 /// video's still (`demo://still/...`) 16:9.
 pub fn cover(url: &str) -> egui::ColorImage {
+    static KIND: std::sync::OnceLock<Covers> = std::sync::OnceLock::new();
+    let kind =
+        *KIND.get_or_init(|| Covers::named(std::env::var("YTFAST_DEMO_COVERS").ok().as_deref()));
+    cover_of(url, kind)
+}
+
+/// [`cover`], of one kind.
+pub fn cover_of(url: &str, kind: Covers) -> egui::ColorImage {
     let (width, height) = if url.starts_with("demo://still/") {
         (160, 90)
     } else {
         (96, 96)
     };
     let s = seed(url);
+    let (strength, light) = kind.tone();
     let colour = |shift: u32| {
         let hue = ((s >> shift) % 360) as f32;
-        egui::ecolor::Hsva::new(hue / 360.0, 0.55, 0.75, 1.0)
+        egui::ecolor::Hsva::new(hue / 360.0, strength, light, 1.0)
     };
     let (a, b) = (colour(0), colour(20));
     let mut pixels = Vec::with_capacity(width * height);
@@ -1827,6 +1871,45 @@ pub fn lyrics(video_id: &str) -> crate::lyrics::Lyrics {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The demo's covers come in four kinds, by `YTFAST_DEMO_COVERS`, to
+    /// see a look with each: the same picture, darker, stronger or paler.
+    #[test]
+    fn the_demos_covers_come_dark_bright_and_pale_too() {
+        assert_eq!(Covers::named(None), Covers::Pastel);
+        assert_eq!(Covers::named(Some("anything")), Covers::Pastel);
+        assert_eq!(Covers::named(Some("dark")), Covers::Dark);
+        assert_eq!(Covers::named(Some("bright")), Covers::Bright);
+        assert_eq!(Covers::named(Some("pale")), Covers::Pale);
+        // How light a cover is on average, and how far its strongest
+        // colour stands from its weakest.
+        let measure = |kind| {
+            let cover = cover_of("demo://cover/neon-harbour", kind);
+            assert_eq!(cover.size, [96, 96]);
+            let (mut light, mut spread) = (0.0, 0.0);
+            for p in &cover.pixels {
+                let (r, g, b) = (f32::from(p.r()), f32::from(p.g()), f32::from(p.b()));
+                light += (r + g + b) / 3.0;
+                spread += r.max(g).max(b) - r.min(g).min(b);
+            }
+            let count = cover.pixels.len() as f32;
+            (light / count, spread / count)
+        };
+        let (pastel, dark, bright, pale) = (
+            measure(Covers::Pastel),
+            measure(Covers::Dark),
+            measure(Covers::Bright),
+            measure(Covers::Pale),
+        );
+        assert!(dark.0 < 70.0 && dark.0 < pastel.0, "{dark:?} {pastel:?}");
+        assert!(pale.0 > 225.0 && pale.1 < 40.0, "{pale:?}");
+        assert!(
+            bright.1 > 150.0 && bright.1 > pastel.1,
+            "{bright:?} {pastel:?}"
+        );
+        // A video's still keeps its shape in every kind.
+        assert_eq!(cover_of("demo://still/x", Covers::Dark).size, [160, 90]);
+    }
 
     #[test]
     fn every_demo_page_has_something() {

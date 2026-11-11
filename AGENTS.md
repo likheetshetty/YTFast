@@ -78,8 +78,9 @@ crates/ytfast-core/   the engine (no user interface)
   tests/fixtures/     saved YouTube replies (see its README)
 crates/ytfast/        the app: an egui window on fastframe
   src/main.rs         starts YTFast (`--demo`, `--verbose`, `--hidden`,
-                      `--quit`): one copy at a time, then its windows;
-                      the updaters' helpers and `--version` first
+                      `--quit`, the demo's `--press`): one copy at a
+                      time, then its windows; the updaters' helpers and
+                      `--version` first
   src/store.rs        the settings and the queue saved while no window
                       is open, in eframe's own file
   src/tray.rs         the icon by the clock (Windows' notification area,
@@ -102,6 +103,8 @@ crates/ytfast/        the app: an egui window on fastframe
                       behind an album's page)
   src/lyrics.rs       lyrics as the player page shows them
   src/demo.rs         made-up music for `--demo`
+  src/driver.rs       the demo's buttons pressed by name from outside
+                      (`--press`), when it is opened out of the way
   src/dynamic.rs      the Dynamic Background theme's background, glass
                       and buttons (its screens: views/dynamic.rs; see
                       docs/look/dynamic-background.md); Glassy Blur's
@@ -475,20 +478,24 @@ Paolino), as `audio.rs` does.
   window leaves maximized first and is maximized again after: maximized,
   a window without Windows' title bar keeps out of the taskbar's strip,
   which showed black under the player bar in full screen.
-- Six looks, chosen in Settings (Appearance, a button each, named for
-  screen readers, YTFast's three in one row and Better Lyrics' three in
+- Five looks, chosen in Settings (Appearance, a button each, named for
+  screen readers, YTFast's three in one row and Better Lyrics' two in
   another): YouTube Music's own (the
   default), Premium (charcoal, rounder, a warm accent, a roomier layout
   of its own; `docs/look/premium.md`), Dynamic Background (the playing
   song's colours behind everything, under glass;
   `docs/look/dynamic-background.md`), and from Better Lyrics' theme store
-  Apple Music Refine and Darky (YouTube Music's look with what each
-  theme's CSS changes: floating bars, Apple Music's menu and player bar,
-  SF Pro; Apple Music Refine with its moving background and its own
-  player page and lyrics, `views/glassy.rs`) and Glassy Blur (Dynamic
-  Background's look, which its CSS
+  Apple Music Refine (YouTube Music's look with what the theme's CSS
+  changes: floating bars of dark glass, SF Pro; the playing song's cover
+  behind it, dark and calm whatever the cover, `dynamic::APPLE_REFINE_WASH`;
+  its own player page and lyrics, `views/glassy.rs`) and Glassy Blur
+  (Dynamic Background's look, which its CSS
   carries, with its own player page, Apple Music's lyrics and SF Pro;
-  `views/glassy.rs`; `docs/look/better-lyrics-themes.md`). YouTube Music's look and Dynamic
+  `views/glassy.rs`; `docs/look/better-lyrics-themes.md`). A sixth,
+  Darky, is drawn (`theme::darky()`) but not offered (`Theme::OFFERED`)
+  until it is done again as those two were: its first version is two
+  designs side by side, and settings that named it wear YouTube Music's
+  look. YouTube Music's look and Dynamic
   Background lay the window out alike, every part in the same place and
   at the same size, so switching between them moves nothing
   (`dynamic_background_puts_things_where_youtube_music_does`); Dynamic
@@ -893,23 +900,36 @@ Paolino), as `audio.rs` does.
   and take screenshots with ImageMagick's `import`. Give the window
   keyboard focus first (`xdotool windowfocus`) or typing goes nowhere.
 - On the owner's Windows laptop the demo can be driven without moving
-  their mouse or taking the keyboard: every button has a name for screen
-  readers (set with `widget_info`), so press it by name through Windows'
-  UI Automation; type by posting key messages to the window; take its
-  picture with `PrintWindow`. Posted mouse moves do not work (the pointer
-  is taken as gone at once), so what shows only under the pointer cannot
-  be seen this way. Give new buttons a name, for this and for screen
-  readers. The owner uses the laptop meanwhile: `tools/look/demo.ps1`
-  opens the demo off the screen (minimised, then placed far left without
-  being brought forward; pictures still work), so only its taskbar button
-  shows. Do every check in one run; search and tour give the window the
-  keyboard, which brings it forward. A large screen, on that laptop's
+  their mouse or taking the keyboard, with `tools/look/demo.ps1`. The
+  owner uses the laptop meanwhile, so the demo opens itself out of the
+  way (`YTFAST_DEMO_AWAY`, which the script sets; `app::demo_away`): its
+  window far left of every screen, never given the keyboard, with no
+  button on the taskbar (only its icon by the clock shows), its place
+  neither read nor saved (a file of its own, `demo-away.ron`), the
+  keyboard's media keys left alone, and full screen (F) only laid out,
+  inside the window. Every button has a name for screen readers (set with
+  `widget_info`): the script reads the names and places through Windows'
+  UI Automation, and presses a button by handing its name to the demo
+  (`ytfast --demo --press "Name"`, `driver.rs`), which presses it itself:
+  a press through UI Automation brings the window in front, whatever the
+  window asks for. It types by posting key messages to the window and
+  takes its picture with `PrintWindow`. Before every step the script
+  looks where the window is, and closes the demo at once if it is on a
+  screen or in front. Posted mouse moves do not work (the pointer is taken
+  as gone at once), so what shows only under the pointer cannot be seen
+  this way. Give new buttons a name, for this and for screen readers.
+  search and tour give the window the keyboard, which brings it forward:
+  not while the owner uses the laptop. The demo's covers are pastel;
+  `YTFAST_DEMO_COVERS` makes them dark, bright or pale: look at a
+  background with each kind before it ships (1.13.0's Apple Music Refine
+  was matched to dark covers and was neon with a pale one). A large
+  screen, on that laptop's
   smaller one: `YTFAST_DEMO_ZOOM` lays the demo out as another screen's
   (0.4962 at 1707 by 715 is a 3440 by 1440 screen, at 1270 by 715 a 2560
   by 1440 one, at 953 by 536 a 1920 by 1080 one), smaller. The demo starts
   in YouTube Music's look (it saves no settings); Settings' look buttons
-  ("YouTube Music", "Premium", "Dynamic Background") can be pressed by
-  name.
+  ("YouTube Music", "Premium", "Dynamic Background", "Apple Music
+  Refine", "Glassy Blur") can be pressed by name.
 - On the owner's Mac, build and install with
   `packaging/macos/install.sh`. It puts YTFast in Applications, signed
   with that Mac's own fixed signature ("YTFast Local Signing", kept in the
@@ -1925,6 +1945,43 @@ the window going full screen) and Glassy Blur's lyrics and full screen;
 the cover where the real theme has it to the point, the Lyrics tab's
 icon within 2 points of the real glyph. Not yet tested: with the owner's
 account (real covers and lyrics), and the Mac.
+
+Then (11 and 12 November 2026, version 1.13.1), at the owner's word,
+still with GitHub suspended (committed on the laptop only, installed by
+hand): the owner found the store looks warped and some ugly. Seen side by
+side in the demo, two were: 1.13.0's Apple Music Refine was neon pink and
+green over a pale cover (its background had been matched to its store
+pictures, which show dark covers), and Darky is still its first version,
+two designs side by side. Apple Music Refine keeps its shapes and takes
+dark, calm colours whatever the cover (above, and
+`docs/look/better-lyrics-themes.md`): no part of its background brighter
+than 144 of 255, its menu and player bar dark glass as its top bar, and
+its player page one surface from the window's top to its foot. Darky is
+no longer offered in Settings (its code stays). The owner asked for
+everything symmetric, pleasing and professionally done, and gave more
+freedom to get there. And the demo script disturbed the owner twice more
+while this was checked: 1.13.0's start without the keyboard had left the
+demo's window on the screen, in front. Three causes, each found by
+measuring: .NET's `MainWindowHandle` is the window library's unseen helper
+window whenever the app's window is not in front, so the script moved
+and sized the wrong window; a press through Windows' UI Automation brings
+the window in front whatever its style; and eframe opens a window where
+its file says even when told not to save its place. So the demo now opens
+itself out of the way (`YTFAST_DEMO_AWAY`, above, "Where things can be
+tested"), presses its own buttons (`--press`, `driver.rs`), and the
+script closes it at once if its window is ever on a screen or in front.
+Tested on the owner's Windows laptop: the unit tests (470, among them no
+cover making a background loud, Darky not offered and read back as
+YouTube Music's look, a name handed in pressing its button at the next
+frame, presses kept until taken, and the demo's four kinds of cover), and
+the demo out of the way, watched step by step (its window stayed left of
+every screen at its size, never in front, and the owner's active window
+stayed as it was through the start, five presses, F and Esc): Apple Music
+Refine's Home and player page with dark, pastel, pale and bright covers,
+Settings with its five looks, and all five looks' Home and player page.
+Not yet tested: with the owner's account (real covers), and the Mac
+(its window out of the way: `with_active` and `with_taskbar` are the
+window library's, untried there).
 
 Where the look still differs from YouTube Music's (the rest is in
 `docs/look/gaps.md`): YouTube Sans is not shipped (Roboto Bold stands in);

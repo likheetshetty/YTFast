@@ -222,8 +222,10 @@ fn refine_floating(app: &App, ui: &egui::Ui) -> Rect {
     // strip (`#guide-wrapper` is as tall as the window).
     if guide > 0.0 && !app.settings.mini_guide {
         let strip = Rect::from_min_max(panel.min, pos2(panel.left() + guide, panel.bottom()));
-        crate::better_lyrics::apple_refine_guide(ui.painter(), strip);
+        crate::better_lyrics::apple_refine_guide(app, ui.painter(), strip);
     }
+    // Under the player page, its veil carries on to the window's foot.
+    crate::better_lyrics::apple_refine_veil_beside(app, ui.painter(), area);
     let pill = crate::better_lyrics::apple_refine_player_bar(area);
     crate::better_lyrics::APPLE_REFINE_PLAYER.paint(ui.painter(), pill);
     pill

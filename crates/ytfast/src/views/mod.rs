@@ -125,7 +125,7 @@ pub fn show(app: &App, ui: &mut egui::Ui) {
                     // to the right.
                     if theme::apple_refine() {
                         crate::dynamic::paint_again(player.painter(), rect);
-                        crate::better_lyrics::apple_refine_veil(player.painter(), rect);
+                        crate::better_lyrics::apple_refine_veil(player.painter(), rect, 1.0);
                     }
                     // Darky: the song's colours behind the player page
                     // only. (Glassy Blur's are Dynamic Background's.)

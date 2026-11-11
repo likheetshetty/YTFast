@@ -22,11 +22,19 @@ pub struct Store {
 
 impl Store {
     /// The real app's file (eframe's, by the app id), or the demo's own.
+    /// The demo opened out of the way (`app::demo_away`) has another,
+    /// `demo-away.ron`, which never holds a window's place: eframe opens a
+    /// window where its file says, whether or not it saves the place.
     pub fn for_app(demo: bool) -> Option<Self> {
         let path = if demo {
+            let name = if crate::app::demo_away(demo) {
+                "demo-away.ron"
+            } else {
+                "demo-window.ron"
+            };
             directories::ProjectDirs::from("", "", "YtFast")?
                 .cache_dir()
-                .join("demo-window.ron")
+                .join(name)
         } else {
             eframe::storage_dir(APP_ID)?.join("app.ron")
         };

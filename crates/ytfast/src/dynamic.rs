@@ -102,6 +102,11 @@ pub struct Wash {
     pub brightness: f32,
     pub contrast: f32,
     pub dim: bool,
+    /// The richer colours are cut at full before they are darkened, as
+    /// CSS's filters do one after the other, so nothing ends brighter than
+    /// `brightness` and `contrast` allow. (Dynamic Background's are not: a
+    /// strong colour stays stronger there.)
+    pub capped: bool,
 }
 
 /// Dynamic Background's (and Glassy Blur's, which carries it):
@@ -112,18 +117,23 @@ pub const DYNAMIC_WASH: Wash = Wash {
     brightness: 0.7,
     contrast: 1.0,
     dim: true,
+    capped: false,
 };
 
-/// Apple Music Refine's, as its store pictures show it: Better Lyrics'
-/// moving background (`kawarpSaturation: 2`) over the theme's
-/// `brightness(0.55) contrast(1.3)`. Matched by the averages of the
-/// pictures' background, away from the cover and the words, with the
-/// covers they show (After Hours: deep red on black; Amala: orange-red).
+/// Apple Music Refine's: Dynamic Background's colours made darker and
+/// deeper by the theme's own `brightness(0.55) contrast(1.3)`, a light
+/// cover dimmed further. A dark cover gives near black with one deep
+/// colour, as the theme's store pictures show; a pale or a bright one
+/// stays dark and calm: with the colours capped, no part of it is ever
+/// brighter than 144 of 255. (1.13.0 matched the pictures' colours with
+/// `saturate(3)` and no dimming, which was right for their dark covers and
+/// neon for a pale one: the owner found it ugly.)
 pub const APPLE_REFINE_WASH: Wash = Wash {
-    saturate: 3.0,
+    saturate: 1.5,
     brightness: 0.55,
     contrast: 1.3,
-    dim: false,
+    dim: true,
+    capped: true,
 };
 
 impl Wash {
@@ -379,6 +389,11 @@ pub fn wash_with(soft: &ColorImage, recipe: &Wash) -> ColorImage {
         .into_iter()
         .map(|rgb| {
             saturate(rgb, recipe.saturate).map(|c| {
+                let c = if recipe.capped {
+                    c.clamp(0.0, 255.0)
+                } else {
+                    c
+                };
                 let lit = (c * recipe.brightness).clamp(0.0, 255.0);
                 ((lit - 127.5) * recipe.contrast + 127.5).clamp(0.0, 255.0)
             })
@@ -463,31 +478,12 @@ pub fn glass(painter: &Painter, rect: Rect, corners: CornerRadius) {
 /// menus: `rgba(10, 10, 10, 0.25)`).
 pub fn glass_with(painter: &Painter, rect: Rect, corners: CornerRadius, veil: Color32) {
     painter.rect_filled(rect, corners, BASE);
-    background_in(painter, rect, corners, white);
+    background_in(painter, rect, corners);
     painter.rect_filled(rect, corners, veil);
 }
 
-/// The background in `rect` once more, added to what is there: `amount` of
-/// it (0.5 makes it half again as bright). Apple Music Refine's glass makes
-/// what is behind it brighter and richer (`backdrop-filter: saturate()`),
-/// as its store pictures show on the menu and the player bar.
-pub fn lift(painter: &Painter, rect: Rect, corners: CornerRadius, amount: f32) {
-    let add = |alpha: u8| {
-        let k = (f32::from(alpha) * amount.clamp(0.0, 1.0)).round() as u8;
-        // No coverage: added to what is below, not drawn over it.
-        Color32::from_rgba_premultiplied(k, k, k, 0)
-    };
-    background_in(painter, rect, corners, add);
-}
-
-/// The background as it lies in `rect` (still), each cover drawn with the
-/// tint `tint` makes of its opacity.
-fn background_in(
-    painter: &Painter,
-    rect: Rect,
-    corners: CornerRadius,
-    tint: impl Fn(u8) -> Color32,
-) {
+/// The background as it lies in `rect` (still).
+fn background_in(painter: &Painter, rect: Rect, corners: CornerRadius) {
     let Some(shown) = SHOWN.with(|cell| *cell.borrow()) else {
         return;
     };
@@ -504,11 +500,11 @@ fn background_in(
         ),
     );
     if let Some(previous) = shown.previous {
-        painter.add(RectShape::filled(rect, corners, tint(255)).with_texture(previous, uv));
+        painter.add(RectShape::filled(rect, corners, Color32::WHITE).with_texture(previous, uv));
     }
     if let Some((current, fade)) = shown.current {
         let alpha = (fade * 255.0).round() as u8;
-        painter.add(RectShape::filled(rect, corners, tint(alpha)).with_texture(current, uv));
+        painter.add(RectShape::filled(rect, corners, white(alpha)).with_texture(current, uv));
     }
 }
 
@@ -830,7 +826,8 @@ mod tests {
             let again: Settings = serde_json::from_str(&saved).expect("settings load");
             assert_eq!(again.loaded().theme, theme);
         }
-        // Better Lyrics' looks are saved the same way, and read back.
+        // Better Lyrics' looks are saved the same way, and read back;
+        // Darky, no longer offered, as YouTube Music's.
         for look in [Theme::AppleMusicRefine, Theme::GlassyBlur, Theme::Darky] {
             let mut worn = Settings {
                 theme: look,
@@ -842,8 +839,14 @@ mod tests {
                 serde_json::from_str(&saved).expect("an older build reads it");
             assert!(matches!(older.theme, OlderTheme::YouTubeMusic));
             let again: Settings = serde_json::from_str(&saved).expect("settings load");
-            assert_eq!(again.loaded().theme, look);
+            let worn = if look == Theme::Darky {
+                Theme::YouTubeMusic
+            } else {
+                look
+            };
+            assert_eq!(again.loaded().theme, worn);
         }
+        assert!(!Theme::OFFERED.contains(&Theme::Darky));
         let older_file = r#"{"volume":0.5,"theme":"Premium"}"#;
         let again = serde_json::from_str::<Settings>(older_file)
             .expect("settings load")
@@ -870,11 +873,53 @@ mod tests {
         let p = wash_with(&grey, &APPLE_REFINE_WASH).pixels[0];
         assert!((i32::from(p.r()) - 53).abs() <= 1, "{p:?}");
         assert_eq!((p.r(), p.r()), (p.g(), p.b()));
-        // A light cover is not dimmed further there, as it is in Dynamic
-        // Background.
-        let light = ColorImage::new([24, 24], vec![Color32::from_rgb(240, 240, 240); 576]);
-        let refined = wash_with(&light, &APPLE_REFINE_WASH).pixels[0];
-        let dynamic = wash_with(&light, &DYNAMIC_WASH).pixels[0];
-        assert!(refined.r() > dynamic.r(), "{refined:?} {dynamic:?}");
+    }
+
+    /// The average light of a background, 0 to 1.
+    fn light_of(image: &ColorImage) -> f32 {
+        let sum: f32 = image
+            .pixels
+            .iter()
+            .map(|p| {
+                0.2126 * f32::from(p.r()) + 0.7152 * f32::from(p.g()) + 0.0722 * f32::from(p.b())
+            })
+            .sum();
+        sum / image.pixels.len() as f32 / 255.0
+    }
+
+    /// A background stays dark enough for white words whatever the cover:
+    /// white, pale, or as bright as colours get. Apple Music Refine's is
+    /// never lighter than Dynamic Background's (1.13.0's was neon with a
+    /// pale cover: no dimming, and three times the colour).
+    #[test]
+    fn no_cover_makes_a_background_loud() {
+        let flat = |r, g, b| ColorImage::new([24, 24], vec![Color32::from_rgb(r, g, b); 576]);
+        let covers = [
+            flat(255, 255, 255),
+            flat(240, 240, 240),
+            // Pale pink, as the demo's covers; pure yellow, magenta, green.
+            flat(225, 160, 220),
+            flat(255, 230, 0),
+            flat(255, 0, 255),
+            flat(0, 255, 0),
+            flat(20, 5, 5),
+        ];
+        for cover in &covers {
+            let dynamic = light_of(&wash_with(cover, &DYNAMIC_WASH));
+            let refined = light_of(&wash_with(cover, &APPLE_REFINE_WASH));
+            assert!(dynamic <= 0.45, "{dynamic} for {:?}", cover.pixels[0]);
+            assert!(
+                refined <= dynamic + 0.001,
+                "{refined} over {dynamic} for {:?}",
+                cover.pixels[0]
+            );
+        }
+        // In Apple Music Refine no part of any is brighter than 144 of
+        // 255 (full, made darker and deeper: 255 × 0.55, then the contrast).
+        for cover in &covers {
+            for p in &wash_with(cover, &APPLE_REFINE_WASH).pixels {
+                assert!(p.r().max(p.g()).max(p.b()) <= 145, "{p:?}");
+            }
+        }
     }
 }

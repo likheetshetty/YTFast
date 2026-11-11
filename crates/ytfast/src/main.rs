@@ -13,6 +13,7 @@ mod better_lyrics;
 mod colors;
 mod demo;
 mod discord;
+mod driver;
 mod dynamic;
 mod images;
 mod instance;
@@ -110,6 +111,17 @@ fn main() -> eframe::Result<()> {
         instance::quit_running(demo);
         return Ok(());
     }
+    // A button of the demo running pressed by its name (`driver.rs`): for
+    // `tools/look/demo.ps1`.
+    if let Some(name) = args
+        .iter()
+        .position(|a| a == "--press")
+        .and_then(|at| args.get(at + 1))
+        .filter(|_| demo)
+    {
+        instance::press_in_demo(name);
+        return Ok(());
+    }
     // Started with the computer: no window, only the icon by the clock.
     let hidden = args.iter().any(|a| a == login::HIDDEN);
     // One YTFast at a time: a second launch shows the first one's window
@@ -149,6 +161,7 @@ fn main() -> eframe::Result<()> {
         .filter(|_| demo)
         .map(|store| store.path().to_path_buf());
     let app = app::App::new(&waker, demo, startup, store, asked);
+    let away = app::demo_away(demo);
     // Each window is made by `run_native`; closed with "Keep playing when
     // closed" on, YTFast runs on without one until a window is wanted.
     let shell = fastframe_shell::Shell::new(app, &waker).start_hidden(hidden);
@@ -159,7 +172,7 @@ fn main() -> eframe::Result<()> {
     let result = shell.run(|lease| {
         eframe::run_native(
             "YtFast",
-            native_options(persistence_path.clone()),
+            native_options(persistence_path.clone(), away),
             Box::new(move |cc| {
                 let mut app = lease.take(&cc.egui_ctx);
                 app.attach(&cc.egui_ctx);
@@ -175,8 +188,12 @@ fn main() -> eframe::Result<()> {
     result
 }
 
-/// How each window is made.
-fn native_options(persistence_path: Option<std::path::PathBuf>) -> eframe::NativeOptions {
+/// How each window is made; `away`, the demo's out of the way
+/// (`app::demo_away`).
+fn native_options(
+    persistence_path: Option<std::path::PathBuf>,
+    away: bool,
+) -> eframe::NativeOptions {
     // On the Mac the app's own icon (YTFast.app's, with the margins every
     // Mac icon has) stays in the Dock: eframe would put this one, which
     // fills its square, in its place while YTFast runs. The default icon
@@ -187,17 +204,27 @@ fn native_options(persistence_path: Option<std::path::PathBuf>) -> eframe::Nativ
         eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon-256.png"))
             .expect("the icon is a PNG")
     };
+    let mut viewport = egui::ViewportBuilder::default()
+        .with_title("YTFast")
+        .with_icon(std::sync::Arc::new(icon))
+        .with_app_id(store::APP_ID)
+        .with_inner_size(app::WINDOW_SIZE)
+        .with_min_inner_size(app::MIN_WINDOW_SIZE)
+        // On Windows, YTFast's top bar is the title bar, with buttons of
+        // its own (`views::window_frame`).
+        .with_decorations(!cfg!(windows));
+    if away {
+        viewport = viewport
+            .with_position(app::AWAY)
+            .with_active(false)
+            .with_taskbar(false);
+    }
     eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_title("YTFast")
-            .with_icon(std::sync::Arc::new(icon))
-            .with_app_id(store::APP_ID)
-            .with_inner_size(app::WINDOW_SIZE)
-            .with_min_inner_size(app::MIN_WINDOW_SIZE)
-            // On Windows, YTFast's top bar is the title bar, with buttons of
-            // its own (`views::window_frame`).
-            .with_decorations(!cfg!(windows)),
+        viewport,
         persistence_path,
+        // Out of the way, the window's place is neither read (eframe would
+        // open it where it last was, on the screen) nor saved.
+        persist_window: !away,
         ..Default::default()
     }
 }

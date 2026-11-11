@@ -311,15 +311,13 @@ fn draw(painter: &Painter, area: Rect, state: &Backdrop, look: Theme, scale: f32
     }
 }
 
-/// A capsule or a pill floating over the page: the background under it
-/// made brighter by `lift` ([`crate::dynamic::lift`]), its fill, a 1 edge
-/// and its shadow.
+/// A capsule or a pill floating over the page: its fill, a 1 edge and its
+/// shadow.
 #[derive(Clone, Copy, Debug)]
 pub struct Floating {
     pub fill: Color32,
     pub edge: Color32,
     pub shadow: Shadow,
-    pub lift: f32,
 }
 
 impl Floating {
@@ -327,9 +325,6 @@ impl Floating {
     pub fn paint(&self, painter: &Painter, rect: Rect) {
         let corners = CornerRadius::same((rect.height() / 2.0).min(255.0) as u8);
         painter.add(self.shadow.as_shape(rect, corners));
-        if self.lift > 0.0 {
-            crate::dynamic::lift(painter, rect, corners, self.lift);
-        }
         painter.rect_filled(rect, corners, self.fill);
         painter.rect_stroke(
             rect,
@@ -351,15 +346,14 @@ pub const APPLE_REFINE_TOP: Floating = Floating {
         spread: 0,
         color: Color32::from_rgba_premultiplied(0, 0, 0, 102),
     },
-    lift: 0.0,
 };
 
-/// Apple Music Refine's player bar, as its store pictures show it: clear
-/// glass, the background under it brighter (half again) and a breath of
-/// `rgb(30, 30, 30)` (the theme's CSS now darkens it to 85%), a 1 edge of
-/// white@0.08, shadow `0 10px 40px` black@0.50.
+/// Apple Music Refine's player bar: dark glass as its top bar,
+/// `rgba(30, 30, 30, 0.85)`, a 1 edge of white@0.08, shadow `0 10px 40px`
+/// black@0.50 (the theme's CSS; 1.13.0 drew its store pictures' clear,
+/// brighter glass, which went neon over a pale cover).
 pub const APPLE_REFINE_PLAYER: Floating = Floating {
-    fill: rgba(30, 30, 30, 0.12),
+    fill: rgba(30, 30, 30, 0.85),
     edge: white(20),
     shadow: Shadow {
         offset: [0, 10],
@@ -367,7 +361,6 @@ pub const APPLE_REFINE_PLAYER: Floating = Floating {
         spread: 0,
         color: Color32::from_rgba_premultiplied(0, 0, 0, 128),
     },
-    lift: 0.5,
 };
 
 /// Where Apple Music Refine's top bar floats in the window `bar` (the top
@@ -399,13 +392,25 @@ pub fn apple_refine_player_bar(area: Rect) -> Rect {
     )
 }
 
-/// Apple Music Refine's menu on the left (`#guide-wrapper`): glass, the
-/// background under it brighter and richer (`backdrop-filter: saturate(200%)`;
-/// in the store pictures the menu glows in the cover's colours), then
-/// `rgba(10, 10, 10, 0.15)`, with a 1 edge of white@0.06 at its right.
-pub fn apple_refine_guide(painter: &Painter, rect: Rect) {
-    crate::dynamic::lift(painter, rect, CornerRadius::ZERO, 0.45);
+/// Apple Music Refine's menu on the left (`#guide-wrapper`): glass,
+/// `rgba(10, 10, 10, 0.15)` over the background, with a 1 edge of
+/// white@0.06 at its right. (Its `backdrop-filter: saturate(200%)`, which
+/// makes the menu glow in the cover's colours, is left out: it was neon
+/// over a pale cover.)
+///
+/// While the player page is open the menu goes as dark as the page's left
+/// edge under its veil (black@0.15 more), so the two stay one surface.
+/// (The theme's own menu stays lighter than its player page there.)
+pub fn apple_refine_guide(app: &App, painter: &Painter, rect: Rect) {
     painter.rect_filled(rect, 0.0, rgba(10, 10, 10, 0.15));
+    let open = player_page_open(painter.ctx(), app);
+    if open > 0.0 {
+        painter.rect_filled(
+            rect,
+            0.0,
+            Color32::from_black_alpha((VEIL_LEFT * open).round() as u8),
+        );
+    }
     painter.vline(
         rect.right() - 0.5,
         rect.y_range(),
@@ -453,11 +458,23 @@ pub fn glass(painter: &Painter, rect: Rect, corners: CornerRadius, veil: Color32
     crate::dynamic::glass_with(painter, rect, corners, veil);
 }
 
+/// How far the player page is open, 0 to 1, as `views::show` slides it up
+/// (the same animation, by its name).
+pub fn player_page_open(ctx: &egui::Context, app: &App) -> f32 {
+    ctx.animate_bool_with_time(egui::Id::new("player-page-open"), app.now_playing, 0.3)
+}
+
+/// The veil's black at its left and right ends, of 255 (0.15 and 0.45).
+const VEIL_LEFT: f32 = 38.0;
+const VEIL_RIGHT: f32 = 115.0;
+
 /// Apple Music Refine's veil over its player page: `linear-gradient(to
-/// right, rgba(0, 0, 0, 0.15), rgba(0, 0, 0, 0.45))`.
-pub fn apple_refine_veil(painter: &Painter, rect: Rect) {
-    let left = Color32::from_black_alpha(38);
-    let right = Color32::from_black_alpha(115);
+/// right, rgba(0, 0, 0, 0.15), rgba(0, 0, 0, 0.45))`, `strength` of it,
+/// from `rect`'s left to its right.
+pub fn apple_refine_veil(painter: &Painter, rect: Rect, strength: f32) {
+    let black = |most: f32| Color32::from_black_alpha((most * strength.clamp(0.0, 1.0)) as u8);
+    let left = black(VEIL_LEFT);
+    let right = black(VEIL_RIGHT);
     let mut mesh = egui::Mesh::default();
     mesh.colored_vertex(rect.left_top(), left);
     mesh.colored_vertex(rect.right_top(), right);
@@ -466,6 +483,17 @@ pub fn apple_refine_veil(painter: &Painter, rect: Rect) {
     mesh.add_triangle(0, 1, 2);
     mesh.add_triangle(0, 2, 3);
     painter.add(egui::Shape::mesh(mesh));
+}
+
+/// The veil over what is above and below the player page while it is open
+/// (the top bar's strip and the player bar's, as wide as the page), so the
+/// page's darkness runs from the window's top to its foot, with no lighter
+/// band where the bars float. (The theme veils its player page only.)
+pub fn apple_refine_veil_beside(app: &App, painter: &Painter, strip: Rect) {
+    let open = player_page_open(painter.ctx(), app);
+    if open > 0.0 {
+        apple_refine_veil(painter, strip, open);
+    }
 }
 
 /// The look's colours, for a look of this file.

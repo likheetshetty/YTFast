@@ -60,26 +60,33 @@ everything written in rics: for Glassy Blur, half the theme.
 
 Its file is plain CSS (no rics). Its store pictures are of an older
 version, at 125%. YTFast takes the sizes and places from the theme as it
-is now, measured on YouTube Music wearing it, and from the pictures what
-the CSS cannot show: the moving background's colours and how clear its
-glass is. What it changes (everything else is YouTube Music's):
+is now, measured on YouTube Music wearing it. Its colours are YTFast's
+own choice since 1.13.1, at the owner's word: dark and calm whatever the
+cover (below). What it changes (everything else is YouTube Music's):
 
 - **Font:** SF Pro Display Bold for every word (`* { font-family }`; the
   Bold face only, so every weight is bold). Line boxes stay YouTube
   Music's.
-- **Background:** the playing song's cover, blurred and moving, behind
-  every page, as the store pictures show it: vivid, darker, with more
-  contrast. Better Lyrics' moving background (kawarp: opacity 0.57,
-  saturation 2, 7 passes) over the theme's `brightness(0.55)
-  contrast(1.3)`. YTFast draws it on Dynamic Background's engine
-  (`dynamic::paint`) in its own colours (`dynamic::APPLE_REFINE_WASH`:
-  `saturate(3)`, `brightness(0.55)`, `contrast(1.3)`, a light cover not
-  dimmed further), matched by the averages of the pictures' background,
-  away from the cover and the words, with the covers they show (After
-  Hours: deep red on black; Amala: orange-red). It moves on the player
-  page only (`showOnBrowsePages: false`) and is still elsewhere. On the
-  player page a veil darker to the right (`linear-gradient(to right,
-  black 15%, black 45%)`).
+- **Background:** the playing song's cover, blurred, behind every page,
+  moving on the player page only (`showOnBrowsePages: false`), on Dynamic
+  Background's engine (`dynamic::paint`) in its own colours
+  (`dynamic::APPLE_REFINE_WASH`): Dynamic Background's `saturate(1.5)`,
+  then the theme's own `brightness(0.55) contrast(1.3)`, the richer
+  colours cut at full first (as CSS's filters do one after the other), and
+  a light cover dimmed further. So no part of it is ever brighter than
+  144 of 255: a dark cover gives near black with one deep colour, as the
+  theme's store pictures show (After Hours), and a pale or a bright cover
+  stays dark. 1.13.0 had matched the pictures' colours instead
+  (`saturate(3)`, no dimming, and the menu and player bar made brighter
+  still): right for the pictures' dark covers, neon pink and green for a
+  pale one, which the owner found ugly. Check any change to a look's
+  background with the demo's four kinds of cover (`YTFAST_DEMO_COVERS`:
+  dark, bright, pale; pastel without it). On the player page a veil darker
+  to the right (`linear-gradient(to right, black 15%, black 45%)`); YTFast
+  carries it on over the top bar's strip and the player bar's, and makes
+  the menu as dark as the page's left edge there, so the page is one
+  surface from the window's top to its foot (the theme veils its player
+  page only, which leaves lighter bands and a lighter menu round it).
 - **Top bar:** a capsule floating over the page: 4 from the top, 54 high,
   95% of the page's width (1201.4 of 1264.6 at 1280; at most 1400),
   centred, round ends, `rgba(30, 30, 30, 0.75)` with a 10 blur, a 1 edge
@@ -89,8 +96,9 @@ glass is. What it changes (everything else is YouTube Music's):
   white@0.10, a 1 edge of white@0.08); the account 26 at x 1193.4 y 18.
 - **Menu on the left:** glass, `rgba(10, 10, 10, 0.15)` with a 50 blur
   and `saturate(200%)`, a 1 edge of white@0.06 at its right; no
-  dividers. In the store pictures it glows in the cover's colours: YTFast
-  makes the background under it 45% brighter (`dynamic::lift`). Home,
+  dividers. YTFast leaves the `saturate(200%)` out (in the store pictures
+  it makes the menu glow in the cover's colours; over a pale cover it was
+  neon). Home,
   Explore and Library are 24 high (26.7 apart from y 72), words 16, icons
   24 at x 24; New playlist at x 20 y 152, 199.3 by 36; the playlists 43
   high (4 16 padding) from y 204, their second line kept. Entries r 6,
@@ -107,11 +115,11 @@ glass is. What it changes (everything else is YouTube Music's):
   32 ones r 8.
 - **Player bar:** a pill floating over the page: 20 from the bottom, 60
   high, 92% of the area right of the menu (956.8 of 1040 at 1280; at most
-  1200), centred in that area, round ends, a 1 edge of white@0.08, shadow
-  `0 10px 40px` black@0.50, padding 0 24. The CSS now fills it with
-  `rgba(30, 30, 30, 0.85)`; the store pictures show clear glass, the
-  background under it brighter: YTFast makes it half again as bright,
-  under `rgba(30, 30, 30, 0.12)`. Its three parts share the width as
+  1200), centred in that area, round ends, `rgba(30, 30, 30, 0.85)` with
+  a 25 blur (dark glass, as the top bar's), a 1 edge of white@0.08, shadow
+  `0 10px 40px` black@0.50, padding 0 24. (The store pictures show an
+  older, clear glass; 1.13.0 drew that, brighter, and it was neon over a
+  pale cover.) Its three parts share the width as
   `flex: 1 / 2 / 1` (each at least as wide as what it holds): previous 36
   at +8, play 57.2 (`scale(1.1)`) at +53.4, next 36 at +120, the time
   (12, 60.2 wide) at +168 (from the pill's inner left, 306.3 at 1280);
@@ -246,7 +254,11 @@ still). Measured at 1280:
   right as YouTube Music's.
 - **Player page:** as Glassy Blur's.
 
-Not done again yet (10 November 2026). Its file is plain CSS but for two
+Not offered in Settings since 1.13.1 (`Theme::OFFERED`), at the owner's
+word: it is still its first version (1.11.0), two designs side by side (a
+flat black Home, a pale player page). Its code stays, and settings that
+named it wear YouTube Music's look. Not done again yet (10 November
+2026). Its file is plain CSS but for two
 nested hover rules, 4042 lines in several layers, later ones overriding
 earlier ones, so it must be measured on the page: YouTube Music sends a
 browser without a window (headless) a robot check, and the other ways
@@ -270,9 +282,8 @@ pictures show only full screen.
   page only (`dynamic::paint`). Its icons are files in `assets/icons`
   (`glassy-*.svg`), from the theme's CSS.
 - Apple Music Refine's background is Dynamic Background's engine too
-  (`dynamic::paint`, `dynamic::Wash` for its colours, `dynamic::lift` for
-  its brighter glass), while the rest of the window is YouTube Music's
-  look with its own parts.
+  (`dynamic::paint`, `dynamic::Wash` for its colours), while the rest of
+  the window is YouTube Music's look with its own parts.
 - `views/glassy.rs`: the player page of both, from one code, each by its
   `Style` (`GLASSY`, `APPLE_REFINE`: the cover's corners, shadow, outline
   and place, the tabs' icons, the lyrics' size and width, words rising,
@@ -298,4 +309,5 @@ pictures show only full screen.
 - Saved as YouTube Music's look with `Settings::store_look` (the theme's
   ID in the store), so a build without these looks still reads the
   settings.
-- Not yet: Darky done again as the other two were (above).
+- Not yet: Darky done again as the other two were (above); until then
+  Settings does not offer it.

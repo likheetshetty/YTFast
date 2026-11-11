@@ -96,7 +96,7 @@ pub fn show(app: &App, ui: &mut egui::Ui) {
                 return;
             }
             if refine {
-                crate::better_lyrics::apple_refine_guide(ui.painter(), rect);
+                crate::better_lyrics::apple_refine_guide(app, ui.painter(), rect);
                 for (icon, text, route) in PAGES {
                     refine_nav_item(app, ui, icon, text, route);
                 }

@@ -90,7 +90,8 @@ pub struct Settings {
 
 impl Settings {
     /// The settings as read from disk, with the Dynamic Background theme
-    /// back in `theme` when it was the one worn.
+    /// back in `theme` when it was the one worn. A look no longer offered
+    /// (`Theme::OFFERED`) gives way to YouTube Music's.
     pub fn loaded(mut self) -> Self {
         if self.dynamic_background {
             self.theme = crate::theme::Theme::DynamicBackground;
@@ -101,6 +102,9 @@ impl Settings {
             .and_then(crate::theme::Theme::from_store_id)
         {
             self.theme = look;
+        }
+        if !crate::theme::Theme::OFFERED.contains(&self.theme) {
+            self.theme = crate::theme::Theme::default();
         }
         self
     }
@@ -789,6 +793,10 @@ pub struct App {
     pub left_off: Option<LeftOff>,
     pub controls: Option<now_playing::NowPlaying>,
     pub demo: bool,
+    /// The demo opened out of the way ([`demo_away`]).
+    pub away: bool,
+    /// What presses its buttons by name then (`driver.rs`).
+    driver: Option<crate::driver::Shared>,
     /// The updater (none in the demo).
     pub updates: Option<crate::update::Updates>,
     /// The newer version known this run (the top bar's update badge shows
@@ -1057,9 +1065,14 @@ impl App {
         let backend = Backend::start(wake.clone(), demo).expect("YtFast's folders can be made");
         let audio = Audio::start(wake.clone(), demo);
 
-        let mut info = now_playing::App::new("ytfast", "YTFast");
-        info.can_raise = true;
-        let controls = Some(now_playing::NowPlaying::start(info, wake.clone()));
+        // Out of the way, the demo leaves the keyboard's media keys to
+        // whatever the listener plays.
+        let away = demo_away(demo);
+        let controls = (!away).then(|| {
+            let mut info = now_playing::App::new("ytfast", "YTFast");
+            info.can_raise = true;
+            now_playing::NowPlaying::start(info, wake.clone())
+        });
         let tray = crate::tray::spawn(demo, wake.clone());
         let updates = if demo {
             // The demo looks for nothing; `YTFAST_DEMO_UPDATE` (downloading
@@ -1105,6 +1118,8 @@ impl App {
         if !demo && crate::update_mac::from_disk_image() {
             *app.dialog.get_mut() = Some(Dialog::MoveToApplications);
         }
+        app.away = away;
+        app.driver = away.then(crate::driver::Shared::default);
         app.waker = waker.clone();
         app.has_tray = tray.as_ref().is_some_and(fastframe_tray::Tray::is_shown);
         app.tray = tray;
@@ -1123,6 +1138,12 @@ impl App {
     /// before took all it held.
     pub fn attach(&mut self, ctx: &egui::Context) {
         crate::theme::install_in(ctx, &mut self.script_fonts);
+        // Out of the way, the demo's buttons are pressed by name from
+        // outside: egui names them each frame, as for a screen reader.
+        if let Some(driver) = &self.driver {
+            ctx.enable_accesskit();
+            ctx.add_plugin(crate::driver::Plugin(std::sync::Arc::clone(driver)));
+        }
         // The demo laid out as on another screen (`YTFAST_DEMO_ZOOM`): 0.67
         // shows a laptop's window as a 2560 wide screen's, smaller, for
         // pictures of large screens on a small one. Set every time, as the
@@ -1198,6 +1219,8 @@ impl App {
             left_off: None,
             controls,
             demo,
+            away: false,
+            driver: None,
             updates: None,
             update_found: None,
             update_seen: crate::update::State::Idle,
@@ -1367,6 +1390,12 @@ impl App {
     /// owner's picture, 11 October 2026).
     fn sync_fullscreen(&mut self, ctx: &egui::Context) {
         use egui::ViewportCommand;
+        // Out of the way, the demo only lays full screen out, inside its
+        // window: a window that fills a screen would show on it.
+        if self.away {
+            self.fullscreen_wanted = None;
+            return;
+        }
         let now = ctx.input(|i| i.time);
         if let Some(on) = self.fullscreen_wanted.take() {
             if on && cfg!(windows) {
@@ -4882,6 +4911,16 @@ impl App {
         if self.asked.take_quit() {
             self.quit(ctx);
         }
+        // The demo out of the way: the buttons a script asked to press.
+        if let Some(driver) = &self.driver {
+            let presses = self.asked.take_presses();
+            if !presses.is_empty() {
+                if let Ok(mut driver) = driver.lock() {
+                    presses.into_iter().for_each(|name| driver.press(name));
+                }
+                ctx.request_repaint();
+            }
+        }
         if let Some(tray) = &self.tray {
             self.has_tray = tray.is_shown();
         }
@@ -5288,6 +5327,20 @@ pub const VERSION: &str = concat!(
 const UNAVAILABLE: &str = "This song is not available.";
 
 /// The window's first size, and the least it can be made, in points.
+/// Whether this is the demo opened out of the way (`YTFAST_DEMO_AWAY`,
+/// which `tools/look/demo.ps1` sets), for whoever uses the computer
+/// meanwhile: its window opens far left of every screen, is never given
+/// the keyboard and has no button on the taskbar; its place is neither
+/// read nor saved; the keyboard's media keys are left alone; and full
+/// screen is only laid out, inside the window. Only the demo's icon by the
+/// clock shows.
+pub fn demo_away(demo: bool) -> bool {
+    demo && std::env::var_os("YTFAST_DEMO_AWAY").is_some()
+}
+
+/// Where the demo's window opens out of the way: left of every screen.
+pub const AWAY: [f32; 2] = [-12000.0, 0.0];
+
 pub const WINDOW_SIZE: [f32; 2] = [1280.0, 820.0];
 pub const MIN_WINDOW_SIZE: [f32; 2] = [960.0, 600.0];
 
@@ -10795,6 +10848,11 @@ mod tests {
         for name in ["YouTube Music", "Premium", "Dynamic Background"] {
             assert!(w.shows(name), "{name}");
         }
+        // Better Lyrics' two; Darky is not offered until it is done again.
+        for name in ["Apple Music Refine", "Glassy Blur"] {
+            assert!(w.shows(name), "{name}");
+        }
+        assert!(!w.shows("Darky"));
         assert!(w.says("YouTube Music's own look."));
         assert!(w.shows("Even out loudness"));
         assert!(!w.shows("Start songs the fast way"));

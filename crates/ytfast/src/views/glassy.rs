@@ -1,7 +1,7 @@
 //! The player page of two looks from Better Lyrics' theme store, both by
 //! ankit008-mishra, which share Apple Music's lyrics: Glassy Blur (on
 //! Dynamic Background's background, `views::dynamic`) and Apple Music
-//! Refine (on its own, vivid one, `dynamic::APPLE_REFINE_WASH`). Each look's
+//! Refine (on its own, darker one, `dynamic::APPLE_REFINE_WASH`). Each look's
 //! cover, icon tabs and lyrics, in SF Pro Display Bold, as its [`Style`]
 //! says; in full screen, each theme's picture in the store. Measured on
 //! music.youtube.com wearing the themes as Better Lyrics compiles them
