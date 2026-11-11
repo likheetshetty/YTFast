@@ -325,10 +325,7 @@ fn update_badge(app: &App, ui: &egui::Ui, rect: Rect, version: &str) {
         theme::medium(13.0),
         PALETTE.text,
     );
-    if response
-        .on_hover_text(format!("YTFast {version} is available."))
-        .clicked()
-    {
+    if theme::tip(response, format!("YTFast {version} is available.")).clicked() {
         app.act(Action::ShowUpdate);
     }
 }
@@ -422,8 +419,7 @@ fn account(app: &App, ui: &mut egui::Ui, rect: Rect) {
                     egui::WidgetInfo::labeled(egui::WidgetType::Button, true, words)
                 });
                 if response.hovered() {
-                    ui.painter()
-                        .rect_filled(row, 0.0, egui::Color32::from_white_alpha(26));
+                    theme::entry_fill(ui, row, egui::Color32::from_white_alpha(26));
                     ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
                 }
                 let mark = Rect::from_min_size(
@@ -493,6 +489,20 @@ fn face(app: &App, ui: &egui::Ui, rect: Rect, name: &str, photo: Option<&str>) {
         theme::medium(rect.width() / 2.0),
         PALETTE.text,
     );
+}
+
+/// The search box's hint, YouTube Music's.
+const SEARCH_HINT: &str = "Search songs, albums, artists, podcasts";
+
+/// The hint for a search box with `room` for its words, the whole hint
+/// being `whole` wide: YouTube Music's where it fits, else "Search" alone.
+/// A box too short for it (a small window) showed it cut, "Search songs, …".
+fn search_hint(room: f32, whole: f32) -> &'static str {
+    if whole + 0.5 <= room {
+        SEARCH_HINT
+    } else {
+        "Search"
+    }
 }
 
 /// The search box, as YouTube Music's (`ytmusic-search-box`): white@0.15
@@ -573,7 +583,12 @@ fn search_box(app: &App, ui: &mut egui::Ui, rect: Rect) {
         pos2(rect.left() + 53.0, rect.center().y - line / 2.0),
         pos2(rect.right() - 56.0, rect.center().y + line / 2.0),
     );
-    let hint = egui::RichText::new("Search songs, albums, artists, podcasts")
+    let whole = ui
+        .painter()
+        .layout_no_wrap(SEARCH_HINT.into(), font.clone(), PALETTE.hint)
+        .size()
+        .x;
+    let hint = egui::RichText::new(search_hint(field_rect.width(), whole))
         .font(font.clone())
         .color(PALETTE.hint);
     let edit = egui::TextEdit::singleline(&mut text)
@@ -584,6 +599,13 @@ fn search_box(app: &App, ui: &mut egui::Ui, rect: Rect) {
         .margin(Margin::ZERO)
         .text_color(PALETTE.text);
     let response = ui.put(field_rect, edit);
+    // Its name, for screen readers and the demo's driver: egui tells them
+    // a text box's words, and no name.
+    response.widget_info(|| {
+        let mut info = egui::WidgetInfo::text_edit(true, &text, &text, SEARCH_HINT);
+        info.label = Some("Search".to_owned());
+        info
+    });
     // As YouTube Music's: a hand over the box until it is typed in, the
     // text cursor while it is.
     if ui.rect_contains_pointer(rect) {
@@ -1111,5 +1133,17 @@ mod tests {
         // it gets.
         let bar = Rect::from_min_size(pos2(0.0, 0.0), vec2(1707.0, 64.0));
         assert_eq!(refine_field(bar, 240.0, 161.0, 1427.0).width(), 640.0);
+    }
+
+    /// The search box says YouTube Music's whole hint where it has the
+    /// room, and "Search" alone where it has not (a small window), never a
+    /// hint cut short.
+    #[test]
+    fn a_short_search_box_says_search_alone() {
+        assert_eq!(search_hint(531.0, 290.0), SEARCH_HINT);
+        assert_eq!(search_hint(290.5, 290.0), SEARCH_HINT);
+        assert_eq!(search_hint(290.0, 290.0), "Search");
+        assert_eq!(search_hint(118.0, 290.0), "Search");
+        assert!(SEARCH_HINT.starts_with("Search"));
     }
 }

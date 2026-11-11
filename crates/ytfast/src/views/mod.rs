@@ -35,6 +35,20 @@ pub const SEARCH_BOX: &str = "ytfast-search-box";
 /// as far at its top.
 const EDGE_FADE: f32 = 48.0;
 
+/// The room more that a list on the player page (Up next, Related) needs
+/// under its last thing. Apple Music Refine's page dissolves into the
+/// background over its floating bar, for the last [`EDGE_FADE`] of it, and
+/// its panel reaches 8 under that (it is laid out over YouTube Music's
+/// bar, 72 high): what ends a list, as Up next's Autoplay switch, could
+/// never be scrolled whole into sight.
+fn list_foot() -> f32 {
+    if theme::apple_refine() {
+        EDGE_FADE + 8.0
+    } else {
+        0.0
+    }
+}
+
 pub fn show(app: &App, ui: &mut egui::Ui) {
     let (album_slot, wash_slot) = backdrop::paint(ui, ui.max_rect());
     app.backdrop_slot.set(Some(album_slot));
@@ -326,4 +340,30 @@ fn notice(app: &App, ui: &egui::Ui) {
                     ui.painter().galley(rect.min, words, PALETTE.ink);
                 });
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A list on Apple Music Refine's player page has room under its last
+    /// thing to scroll it clear of where the page dissolves over the
+    /// floating bar; the other looks, whose bar hides nothing of the page,
+    /// keep YouTube Music's.
+    #[test]
+    fn apple_music_refines_lists_end_clear_of_its_player_bar() {
+        theme::set(theme::Theme::AppleMusicRefine);
+        // The panel ends 8 under the page, which dissolves for 48.
+        assert_eq!(list_foot(), EDGE_FADE + 8.0);
+        for look in [
+            theme::Theme::YouTubeMusic,
+            theme::Theme::DynamicBackground,
+            theme::Theme::GlassyBlur,
+            theme::Theme::Premium,
+        ] {
+            theme::set(look);
+            assert_eq!(list_foot(), 0.0, "{look:?}");
+        }
+        theme::set(theme::Theme::YouTubeMusic);
+    }
 }

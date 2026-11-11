@@ -819,7 +819,7 @@ pub(super) fn related_in(app: &App, ui: &mut egui::Ui, entry: &Entry, look: &pag
                     } else {
                         page::sections(app, ui, &route, found, look);
                     }
-                    ui.add_space(32.0);
+                    ui.add_space(32.0 + super::list_foot());
                 });
         }
         Some(crate::app::Loadable::Failed(message)) => {

@@ -722,9 +722,8 @@ fn premium_library_top(app: &App, ui: &mut egui::Ui) {
 fn library_tabs(app: &App, ui: &mut egui::Ui) {
     let width = ui.available_width();
     let (row, _) = ui.allocate_exact_size(vec2(width, 51.3), Sense::hover());
-    // The tabs' row starts 16 before the content, each tab 16 in.
     ui.painter().hline(
-        (row.left() - 16.0)..=(row.right() - 16.0),
+        library_line(row),
         row.bottom() - 0.5,
         egui::Stroke::new(1.0, PALETTE.outline),
     );
@@ -748,6 +747,19 @@ fn library_tabs(app: &App, ui: &mut egui::Ui) {
     );
     if response.clicked() {
         app.act(Action::Navigate(Route::LibraryRecent));
+    }
+}
+
+/// Where the line under the Library's tabs runs, for the tabs' `row`.
+/// YouTube Music's row of tabs starts 16 before the content (each tab 16
+/// in), so its line does too, and ends 16 before the content's end. Apple
+/// Music Refine, where everything stands on one middle line, draws it as
+/// wide as the content: from the first card's edge to the sort button's.
+fn library_line(row: Rect) -> egui::Rangef {
+    if theme::apple_refine() {
+        row.x_range()
+    } else {
+        egui::Rangef::new(row.left() - 16.0, row.right() - 16.0)
     }
 }
 
@@ -862,8 +874,7 @@ fn sort_button(
                     egui::WidgetInfo::selected(egui::WidgetType::Button, true, shown, &order.title)
                 });
                 if pick.hovered() || pick.has_focus() {
-                    ui.painter()
-                        .rect_filled(row, 0.0, egui::Color32::from_white_alpha(13));
+                    theme::entry_fill(ui, row, egui::Color32::from_white_alpha(13));
                     ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
                 }
                 if shown {
@@ -2847,5 +2858,28 @@ mod tests {
         assert!(!same_page(&Route::Home, &Route::Explore));
         let album = |id: &str| Route::browse(id.into(), None);
         assert!(!same_page(&album("MPREb_1"), &album("MPREb_2")));
+    }
+
+    #[test]
+    fn apple_music_refines_library_line_is_as_wide_as_the_content() {
+        let row = Rect::from_min_size(pos2(346.0, 64.0), vec2(1254.5, 51.3));
+        // YouTube Music's (and so Dynamic Background's): the tabs' row,
+        // which starts 16 before the content.
+        for look in [
+            crate::theme::Theme::YouTubeMusic,
+            crate::theme::Theme::DynamicBackground,
+            crate::theme::Theme::GlassyBlur,
+        ] {
+            crate::theme::set(look);
+            let line = library_line(row);
+            assert_eq!((line.min, line.max), (330.0, 1584.5), "{look:?}");
+        }
+        // Apple Music Refine: from the cards' left edge to the sort
+        // button's right one, so its middle is the page's middle line.
+        crate::theme::set(crate::theme::Theme::AppleMusicRefine);
+        let line = library_line(row);
+        assert_eq!((line.min, line.max), (row.left(), row.right()));
+        assert_eq!((line.min + line.max) / 2.0, row.center().x);
+        crate::theme::set(crate::theme::Theme::YouTubeMusic);
     }
 }

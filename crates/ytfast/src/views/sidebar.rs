@@ -625,7 +625,7 @@ fn playlist_item(app: &App, ui: &mut egui::Ui, card: &Card, route: Route) {
         if response.clicked() && !pressed {
             app.act(Action::Navigate(route));
         }
-        response.on_hover_text(subtitle);
+        theme::tip(response, subtitle);
         return;
     }
     // Glassy Blur: under the pages' names (60 in).

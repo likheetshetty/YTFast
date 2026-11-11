@@ -68,6 +68,9 @@ fn cover_fitted(
             Fit::Whole => shape_in(rect, thumb),
             Fit::Fill => rect,
         };
+        // With the corners the picture will have, so nothing changes shape
+        // when it arrives.
+        let radius = drawn_radius(rect, radius);
         ui.painter().rect_filled(place, radius, PALETTE.surface);
         let icon = place.width().min(place.height()) * 0.35;
         theme::paint_icon(ui, Icon::Music, place, icon, PALETTE.faint);
@@ -137,11 +140,7 @@ fn picture_at(
     // Apple Music Refine: rows' covers 56 across have corners 16, 32 ones 8,
     // and every picture a 1 edge of `rgb(175, 175, 175)` at 15%.
     let refine = theme::apple_refine();
-    let radius = match rect.width() {
-        side if refine && (48.0..=64.0).contains(&side) => CornerRadius::same(16),
-        side if refine && (28.0..=40.0).contains(&side) => CornerRadius::same(8),
-        _ => radius,
-    };
+    let radius = drawn_radius(rect, radius);
     let image = egui::Image::new((texture.id(), rect.size())).corner_radius(radius);
     let drawn = match fit {
         Fit::Whole => contain(rect, aspect),
@@ -162,6 +161,37 @@ fn picture_at(
         );
     }
     true
+}
+
+/// The corners a picture in `rect`, asked for with `radius`, is drawn
+/// with: Apple Music Refine has its own for small covers. Whatever is
+/// drawn over a picture takes them too (the dark square with Play on a
+/// row's cover under the pointer kept the row's own, and its corners stood
+/// out past the round cover's).
+fn drawn_radius(rect: Rect, radius: CornerRadius) -> CornerRadius {
+    if theme::apple_refine() {
+        refine_radius(rect, radius)
+    } else {
+        radius
+    }
+}
+
+/// Apple Music Refine's corners for a small picture in `rect` asked for
+/// with `radius`: 16 for a row's cover (48 to 64 across), 8 for a smaller
+/// one (28 to 40). A round picture (an artist's) stays round: until 1.14.1
+/// an artist in a list or among the search box's suggestions was a square
+/// with round corners.
+fn refine_radius(rect: Rect, radius: CornerRadius) -> CornerRadius {
+    let side = rect.width();
+    if f32::from(radius.nw) >= side.min(rect.height()) / 2.0 {
+        radius
+    } else if (48.0..=64.0).contains(&side) {
+        CornerRadius::same(16)
+    } else if (28.0..=40.0).contains(&side) {
+        CornerRadius::same(8)
+    } else {
+        radius
+    }
 }
 
 /// The playing song's picture on the player page, whole in `rect`: a
@@ -779,6 +809,8 @@ pub fn track_row_in(
         None => {
             let radius = CornerRadius::same(style.corner);
             cover_with(app, ui, art, track.thumbnail.as_ref(), radius);
+            // What darkens the cover has the cover's corners as drawn.
+            let radius = drawn_radius(art, radius);
             // Darkened by black at 80% (measured), with the play icon 24.
             // Premium keeps the cover in sight (black at 35%) with a white
             // disc and its mark on it, as YouTube Music marks a song under
@@ -2325,5 +2357,40 @@ mod tests {
         let place = shape_in(square, Some(&still));
         assert!((place.height() - 18.0).abs() < 0.01, "{place:?}");
         assert_eq!(shape_in(square, None), square);
+    }
+
+    /// Apple Music Refine gives small covers its own corners, and leaves
+    /// an artist's round picture round, whatever its size.
+    #[test]
+    fn apple_music_refine_keeps_an_artist_round() {
+        let square = |side: f32| Rect::from_min_size(pos2(0.0, 0.0), Vec2::splat(side));
+        let (cover, round) = (CornerRadius::same(4), CornerRadius::same(255));
+        // A row's cover and a suggestion's: 16 and 8.
+        assert_eq!(refine_radius(square(56.0), cover), CornerRadius::same(16));
+        assert_eq!(refine_radius(square(48.0), cover), CornerRadius::same(16));
+        assert_eq!(refine_radius(square(32.0), cover), CornerRadius::same(8));
+        // Other sizes keep what was asked.
+        assert_eq!(refine_radius(square(24.0), cover), cover);
+        assert_eq!(
+            refine_radius(square(160.0), CornerRadius::same(6)),
+            CornerRadius::same(6)
+        );
+        // An artist: in a list (56), among the suggestions (32), on a card.
+        for side in [32.0, 40.0, 56.0, 64.0, 160.0] {
+            assert_eq!(refine_radius(square(side), round), round, "{side}");
+        }
+        // Round by its own corners too (16 on a picture 32 across).
+        assert_eq!(
+            refine_radius(square(32.0), CornerRadius::same(16)),
+            CornerRadius::same(16)
+        );
+        // What is drawn over a cover (the dark square with Play, under the
+        // pointer) takes the cover's corners as drawn; the other looks keep
+        // what the row asks.
+        crate::theme::set(crate::theme::Theme::AppleMusicRefine);
+        assert_eq!(drawn_radius(square(56.0), cover), CornerRadius::same(16));
+        assert_eq!(drawn_radius(square(32.0), cover), CornerRadius::same(8));
+        crate::theme::set(crate::theme::Theme::YouTubeMusic);
+        assert_eq!(drawn_radius(square(56.0), cover), cover);
     }
 }

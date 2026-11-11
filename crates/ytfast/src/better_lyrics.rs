@@ -439,6 +439,21 @@ fn glass_behind(ui: &egui::Ui, veil: Color32) {
     }
 }
 
+/// Apple Music Refine's surface for what must hide wholly what lies under
+/// it: a row carried over the other rows in Up next, and the small
+/// window's capsule of buttons over the song's words. Dark, with the
+/// pills' 1 edge of white@0.12. Through the look's glass the words under
+/// them showed faintly.
+pub fn apple_refine_solid(painter: &Painter, rect: Rect, corners: CornerRadius) {
+    painter.rect_filled(rect, corners, Color32::from_rgb(26, 26, 30));
+    painter.rect_stroke(
+        rect,
+        corners,
+        Stroke::new(1.0, white(31)),
+        egui::StrokeKind::Inside,
+    );
+}
+
 /// Apple Music Refine's short messages: a pill (corners 20 at most) of the
 /// look's menu glass (the background as it lies there under `rgba(10, 10,
 /// 10, 0.25)`), with a 1 edge of white@0.15 and the pills' soft shadow.

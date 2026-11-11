@@ -457,7 +457,7 @@ fn bar_button(
         );
     }
     theme::paint_icon(ui, icon, rect, icon_size, color);
-    response.on_hover_text(name)
+    theme::tip(response, name)
 }
 
 /// Previous (36, at 8), play or pause (a 40 spot at 60, its icon 40, a 52
@@ -568,8 +568,10 @@ fn left_group(app: &App, ui: &mut egui::Ui, bar: Rect) -> f32 {
         let at = pos2(x + 8.0, y - galley.size().y / 2.0);
         let rect = Rect::from_min_size(at, galley.size());
         ui.painter().galley(at, galley, PALETTE.danger);
-        ui.interact(rect, ui.id().with("sound-problem"), Sense::hover())
-            .on_hover_text(problem);
+        theme::tip(
+            ui.interact(rect, ui.id().with("sound-problem"), Sense::hover()),
+            problem,
+        );
         x = rect.right();
     }
     x + 16.0
@@ -586,8 +588,10 @@ fn premium_times(app: &App, ui: &mut egui::Ui, track: Rect) -> bool {
         let words = theme::fit(ui, problem, theme::regular(11.0), PALETTE.danger, width, 1);
         let rect = Rect::from_center_size(pos2(track.center().x, y), words.size());
         ui.painter().galley(rect.min, words, PALETTE.danger);
-        ui.interact(rect, ui.id().with("sound-problem"), Sense::hover())
-            .on_hover_text(problem);
+        theme::tip(
+            ui.interact(rect, ui.id().with("sound-problem"), Sense::hover()),
+            problem,
+        );
         return true;
     }
     let length = app.shown_length();
@@ -718,8 +722,10 @@ fn middle_group(app: &App, ui: &mut egui::Ui, bar: Rect, from: f32, to: f32, ent
     // How the song was found, for whoever rests the pointer on the words.
     if !app.playback.format.is_empty() {
         let words_rect = Rect::from_min_size(pos2(text_left, top), vec2(words, 2.0 * line_height));
-        ui.interact(words_rect, ui.id().with("how-found"), Sense::hover())
-            .on_hover_text(&app.playback.format);
+        theme::tip(
+            ui.interact(words_rect, ui.id().with("how-found"), Sense::hover()),
+            &app.playback.format,
+        );
     }
 
     let mut x = text_left + words + 8.0;
@@ -967,13 +973,7 @@ fn expanding_menu(app: &App, ui: &mut egui::Ui, bar: Rect, button: Rect) {
             let corners = CornerRadius::same((capsule.height() / 2.0) as u8);
             let mut faded = ui.painter().clone();
             faded.set_opacity(shown);
-            faded.rect_filled(capsule, corners, Color32::from_rgb(26, 26, 30));
-            faded.rect_stroke(
-                capsule,
-                corners,
-                egui::Stroke::new(1.0, Color32::from_white_alpha(31)),
-                egui::StrokeKind::Inside,
-            );
+            crate::better_lyrics::apple_refine_solid(&faded, capsule, corners);
         } else {
             ui.painter()
                 .rect_filled(strip, 0.0, PALETTE.panel.gamma_multiply(shown));
@@ -1036,7 +1036,7 @@ fn page_arrow(app: &App, ui: &mut egui::Ui, rect: Rect) {
     if response.clicked() {
         app.act(Action::ToggleNowPlaying);
     }
-    response.on_hover_text(name);
+    theme::tip(response, name);
 }
 
 /// The volume button (click to mute) and its slider: 100 wide to its left,

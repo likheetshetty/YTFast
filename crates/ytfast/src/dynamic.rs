@@ -695,7 +695,7 @@ pub fn round_filled(
     if tooltip.is_empty() {
         response
     } else {
-        response.on_hover_text(tooltip)
+        theme::tip(response, tooltip)
     }
 }
 

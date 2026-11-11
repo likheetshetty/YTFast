@@ -1352,9 +1352,41 @@ fn menu_entry(ui: &mut egui::Ui, icon: Option<Icon>, text: &str) -> Response {
     response
 }
 
+/// The fill under the pointer of an entry (`row`) of a menu that has no
+/// margin at its sides: the account's, the Library's sort menu. From edge
+/// to edge in `plain`, as YouTube Music's (Premium's too). In the looks on
+/// glass, whose menus' corners are 16 and 24, it is set in from the sides
+/// with round corners, as their other menus' entries: from edge to edge,
+/// the corners of the last entry's fill stood out past the menu's.
+pub fn entry_fill(ui: &egui::Ui, row: Rect, plain: Color32) {
+    let (rect, corners, fill) = entry_fill_shape(row, plain);
+    ui.painter().rect_filled(rect, corners, fill);
+}
+
+/// Where [`entry_fill`] paints, how round, and in what colour.
+fn entry_fill_shape(row: Rect, plain: Color32) -> (Rect, CornerRadius, Color32) {
+    if apple_refine() {
+        (
+            row.shrink2(Vec2::new(6.0, 0.0)),
+            CornerRadius::same(8),
+            Color32::from_white_alpha(31),
+        )
+    } else if dynamic() {
+        (
+            row.shrink2(Vec2::new(8.0, 0.0)),
+            CornerRadius::same(crate::dynamic::RADIUS_HIGHLIGHT),
+            PALETTE.surface,
+        )
+    } else {
+        (row, CornerRadius::ZERO, plain)
+    }
+}
+
 /// Apple Music Refine's menu entry: 34 high, padding 0 14, its words
 /// (14/500 white) at the left and its icon at the right (`flex-direction:
-/// row-reverse`), white@0.12 under the pointer.
+/// row-reverse`), white@0.12 under the pointer: 6 in from each side with
+/// corners 8, as the search box's suggestions (from edge to edge, the
+/// first and last entries' corners stood out past the menu's round ones).
 fn refine_menu_entry(ui: &mut egui::Ui, icon: Option<Icon>, text: &str) -> Response {
     let (rect, response) =
         ui.allocate_exact_size(Vec2::new(ui.available_width(), 34.0), Sense::click());
@@ -1362,8 +1394,11 @@ fn refine_menu_entry(ui: &mut egui::Ui, icon: Option<Icon>, text: &str) -> Respo
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, text));
     if ui.is_rect_visible(rect) {
         if enabled && (response.hovered() || response.has_focus()) {
-            ui.painter()
-                .rect_filled(rect, CornerRadius::ZERO, Color32::from_white_alpha(31));
+            ui.painter().rect_filled(
+                rect.shrink2(Vec2::new(6.0, 0.0)),
+                CornerRadius::same(8),
+                Color32::from_white_alpha(31),
+            );
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
         }
         let (icon_color, text_color) = if enabled {
@@ -1561,7 +1596,55 @@ pub fn round_button(
     if tooltip.is_empty() {
         response
     } else {
-        response.on_hover_text(tooltip)
+        tip(response, tooltip)
+    }
+}
+
+/// A widget's tooltip: its words in a box centred under the widget; for
+/// something in the player bar, centred over it, clear of the bar. egui
+/// opens every tooltip under its widget, at the widget's left, wherever it
+/// fits: under the player bar's buttons it lay on the bar's lower edge and
+/// against the window's.
+pub fn tip(response: Response, words: impl Into<egui::WidgetText>) -> Response {
+    let (window, bar) = (response.ctx.content_rect(), player_bar_height());
+    let mut tooltip = egui::Tooltip::for_enabled(&response);
+    tooltip.popup = tooltip
+        .popup
+        .align(tip_side(response.rect, window, bar))
+        .gap(tip_gap(response.rect, window, bar));
+    tooltip.show(|ui| {
+        // As egui's own: the words wrap at a tooltip's width.
+        ui.set_max_width(ui.spacing().tooltip_width);
+        ui.add(egui::Label::new(words));
+    });
+    response
+}
+
+/// Whether a widget at `rect` is in the player bar: the last `bar` points
+/// of `window`.
+fn in_player_bar(rect: Rect, window: Rect, bar: f32) -> bool {
+    rect.top() >= window.bottom() - bar
+}
+
+/// Where the tooltip of a widget at `rect` opens: centred over something
+/// in the player bar, centred under anything else (egui puts it over what
+/// has no room under it).
+fn tip_side(rect: Rect, window: Rect, bar: f32) -> egui::RectAlign {
+    if in_player_bar(rect, window, bar) {
+        egui::RectAlign::TOP
+    } else {
+        egui::RectAlign::BOTTOM
+    }
+}
+
+/// How far from a widget at `rect` its tooltip opens: 4, as egui's; over
+/// something in the player bar, 4 clear of the bar's top, whose edge would
+/// else run under the tooltip.
+fn tip_gap(rect: Rect, window: Rect, bar: f32) -> f32 {
+    if in_player_bar(rect, window, bar) {
+        rect.top() - (window.bottom() - bar) + 4.0
+    } else {
+        4.0
     }
 }
 
@@ -2276,6 +2359,64 @@ mod tests {
                     );
                 }
             }
+        }
+        set(Theme::YouTubeMusic);
+    }
+
+    /// A tooltip opens centred under its widget, 4 from it; for the player
+    /// bar's buttons, over them and 4 clear of the bar: under them it lay
+    /// on the bar's lower edge.
+    #[test]
+    fn a_tooltip_opens_over_the_player_bar() {
+        let window = Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(1707.0, 1019.0));
+        let at = |x: f32, y: f32| Rect::from_min_size(egui::pos2(x, y), Vec2::splat(36.0));
+        let side = |rect, bar| (tip_side(rect, window, bar), tip_gap(rect, window, bar));
+        let (under, over) = (egui::RectAlign::BOTTOM, egui::RectAlign::TOP);
+        // The top bar's Back, an album's Share (low on its page) and the
+        // menu's last playlist: under them, as before.
+        assert_eq!(side(at(1457.0, 14.0), 72.0), (under, 4.0));
+        assert_eq!(side(at(521.0, 598.0), 72.0), (under, 4.0));
+        assert_eq!(side(at(8.0, 880.0), 72.0), (under, 4.0));
+        // The player bar's Like: YouTube Music's bar (72 high, its buttons
+        // 18 down it), Apple Music Refine's pill (its top 80 from the
+        // foot, its buttons 12 down it) and Premium's (96).
+        assert_eq!(side(at(1127.0, 1019.0 - 54.0), 72.0), (over, 22.0));
+        assert_eq!(side(at(1127.0, 1019.0 - 68.0), 80.0), (over, 16.0));
+        assert_eq!(side(at(700.0, 1019.0 - 66.0), 96.0), (over, 34.0));
+    }
+
+    /// The fill under the pointer of an entry in a menu without margins
+    /// runs from edge to edge in YouTube Music's look and Premium; in the
+    /// looks on glass it is set in, with round corners: the menus' own
+    /// corners are 16 and 24 there, and the last entry's stood out past
+    /// them.
+    #[test]
+    fn an_entrys_fill_keeps_inside_a_round_menu() {
+        let row = Rect::from_min_size(egui::pos2(1270.0, 180.0), egui::vec2(300.0, 40.0));
+        let plain = Color32::from_white_alpha(26);
+        for look in [Theme::YouTubeMusic, Theme::Premium] {
+            set(look);
+            assert_eq!(
+                entry_fill_shape(row, plain),
+                (row, CornerRadius::ZERO, plain),
+                "{look:?}"
+            );
+        }
+        for (look, inset) in [
+            (Theme::DynamicBackground, 8.0),
+            (Theme::GlassyBlur, 8.0),
+            (Theme::AppleMusicRefine, 6.0),
+        ] {
+            set(look);
+            let (rect, corners, fill) = entry_fill_shape(row, plain);
+            assert_eq!(
+                (rect.left(), rect.right()),
+                (row.left() + inset, row.right() - inset),
+                "{look:?}"
+            );
+            assert_eq!(rect.y_range(), row.y_range(), "{look:?}");
+            assert!(corners.nw >= 8, "{look:?}");
+            assert_ne!(fill, Color32::TRANSPARENT, "{look:?}");
         }
         set(Theme::YouTubeMusic);
     }

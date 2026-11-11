@@ -184,7 +184,7 @@ fn browser_row(app: &App, ui: &mut egui::Ui, browser: Browser, selected: bool) {
             theme::regular(12.5),
             PALETTE.dim,
         );
-        response.on_hover_text(problem);
+        theme::tip(response, problem);
     } else if response.clicked() {
         app.act(Action::ChooseBrowser(browser));
     }
