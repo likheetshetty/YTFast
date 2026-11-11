@@ -169,7 +169,10 @@ there, not in `App::ui`.
   front: find the window by its name (`AppWindow` in
   `tools/look/demo.ps1`). A press through Windows' UI Automation brings
   the window in front whatever its style: the demo presses its own
-  buttons (`--press`, `driver.rs`); reading names that way is safe. And
+  buttons (`--press`, `driver.rs`); reading names that way is safe, but
+  gives nothing while the screen sleeps, nor does `PrintWindow`, so the
+  demo saves its own picture and list of names too (`--shot`, `--names`).
+  And
   eframe opens a window where its file says even with `persist_window`
   off: the demo out of the way has a file of its own (`demo-away.ron`).
   Start the demo only with the script, which looks where the window is

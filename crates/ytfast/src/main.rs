@@ -122,6 +122,23 @@ fn main() -> eframe::Result<()> {
         instance::press_in_demo(name);
         return Ok(());
     }
+    // A picture of the demo's window, or the list of its named parts,
+    // saved by the demo running itself (`driver.rs`): PrintWindow and
+    // Windows' UI Automation give nothing while the screen sleeps.
+    for (flag, kind) in [
+        ("--shot", instance::request::SHOT),
+        ("--names", instance::request::NAMES),
+    ] {
+        if let Some(file) = args
+            .iter()
+            .position(|a| a == flag)
+            .and_then(|at| args.get(at + 1))
+            .filter(|_| demo)
+        {
+            instance::file_from_demo(kind, file);
+            return Ok(());
+        }
+    }
     // Started with the computer: no window, only the icon by the clock.
     let hidden = args.iter().any(|a| a == login::HIDDEN);
     // One YTFast at a time: a second launch shows the first one's window

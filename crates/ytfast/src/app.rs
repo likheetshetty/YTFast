@@ -4920,9 +4920,11 @@ impl App {
         // The demo out of the way: the buttons a script asked to press.
         if let Some(driver) = &self.driver {
             let presses = self.asked.take_presses();
-            if !presses.is_empty() {
+            let files = self.asked.take_files();
+            if !presses.is_empty() || !files.is_empty() {
                 if let Ok(mut driver) = driver.lock() {
                     presses.into_iter().for_each(|name| driver.press(name));
+                    files.iter().for_each(|file| driver.save(file));
                 }
                 ctx.request_repaint();
             }

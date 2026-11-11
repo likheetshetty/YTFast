@@ -13,6 +13,8 @@ This folder is how that work is done.
 - `tools/look/demo.ps1`: starts the demo at the same size, out of the
   way (off every screen, never in front, no taskbar button), presses its
   buttons by name, takes pictures, and checks CPU and memory (Windows).
+  The demo makes the pictures and the lists of names itself (from
+  1.14.0), so they are right while the screen sleeps too.
   `YTFAST_DEMO_COVERS` (dark, bright or pale) changes the demo's covers,
   to see a look's background with each kind.
 - `tools/look/window.ps1`: a picture of the installed YTFast's own

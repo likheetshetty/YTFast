@@ -226,21 +226,58 @@ function Get-Named([System.Diagnostics.Process]$demo) {
     $top.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
 }
 
+# A demo out of the way, from 1.14.0, saves its own picture and its own
+# list of names (--shot, --names: driver.rs). While the screen sleeps,
+# Windows gives neither: PrintWindow returns a blank picture, and UI
+# Automation an empty tree. An older build would take the flag for a
+# second launch and show its window, so it is never asked.
+function Test-OwnFiles { (Test-Path $awayFile) -and ((Get-Content $awayFile -Raw) -match 'own files') }
+
+# Asks the demo for a file of its own making; true once the file is there.
+function Get-FromDemo([System.Diagnostics.Process]$demo, [string]$flag, [string]$file) {
+    Remove-Item $file -ErrorAction SilentlyContinue
+    Start-Process -FilePath $demo.Path -ArgumentList '--demo', $flag, "`"$file`"" -WindowStyle Hidden -Wait
+    for ($i = 0; $i -lt 60 -and -not (Test-Path $file); $i++) { Start-Sleep -Milliseconds 100 }
+    Test-Path $file
+}
+
+# The demo's own list: one object per named part (Kind, Name, and X, Y,
+# Width, Height in points when it has a place).
+function Get-OwnNames([System.Diagnostics.Process]$demo) {
+    $file = Join-Path $root 'target\look\demo.names'
+    if (-not (Get-FromDemo $demo '--names' $file)) { throw 'the demo did not write its names' }
+    foreach ($line in [System.IO.File]::ReadAllLines($file)) {
+        $f = $line.Split("`t")
+        if ($f.Count -lt 2) { continue }
+        $place = $f.Count -ge 6
+        [pscustomobject]@{
+            Kind = $f[0]; Name = $f[1]; Placed = $place
+            X = if ($place) { [double]$f[2] } else { 0 }; Y = if ($place) { [double]$f[3] } else { 0 }
+            Width = if ($place) { [double]$f[4] } else { 0 }; Height = if ($place) { [double]$f[5] } else { 0 }
+        }
+    }
+}
+
 function Invoke-Named([System.Diagnostics.Process]$demo, [string]$steps) {
     foreach ($step in ($steps.Split(';') | ForEach-Object { $_.Trim() } | Where-Object { $_ })) {
         $want = $step; $nth = 1
         if ($step -match '^(.*)#(\d+)$') { $want = $Matches[1]; $nth = [int]$Matches[2] }
-        $found = @(Get-Named $demo | Where-Object { $_.Current.Name -eq $want })
-        if ($found.Count -lt $nth) { "not found: $step ($($found.Count) named so)"; continue }
         if (Test-Path $awayFile) {
             # Out of the way, the demo presses its own button (--press,
             # driver.rs): a press through UI Automation brings the window
-            # in front, which takes the keyboard. Reading the names does not.
+            # in front, which takes the keyboard. The demo's own list of
+            # names says whether the button is there; an older build's
+            # comes from UI Automation, which only reads.
+            $count = if (Test-OwnFiles) { @(Get-OwnNames $demo | Where-Object { $_.Name -eq $want }).Count }
+                     else { @(Get-Named $demo | Where-Object { $_.Current.Name -eq $want }).Count }
+            if ($count -lt $nth) { "not found: $step ($count named so)"; continue }
             Start-Process -FilePath $demo.Path -ArgumentList '--demo', '--press', "`"$step`"" -WindowStyle Hidden -Wait
             "pressed: $step"
             Start-Sleep -Milliseconds $PauseMs
             continue
         }
+        $found = @(Get-Named $demo | Where-Object { $_.Current.Name -eq $want })
+        if ($found.Count -lt $nth) { "not found: $step ($($found.Count) named so)"; continue }
         $element = $found[$nth - 1]
         $pattern = $null
         if ($element.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$pattern)) { $pattern.Invoke(); "pressed: $step" }
@@ -269,6 +306,15 @@ $keys = @{ Return = 0x0D; Escape = 0x1B; Right = 0x27; Left = 0x25; Up = 0x26; D
 function Save-Shot([System.Diagnostics.Process]$demo, [string]$name) {
     New-Item -ItemType Directory -Force $shots | Out-Null
     Start-Sleep -Milliseconds $PauseMs
+    $out = Join-Path $shots "$name.png"
+    if (Test-OwnFiles) {
+        # The demo's own picture of what it drew: right while the screen
+        # sleeps too.
+        if (-not (Get-FromDemo $demo '--shot' $out)) { throw 'the demo did not save its picture' }
+        $picture = [System.Drawing.Image]::FromFile($out)
+        try { "saved $out ($($picture.Width)x$($picture.Height))" } finally { $picture.Dispose() }
+        return
+    }
     $hwnd = Get-Window $demo
     $inner = New-Object LookWin5+RECT
     [void][LookWin5]::GetClientRect($hwnd, [ref]$inner)
@@ -279,7 +325,6 @@ function Save-Shot([System.Diagnostics.Process]$demo, [string]$name) {
     $hdc = $graphics.GetHdc()
     [void][LookWin5]::PrintWindow($hwnd, $hdc, 3) # the inside only, drawn by the window itself
     $graphics.ReleaseHdc($hdc); $graphics.Dispose()
-    $out = Join-Path $shots "$name.png"
     $bitmap.Save($out, [System.Drawing.Imaging.ImageFormat]::Png); $bitmap.Dispose()
     "saved $out (${w}x${h})"
 }
@@ -308,7 +353,9 @@ switch ($Action) {
             Start-Process -FilePath $Exe -ArgumentList '--demo' -PassThru -WindowStyle Normal
         } else {
             New-Item -ItemType Directory -Force (Split-Path $awayFile) | Out-Null
-            Set-Content -Path $awayFile -Value 'the demo was started out of the way'
+            # From 1.14.0 the demo makes its own pictures and lists.
+            $own = try { [version](Get-Item $Exe).VersionInfo.ProductVersion -ge [version]'1.14.0' } catch { $false }
+            Set-Content -Path $awayFile -Value ('the demo was started out of the way' + $(if ($own) { '; own files' }))
             $env:YTFAST_DEMO_AWAY = '1'
             try { Get-Process -Id ([LookWin5]::Start((Resolve-Path $Exe).Path, '--demo', (Get-Location).Path)) }
             finally { Remove-Item Env:YTFAST_DEMO_AWAY }
@@ -349,6 +396,13 @@ switch ($Action) {
     'shot' { Save-Shot (Get-Demo) $Name }
     'list' {
         $demo = Get-Demo
+        if (Test-OwnFiles) {
+            foreach ($part in Get-OwnNames $demo) {
+                if (-not $part.Placed) { continue }
+                "{0,-12} {1,-40} {2,7:0.0},{3,7:0.0} {4,6:0.0}x{5,-6:0.0}" -f $part.Kind, $part.Name, $part.X, $part.Y, $part.Width, $part.Height
+            }
+            return
+        }
         $scale = Get-Scale (Get-Window $demo)
         $origin = New-Object LookWin5+POINT; [void][LookWin5]::ClientToScreen((Get-Window $demo), [ref]$origin)
         foreach ($e in Get-Named $demo) {

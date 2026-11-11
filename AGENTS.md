@@ -911,12 +911,16 @@ Paolino), as `audio.rs` does.
   neither read nor saved (a file of its own, `demo-away.ron`), the
   keyboard's media keys left alone, and full screen (F) only laid out,
   inside the window. Every button has a name for screen readers (set with
-  `widget_info`): the script reads the names and places through Windows'
-  UI Automation, and presses a button by handing its name to the demo
-  (`ytfast --demo --press "Name"`, `driver.rs`), which presses it itself:
-  a press through UI Automation brings the window in front, whatever the
-  window asks for. It types by posting key messages to the window and
-  takes its picture with `PrintWindow`. Before every step the script
+  `widget_info`): the script presses a button by handing its name to the
+  demo (`ytfast --demo --press "Name"`, `driver.rs`), which presses it
+  itself: a press through UI Automation brings the window in front,
+  whatever the window asks for. The demo also saves its own picture and
+  its own list of names and places (`--shot file.png`, `--names
+  file.txt`, from 1.14.0): while the screen sleeps, as it does whenever
+  the owner is away, `PrintWindow` gives a blank picture and UI
+  Automation an empty tree (an older build is read through those two).
+  It types by posting key messages to the window. Before every step the
+  script
   looks where the window is, and closes the demo at once if it is on a
   screen or in front. Posted mouse moves do not work (the pointer is taken
   as gone at once), so what shows only under the pointer cannot be seen
