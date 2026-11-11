@@ -341,6 +341,15 @@ pub const GUIDE_MINI_WIDTH: f32 = 72.0;
 /// the page's own scroll bar floats in it.
 const SCROLL_BAR: f32 = 12.0;
 
+/// The room kept at a page's right when its content is centred: YouTube
+/// Music's scroll bar room. None in Apple Music Refine: its pages stand on
+/// one middle line with its search box, its player bar and its player
+/// page, the middle of what is right of the menu (their widths stay
+/// YouTube Music's; the page's own scroll bar floats in the margin).
+pub fn centring_room() -> f32 {
+    if apple_refine() { 0.0 } else { SCROLL_BAR }
+}
+
 /// Where a page's content stands, as YouTube Music places it
 /// (`--ytmusic-content-width`, centred): 828 wide from 100 in at 1280 with
 /// the menu open, 996 with it closed (measured).
@@ -405,7 +414,7 @@ impl Grid {
         let width = width.max(0.0);
         Self {
             window,
-            left: ((area - SCROLL_BAR - width) / 2.0).max(0.0),
+            left: ((area - centring_room() - width) / 2.0).max(0.0),
             width,
         }
     }
@@ -2237,5 +2246,37 @@ mod tests {
         fonts.check();
         assert!(matches!(fonts.state, Loading::NotWanted));
         assert!(!fonts.unsure.is_empty());
+    }
+
+    /// Apple Music Refine's pages stand on the middle line of what is
+    /// right of the menu, where its search box and player bar float and
+    /// its player page is laid out: as wide as YouTube Music's at every
+    /// window width, with the same room at either side.
+    #[test]
+    fn apple_music_refines_pages_stand_on_the_middle_line() {
+        for window in [780.0, 960.0, 1150.0, 1280.0, 1707.0, 1920.0] {
+            for menu in [guide_width(), GUIDE_MINI_WIDTH] {
+                let area = window - menu;
+                set(Theme::YouTubeMusic);
+                let (page, search) = (Grid::new(window, area), Grid::search(window, area));
+                set(Theme::AppleMusicRefine);
+                for (youtube, refine) in [
+                    (page, Grid::new(window, area)),
+                    (search, Grid::search(window, area)),
+                ] {
+                    assert_eq!(refine.width, youtube.width, "{window} {menu}");
+                    let right = area - refine.left - refine.width;
+                    assert!(
+                        (refine.left - right).abs() < 0.01,
+                        "{window} {menu}: {refine:?}"
+                    );
+                    assert!(
+                        (refine.left - youtube.left - 6.0).abs() < 0.01,
+                        "{window} {menu}"
+                    );
+                }
+            }
+        }
+        set(Theme::YouTubeMusic);
     }
 }

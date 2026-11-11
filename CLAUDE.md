@@ -93,9 +93,15 @@ there, not in `App::ui`.
   moving background is Dynamic Background's engine in its own colours
   (`dynamic::Wash`), and its player page is Glassy Blur's code with its
   own sizes (`views/glassy.rs`, `Style`); their lyrics break lines as
-  Chrome does (`lyric_lines::layout_as_browser`). Darky is drawn but not
-  offered in Settings (`Theme::OFFERED`) until it is done again. Glassy
-  Blur's CSS
+  Chrome does (`lyric_lines::layout_as_browser`). Apple Music Refine is
+  no longer one to one: the owner found the theme's dark top capsule out
+  of place and its menu's entries too small, so since 1.13.2 its top bar,
+  its menu's sizes, its glass, its messages and its pages' edges are
+  YTFast's own, on one middle line (`theme::centring_room`,
+  `topbar::refine_field`, `better_lyrics::apple_refine_player_bar`):
+  judge it by eye in the demo, not against the theme. Darky is drawn but
+  not offered in Settings (`Theme::OFFERED`) until it is done again.
+  Glassy Blur's CSS
   carries Dynamic Background's theme, so it is drawn on that look's code
   (`theme::dynamic()` holds for it too; `theme::glassy_blur()` for its
   own parts, `views/glassy.rs`): a check of `theme::glassy()` made after

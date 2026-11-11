@@ -279,6 +279,130 @@ pub fn paint_again(painter: &Painter, clip: Rect) {
     );
 }
 
+/// The background over `rect`, clear at one edge and whole at the other
+/// (its foot when `whole_at_foot`, else its top), and whole for the last
+/// fifth of the way; `strength` of it. Drawn over a page's edge, what
+/// scrolls out there dissolves into the background: for bars that float
+/// over the page with no edge of their own for it to end on (Apple Music
+/// Refine's pills). `veil` is the black lying over the background at a
+/// point (0 to 1), which the fade wears too.
+///
+/// The same pixels as the background behind: where the page shows only
+/// the background, this changes nothing.
+pub fn fade(
+    painter: &Painter,
+    rect: Rect,
+    whole_at_foot: bool,
+    strength: f32,
+    veil: &dyn Fn(Pos2) -> f32,
+) {
+    const COLUMNS: u32 = 24;
+    const ROWS: u32 = 8;
+    /// How far across it is whole.
+    const WHOLE_AT: f32 = 0.8;
+    let strength = strength.clamp(0.0, 1.0);
+    if strength <= 0.0 || rect.height() <= 0.0 || rect.width() <= 0.0 {
+        return;
+    }
+    let shown = SHOWN.with(|cell| *cell.borrow());
+    let previous = shown.and_then(|shown| shown.previous);
+    let current = shown.and_then(|shown| shown.current);
+    // How far the cover now has come in over the one before (or the base).
+    let coming = current.map_or(0.0, |(_, fade)| fade);
+
+    /// One corner of the fade's grid: where it is, where it finds the
+    /// cover, and how much of each layer it takes.
+    struct Corner {
+        pos: Pos2,
+        uv: Pos2,
+        under: f32,
+        over: f32,
+        black: f32,
+    }
+    let mut corners = Vec::with_capacity(((ROWS + 1) * (COLUMNS + 1)) as usize);
+    for row in 0..=ROWS {
+        let down = row as f32 / ROWS as f32;
+        let toward_whole = if whole_at_foot { down } else { 1.0 - down };
+        let share = (toward_whole / WHOLE_AT).min(1.0);
+        let share = share * share * (3.0 - 2.0 * share) * strength;
+        let y = rect.top() + rect.height() * down;
+        for column in 0..=COLUMNS {
+            let x = rect.left() + rect.width() * column as f32 / COLUMNS as f32;
+            let pos = pos2(x, y);
+            let uv = shown.map_or(egui::epaint::WHITE_UV, |shown| {
+                let screen = shown.screen;
+                let across = (x - screen.left()) / screen.width().max(1.0);
+                let down = (y - screen.top()) / screen.height().max(1.0);
+                flow(cover_uv(screen, across, down), shown.clock)
+            });
+            let [under, over, black] = fade_layers(share, coming, veil(pos));
+            corners.push(Corner {
+                pos,
+                uv,
+                under,
+                over,
+                black,
+            });
+        }
+    }
+    let layer = |texture: Option<TextureId>, colour: &dyn Fn(&Corner) -> Color32| {
+        let mut mesh = texture.map_or_else(Mesh::default, Mesh::with_texture);
+        for corner in &corners {
+            mesh.vertices.push(Vertex {
+                pos: corner.pos,
+                uv: if texture.is_some() {
+                    corner.uv
+                } else {
+                    egui::epaint::WHITE_UV
+                },
+                color: colour(corner),
+            });
+        }
+        for row in 0..ROWS {
+            for column in 0..COLUMNS {
+                let a = row * (COLUMNS + 1) + column;
+                let below = a + COLUMNS + 1;
+                mesh.add_triangle(a, a + 1, below + 1);
+                mesh.add_triangle(a, below + 1, below);
+            }
+        }
+        mesh
+    };
+    if coming < 1.0 {
+        match previous {
+            Some(previous) => painter.add(layer(Some(previous), &|corner| {
+                Color32::WHITE.gamma_multiply(corner.under)
+            })),
+            None => painter.add(layer(None, &|corner| BASE.gamma_multiply(corner.under))),
+        };
+    }
+    if let Some((current, _)) = current {
+        painter.add(layer(Some(current), &|corner| {
+            Color32::WHITE.gamma_multiply(corner.over)
+        }));
+    }
+    if corners.iter().any(|corner| corner.black > 0.0) {
+        painter.add(layer(None, &|corner| {
+            Color32::from_black_alpha((corner.black * 255.0).round() as u8)
+        }));
+    }
+}
+
+/// How much of each of the fade's three layers to paint, one over the
+/// other, to leave `share` of the background over what is drawn there: the
+/// cover before (or the base), the cover now, and black. The background is
+/// the cover now, `coming` of the way in over the one before, under `veil`
+/// of black; so the black goes on at share veil, and under it the two
+/// covers at what is left of each.
+fn fade_layers(share: f32, coming: f32, veil: f32) -> [f32; 3] {
+    let veil = veil.clamp(0.0, 0.99);
+    let black = share * veil;
+    let over = share * coming * (1.0 - veil) / (1.0 - black);
+    let under = share * (1.0 - coming) * (1.0 - veil)
+        / (1.0 - black - share * coming * (1.0 - veil)).max(0.001);
+    [under.clamp(0.0, 1.0), over.clamp(0.0, 1.0), black]
+}
+
 fn paint_shown(painter: &Painter, shown: &Shown) {
     painter.rect_filled(shown.screen, 0.0, BASE);
     if let Some(previous) = shown.previous {
@@ -919,6 +1043,38 @@ mod tests {
         for cover in &covers {
             for p in &wash_with(cover, &APPLE_REFINE_WASH).pixels {
                 assert!(p.r().max(p.g()).max(p.b()) <= 145, "{p:?}");
+            }
+        }
+    }
+
+    /// The fade over a page's edge is the background itself: where the
+    /// page shows only the background it changes nothing, whatever the
+    /// background is made of (two covers part way, a veil over them), and
+    /// anything else there goes `share` of the way to the background.
+    #[test]
+    fn the_fade_is_the_background_itself() {
+        // One colour channel: the cover before, and the cover now.
+        let (before, now) = (0.2_f32, 0.7_f32);
+        for share in [0.0, 0.25, 0.5, 0.75, 1.0] {
+            for coming in [0.0, 0.3, 1.0] {
+                for veil in [0.0, 0.15, 0.45] {
+                    let [under, over, black] = fade_layers(share, coming, veil);
+                    let background = (before * (1.0 - coming) + now * coming) * (1.0 - veil);
+                    let painted = |page: f32| {
+                        let page = page * (1.0 - under) + before * under;
+                        let page = page * (1.0 - over) + now * over;
+                        page * (1.0 - black)
+                    };
+                    assert!(
+                        (painted(background) - background).abs() < 1e-4,
+                        "{share} {coming} {veil}"
+                    );
+                    let wanted = 1.0 - share + background * share;
+                    assert!(
+                        (painted(1.0) - wanted).abs() < 1e-4,
+                        "{share} {coming} {veil}"
+                    );
+                }
             }
         }
     }

@@ -31,8 +31,9 @@ pub fn album_cover(
     shown: f32,
     offset: f32,
 ) {
-    // Dynamic Background: the song's own background shows instead.
-    if crate::theme::dynamic() {
+    // Dynamic Background and Apple Music Refine: the song's own background
+    // shows instead.
+    if crate::theme::dynamic() || crate::theme::apple_refine() {
         return;
     }
     let painter = ui.ctx().layer_painter(egui::LayerId::background());
@@ -98,6 +99,9 @@ pub fn artist_picture(
         let frame = Rect::from_x_y_ranges(screen.x_range(), frame.y_range());
         return super::dynamic::artist_picture(ui, slot, frame, texture);
     }
+    if crate::theme::apple_refine() {
+        return refine_artist_picture(ui, slot, screen, frame, texture);
+    }
     let mut shapes = Vec::new();
     if let Some((texture, [w, h])) = texture {
         let picture = w as f32 / h.max(1) as f32;
@@ -124,6 +128,60 @@ pub fn artist_picture(
         0.0,
         PALETTE.window,
     ));
+    ui.ctx()
+        .layer_painter(egui::LayerId::background())
+        .set(slot, Shape::Vec(shapes));
+}
+
+/// How far down Apple Music Refine's artist picture is whole, of its
+/// height; from there it fades out to its foot.
+pub const REFINE_ARTIST_WHOLE: f32 = 0.5;
+
+/// How much of Apple Music Refine's artist picture (in `frame`) lies under
+/// the top bar's foot, 0 to 1: all of it until its whole part has scrolled
+/// past, then less, none once its foot has.
+pub fn refine_artist_at_top(screen: Rect, frame: Rect) -> f32 {
+    let edge = screen.top() + crate::theme::top_bar_height();
+    let tail = (frame.height() * (1.0 - REFINE_ARTIST_WHOLE)).max(1.0);
+    ((frame.bottom() - edge) / tail).clamp(0.0, 1.0)
+}
+
+/// Apple Music Refine's artist picture, in `frame` (beside the menu, whose
+/// glass keeps the song's colours on every page): whole to half its
+/// height, darker toward the artist's name, and gone at its foot into the
+/// song's background, so white words read on a pale picture too. Under
+/// the top bar a shade lies on it (black@0.45 at the window's top, none
+/// 140 under it) as far as the picture lies there, for the search box and
+/// the window's buttons.
+fn refine_artist_picture(
+    ui: &egui::Ui,
+    slot: ShapeIdx,
+    screen: Rect,
+    frame: Rect,
+    texture: Option<(TextureId, [usize; 2])>,
+) {
+    let rows = [
+        (0.0, 1.0, 0.8),
+        (0.35, 1.0, 0.8),
+        (REFINE_ARTIST_WHOLE, 1.0, 0.7),
+        (0.75, 0.5, 0.6),
+        (1.0, 0.0, 0.6),
+    ];
+    let mut shapes: Vec<Shape> = super::dynamic::picture_in_rows(frame, texture, &rows)
+        .into_iter()
+        .collect();
+    let at_top = refine_artist_at_top(screen, frame);
+    if !shapes.is_empty() && at_top > 0.0 {
+        let shade = Rect::from_min_max(
+            pos2(frame.left(), screen.top()),
+            pos2(frame.right(), screen.top() + 140.0),
+        );
+        shapes.push(gradient_shape(
+            shade,
+            Color32::from_black_alpha((115.0 * at_top) as u8),
+            Color32::TRANSPARENT,
+        ));
+    }
     ui.ctx()
         .layer_painter(egui::LayerId::background())
         .set(slot, Shape::Vec(shapes));
@@ -233,4 +291,30 @@ fn vignette(rect: Rect, alpha: u8) -> Shape {
         mesh.add_triangle(a, c, d);
     }
     Shape::mesh(mesh)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Apple Music Refine's artist picture lies under the top bar's foot
+    /// until its whole half has scrolled past, then less and less, and not
+    /// at all once its foot has: so much the page's top edge keeps of its
+    /// own, and no more.
+    #[test]
+    fn an_artists_picture_leaves_the_top_edge_as_it_scrolls_away() {
+        crate::theme::set(crate::theme::Theme::AppleMusicRefine);
+        let screen = Rect::from_min_size(pos2(0.0, 0.0), egui::vec2(1707.0, 1019.0));
+        let picture = |top: f32| Rect::from_min_size(pos2(240.0, top), egui::vec2(1467.0, 480.0));
+        // At the page's top, and scrolled by less than its whole half.
+        assert_eq!(refine_artist_at_top(screen, picture(0.0)), 1.0);
+        assert_eq!(refine_artist_at_top(screen, picture(-176.0)), 1.0);
+        // Its fading half passes the bar's foot (64): half gone at 120 left.
+        let half = refine_artist_at_top(screen, picture(64.0 + 120.0 - 480.0));
+        assert!((half - 0.5).abs() < 1e-4, "{half}");
+        // Its foot at the bar's foot, and above it.
+        assert_eq!(refine_artist_at_top(screen, picture(64.0 - 480.0)), 0.0);
+        assert_eq!(refine_artist_at_top(screen, picture(-900.0)), 0.0);
+        crate::theme::set(crate::theme::Theme::YouTubeMusic);
+    }
 }

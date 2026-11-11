@@ -485,10 +485,13 @@ Paolino), as `audio.rs` does.
   of its own; `docs/look/premium.md`), Dynamic Background (the playing
   song's colours behind everything, under glass;
   `docs/look/dynamic-background.md`), and from Better Lyrics' theme store
-  Apple Music Refine (YouTube Music's look with what the theme's CSS
-  changes: floating bars of dark glass, SF Pro; the playing song's cover
-  behind it, dark and calm whatever the cover, `dynamic::APPLE_REFINE_WASH`;
-  its own player page and lyrics, `views/glassy.rs`) and Glassy Blur
+  Apple Music Refine (YouTube Music's look and menu on the playing song's
+  cover, dark and calm whatever the cover, `dynamic::APPLE_REFINE_WASH`;
+  SF Pro; the menu on glass; the search box and the player bar two pills
+  of glass on one middle line with the pages' content; pages dissolving
+  at their edges, `dynamic::fade`; its own player page and lyrics,
+  `views/glassy.rs`; since 1.13.2 the theme's top capsule and small menu
+  are gone, at the owner's word) and Glassy Blur
   (Dynamic Background's look, which its CSS
   carries, with its own player page, Apple Music's lyrics and SF Pro;
   `views/glassy.rs`; `docs/look/better-lyrics-themes.md`). A sixth,
@@ -1982,6 +1985,55 @@ Settings with its five looks, and all five looks' Home and player page.
 Not yet tested: with the owner's account (real covers), and the Mac
 (its window out of the way: `with_active` and `with_taskbar` are the
 window library's, untried there).
+
+Then (12 November 2026, version 1.13.2), at the owner's word, still with
+GitHub suspended (committed on the laptop only, installed by hand): the
+owner found 1.13.1's looks still horrible, Apple Music Refine the worst:
+its top bar "so out of place with the dark black background", and "the
+buttons on the side" so small. Seen on the owner's own window (its
+picture taken with `PrintWindow`, nothing touched; 1707 by 1019,
+maximised): the theme's dark capsule, at most 1400 wide, began in the
+middle of the menu and lined up with nothing, the window's buttons
+outside it, and the menu's entries were the theme's, 24 high. Apple Music
+Refine keeps its background and its player page; the rest is now YTFast's
+own (`docs/look/better-lyrics-themes.md`). No top capsule: the menu
+button, the logo, back, forward and the account stand where YouTube Music
+has them. YouTube Music's menu, at its sizes, on the look's glass. The
+search box and the player bar are two pills of one clear glass on one
+middle line, the middle of what is right of the menu, where the pages'
+content stands too (centred with no room kept for a scroll bar,
+`theme::centring_room`), with Settings, short messages (a glass pill
+above the player bar) and the player page. The song's line is the pill's
+own lower edge, clear of the buttons and of the artists' line. Pages
+dissolve into the background at their foot and top instead of ending on a
+line (`dynamic::fade`: the background's own pixels, under the player
+page's veil too). An album's page has the one background (no blurred
+cover of its own), and an artist's picture stands beside the menu, fading
+out at its foot, shaded under the top bar so the search box and the
+window's buttons read over a pale picture. The player page's other tabs
+show at 40% (at the themes' 5% nothing said they were there; in Glassy
+Blur too). In a small window the player bar keeps the song's name (the
+time, then like and dislike, make room) and the lyrics shrink with their
+panel (at 58, a window 960 wide showed one word a row). Tested on the
+owner's Windows laptop: the unit tests (477, among them the two pills on
+one middle line at five window widths with the menu open and closed, the
+pages' content on that line and as wide as YouTube Music's, the menu and
+the bar's buttons where YouTube Music's look has them at three window
+sizes, the song's line on the pill's foot and clear of the buttons, like
+and dislike making room in a small window, the fade leaving the plain
+background as it is whatever it is made of, the veil at a point, and an
+artist's picture leaving the page's top edge as it scrolls away), and the
+demo out of the way (never on a screen or in front): at 1707 by 1019 with
+dark covers, Home at its top and scrolled, Explore, Library, an album, a
+playlist, an artist at its top and scrolled, Radar, Settings, the menu
+closed, a short message, the player page's three tabs and full screen's
+layout; Home, an album, an artist and the player page with pale, bright
+and pastel covers; Home, an album and the player page at 1280 by 820,
+and Home and the player page at 1150 by 720, 1000 by 700 and 960 by
+600. Measured in the demo out of the way (release build, 1707 by 1019), beside 1.13.1 the same way: Home with a song playing 1.1% of one core (3.6%), paused 0.00% (0.00%), the player page's lyrics 15.2% (15.0%), and 140 to 145 MB private memory (139 to 142): the fades cost nothing that shows. Not yet tested: with the owner's account (real covers,
+a real artist's picture), the search suggestions under the new search
+box (typed into without the keyboard, the box took the words, but its
+suggestions did not open), and the Mac.
 
 Where the look still differs from YouTube Music's (the rest is in
 `docs/look/gaps.md`): YouTube Sans is not shipped (Roboto Bold stands in);

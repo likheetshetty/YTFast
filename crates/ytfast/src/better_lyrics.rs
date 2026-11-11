@@ -31,10 +31,6 @@ const fn times(c: u8, alpha: u8) -> u8 {
     ((c as u16 * alpha as u16 + 127) / 255) as u8
 }
 
-/// The room Chrome's scroll bar takes at a page's right on Windows (a
-/// Mac's floats): the measured page was 1264.6 wide in a window 1280 wide.
-const PAGE_SCROLL_BAR: f32 = if cfg!(windows) { 15.4 } else { 0.0 };
-
 /// Apple Music Refine's colours: YouTube Music's, the window and the bars
 /// clear so the cover behind every page shows (`background: transparent`
 /// on the nav bar's and player bar's backgrounds), no hairlines.
@@ -335,51 +331,22 @@ impl Floating {
     }
 }
 
-/// Apple Music Refine's top bar: `rgba(30, 30, 30, 0.75)`, a 1 edge of
-/// white@0.08, shadow `0 10px 30px` black@0.40.
-pub const APPLE_REFINE_TOP: Floating = Floating {
-    fill: rgba(30, 30, 30, 0.75),
-    edge: white(20),
+/// Apple Music Refine's glass, for its two floating pills (the search box
+/// and the player bar): a breath of white over the song's colours, a 1
+/// edge of white@0.12 and a soft shadow, so each reads as glass lifted off
+/// the page, in the page's own colours. (The theme's CSS fills its bars
+/// with `rgba(30, 30, 30, 0.75)` and `0.85`: dark slabs, which the owner
+/// found out of place on the page.)
+pub const APPLE_REFINE_GLASS: Floating = Floating {
+    fill: white(20),
+    edge: white(31),
     shadow: Shadow {
-        offset: [0, 10],
-        blur: 30,
+        offset: [0, 8],
+        blur: 24,
         spread: 0,
-        color: Color32::from_rgba_premultiplied(0, 0, 0, 102),
+        color: Color32::from_rgba_premultiplied(0, 0, 0, 77),
     },
 };
-
-/// Apple Music Refine's player bar: dark glass as its top bar,
-/// `rgba(30, 30, 30, 0.85)`, a 1 edge of white@0.08, shadow `0 10px 40px`
-/// black@0.50 (the theme's CSS; 1.13.0 drew its store pictures' clear,
-/// brighter glass, which went neon over a pale cover).
-pub const APPLE_REFINE_PLAYER: Floating = Floating {
-    fill: rgba(30, 30, 30, 0.85),
-    edge: white(20),
-    shadow: Shadow {
-        offset: [0, 10],
-        blur: 40,
-        spread: 0,
-        color: Color32::from_rgba_premultiplied(0, 0, 0, 128),
-    },
-};
-
-/// Where Apple Music Refine's top bar floats in the window `bar` (the top
-/// bar's whole strip): 4 from the top, 54 high, 95% of the page's width
-/// (the window less the room YouTube Music keeps for a scroll bar), at
-/// most 1400, centred; on Windows it stops 8 before the window's buttons.
-pub fn apple_refine_top_bar(bar: Rect, buttons: f32) -> Rect {
-    let page = bar.width() - PAGE_SCROLL_BAR;
-    let width = (page * 0.95).min(1400.0);
-    let left = bar.left() + (page - width) / 2.0;
-    let mut right = left + width;
-    if buttons > 0.0 {
-        right = right.min(bar.right() - buttons - 8.0);
-    }
-    Rect::from_min_max(
-        egui::pos2(left, bar.top() + 4.0),
-        egui::pos2(right, bar.top() + 58.0),
-    )
-}
 
 /// Where Apple Music Refine's player bar floats: 20 from the window's foot,
 /// 60 high, 92% of the area right of the menu (`area`), at most 1200,
@@ -451,6 +418,21 @@ pub fn apple_refine_menu_glass(ui: &egui::Ui) {
     }
 }
 
+/// Apple Music Refine's short messages: a pill (corners 20 at most) of the
+/// look's menu glass (the background as it lies there under `rgba(10, 10,
+/// 10, 0.25)`), with a 1 edge of white@0.15 and the pills' soft shadow.
+pub fn apple_refine_notice(painter: &Painter, rect: Rect) {
+    let corners = CornerRadius::same((rect.height() / 2.0).min(20.0) as u8);
+    painter.add(APPLE_REFINE_GLASS.shadow.as_shape(rect, corners));
+    glass(painter, rect, corners, rgba(10, 10, 10, 0.25));
+    painter.rect_stroke(
+        rect,
+        corners,
+        Stroke::new(1.0, white(38)),
+        egui::StrokeKind::Inside,
+    );
+}
+
 /// Glass in `rect`: the background drawn there as it lies behind
 /// (Dynamic Background's, [`crate::dynamic::glass_with`]), then `veil`
 /// over it.
@@ -483,6 +465,13 @@ pub fn apple_refine_veil(painter: &Painter, rect: Rect, strength: f32) {
     mesh.add_triangle(0, 1, 2);
     mesh.add_triangle(0, 2, 3);
     painter.add(egui::Shape::mesh(mesh));
+}
+
+/// The veil's black at `x`, 0 to 1, as [`apple_refine_veil`] paints it
+/// across `rect` at full strength.
+pub fn apple_refine_veil_at(rect: Rect, x: f32) -> f32 {
+    let across = ((x - rect.left()) / rect.width().max(1.0)).clamp(0.0, 1.0);
+    (VEIL_LEFT + (VEIL_RIGHT - VEIL_LEFT) * across) / 255.0
 }
 
 /// The veil over what is above and below the player page while it is open
@@ -535,26 +524,27 @@ mod tests {
     }
 
     #[test]
-    fn the_floating_bars_sit_as_the_theme_measured() {
-        // At 1280 wide (the page 1264.6 wide less YouTube's scroll bar
-        // room): 31.6 in, 1201.4 wide, 4 from the top, 54 high.
-        let bar = Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(1280.0, 64.0));
-        let top = apple_refine_top_bar(bar, 0.0);
-        let page = 1280.0 - PAGE_SCROLL_BAR;
-        assert!((top.left() - page * 0.025).abs() < 0.01, "{top:?}");
-        assert!((top.width() - page * 0.95).abs() < 0.01, "{top:?}");
-        if cfg!(windows) {
-            assert!((top.left() - 31.6).abs() < 0.2 && (top.width() - 1201.4).abs() < 0.3);
-        }
-        assert_eq!((top.top(), top.height()), (4.0, 54.0));
-        // With the window's own buttons, it stops 8 before them.
-        let narrowed = apple_refine_top_bar(bar, 138.0);
-        assert_eq!(narrowed.right(), 1280.0 - 138.0 - 8.0);
+    fn the_player_bar_floats_as_the_theme_measured() {
         // The player bar: 92% of the 1040 right of the menu, centred in it,
         // 20 from the foot.
         let area = Rect::from_min_max(egui::pos2(240.0, 0.0), egui::pos2(1280.0, 820.0));
         let pill = apple_refine_player_bar(area);
         assert!((pill.left() - 281.6).abs() < 0.1 && (pill.width() - 956.8).abs() < 0.1);
         assert_eq!((pill.bottom(), pill.height()), (800.0, 60.0));
+    }
+
+    /// The veil's black at a point is what the veil paints there: 0.15 at
+    /// the page's left, 0.45 at its right, evenly between.
+    #[test]
+    fn the_veil_at_a_point_is_the_veil_painted() {
+        let page = Rect::from_min_size(egui::pos2(240.0, 64.0), egui::vec2(1000.0, 600.0));
+        assert!((apple_refine_veil_at(page, 240.0) - 38.0 / 255.0).abs() < 1e-6);
+        assert!((apple_refine_veil_at(page, 1240.0) - 115.0 / 255.0).abs() < 1e-6);
+        assert!((apple_refine_veil_at(page, 740.0) - 76.5 / 255.0).abs() < 1e-6);
+        // Outside the page it is the nearer end's.
+        assert_eq!(
+            apple_refine_veil_at(page, 0.0),
+            apple_refine_veil_at(page, 240.0)
+        );
     }
 }

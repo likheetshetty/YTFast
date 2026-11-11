@@ -81,9 +81,6 @@ pub fn show(app: &App, ui: &mut egui::Ui) {
                 }
                 return;
             }
-            // Apple Music Refine: glass with an edge at its right, its
-            // entries 24 high (26.7 apart), no divider, New playlist right
-            // under them.
             // Darky: Apple's list, 30 high, "Playlists" over the
             // playlists with its + beside it.
             if theme::darky() {
@@ -95,15 +92,13 @@ pub fn show(app: &App, ui: &mut egui::Ui) {
                 darky_menu(app, ui);
                 return;
             }
+            // Apple Music Refine: glass with an edge at its right, and on
+            // it YouTube Music's menu, every entry where and as large as
+            // it is there. (The theme's own entries are 24 high, 26.7
+            // apart, with playlists 43 high: on the owner's wide window
+            // they were too small.)
             if refine {
                 crate::better_lyrics::apple_refine_guide(app, ui.painter(), rect);
-                for (icon, text, route) in PAGES {
-                    refine_nav_item(app, ui, icon, text, route);
-                }
-                new_playlist(app, ui);
-                ui.add_space(16.0);
-                playlists(app, ui);
-                return;
             }
             // The hairline between the menu and the page (Glassy Blur's:
             // `0.67px solid` white@0.10).
@@ -320,50 +315,6 @@ fn playlists(app: &App, ui: &mut egui::Ui) {
         });
 }
 
-/// Apple Music Refine's Home, Explore, Library (and Radar): 24 high, 26.7
-/// apart (`min-height: 18px`, measured), r 6, no fill for the page showing
-/// (`background: transparent`), white@0.08 under the pointer; the icon 24
-/// at 16 in, the name 16 at 60 in.
-fn refine_nav_item(app: &App, ui: &mut egui::Ui, icons: (Icon, Icon), text: &str, route: Route) {
-    let (slot, _) = ui.allocate_exact_size(vec2(ui.available_width(), 26.7), Sense::hover());
-    let rect = Rect::from_min_max(
-        pos2(slot.left() + 8.0, slot.top()),
-        pos2(slot.right() - 8.0, slot.top() + 24.0),
-    );
-    let response = ui.interact(rect, ui.id().with(("nav", text)), Sense::click());
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, text));
-    theme::pointing(ui, &response);
-    let lit = showing(app, &route);
-    if response.hovered() {
-        ui.painter().rect_filled(
-            rect,
-            CornerRadius::same(6),
-            egui::Color32::from_white_alpha(20),
-        );
-    }
-    let icon_rect = Rect::from_min_size(
-        pos2(rect.left() + 16.0, rect.center().y - 12.0),
-        Vec2::splat(24.0),
-    );
-    let icon = if lit { icons.1 } else { icons.0 };
-    theme::paint_icon(ui, icon, icon_rect, 24.0, PALETTE.text);
-    let font = if lit {
-        theme::medium(16.0)
-    } else {
-        theme::regular(16.0)
-    };
-    ui.painter().text(
-        pos2(rect.left() + 60.0, rect.center().y),
-        Align2::LEFT_CENTER,
-        text,
-        font,
-        PALETTE.text,
-    );
-    if response.clicked() {
-        app.act(Action::Navigate(route));
-    }
-}
-
 /// An entry's fill: white@0.10 for the page showing, white@0.20 under the
 /// pointer (`--ytmusic-guide-hover`).
 fn entry_fill(ui: &egui::Ui, rect: Rect, lit: bool, hovered: bool) {
@@ -574,16 +525,7 @@ fn playlist_item(app: &App, ui: &mut egui::Ui, card: &Card, route: Route) {
     let (title, thumbnail) = (&card.title, card.thumbnail.as_ref());
     let subtitle = who_made(&card.subtitle);
     let premium = theme::premium();
-    // Apple Music Refine's are 43 high (padding 4 16, measured), r 6,
-    // white@0.08 under the pointer, no fill for the page showing.
-    let refine = theme::apple_refine();
-    let height = if premium {
-        52.0
-    } else if refine {
-        43.0
-    } else {
-        56.0
-    };
+    let height = if premium { 52.0 } else { 56.0 };
     let (slot, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
     if !ui.is_rect_visible(slot) {
         return;
@@ -595,22 +537,12 @@ fn playlist_item(app: &App, ui: &mut egui::Ui, card: &Card, route: Route) {
     // Every playlist here is in the library.
     theme::context_menu(&response).show(|ui| widgets::card_menu_in_library(app, ui, card));
     let hovered = ui.rect_contains_pointer(rect);
-    if refine {
-        if hovered {
-            ui.painter().rect_filled(
-                rect,
-                CornerRadius::same(6),
-                egui::Color32::from_white_alpha(20),
-            );
-        }
-    } else {
-        entry_fill(
-            ui,
-            rect,
-            showing(app, &route),
-            hovered || (premium && response.has_focus()),
-        );
-    }
+    entry_fill(
+        ui,
+        rect,
+        showing(app, &route),
+        hovered || (premium && response.has_focus()),
+    );
     // Glassy Blur: a playlist's note before each one, 8 left of the entry
     // and level with its name (`::before`, `left: -8px`).
     if theme::glassy_blur() {

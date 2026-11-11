@@ -1004,7 +1004,7 @@ fn two_columns(app: &App, ui: &mut egui::Ui, route: &Route, page: &Page, header:
     let left = (room - 32.0).min(most_left - 56.0) - 56.0;
     let right = most_right - 56.0;
     let pair = left + 24.0 + right;
-    let x0 = area.left() + ((room - pair) / 2.0).max(0.0);
+    let x0 = area.left() + ((area.width() - theme::centring_room() - pair) / 2.0).max(0.0);
     let first = Rect::from_min_max(
         pos2(x0 + 16.0, area.top()),
         pos2(x0 + left - 16.0, area.bottom()),
@@ -1061,6 +1061,11 @@ fn two_columns(app: &App, ui: &mut egui::Ui, route: &Route, page: &Page, header:
 /// gradient (`backdrop::album_cover`), moving up with the page and fading
 /// in over 0.5 s once the cover has arrived.
 fn album_backdrop(app: &App, ui: &egui::Ui, header: &Header) {
+    // Dynamic Background and Apple Music Refine: the playing song's own
+    // background shows instead, one background behind every page.
+    if theme::dynamic() || theme::apple_refine() {
+        return;
+    }
     if header.thumbnail.is_some() {
         app.page_backdrop.set(true);
     }
@@ -2037,6 +2042,19 @@ fn artist_picture(app: &App, ui: &egui::Ui, header: &Header, top: f32, height: f
     // closed), as wide as the window less its scroll bar's room.
     let x = screen.left() + crate::views::sidebar::width(app) - 72.0;
     let frame = Rect::from_min_size(pos2(x, top), vec2(screen.width() - 12.0, height));
+    // Apple Music Refine: beside the open menu (its glass stays the song's
+    // colours on every page; closed to icons, it lets the picture through,
+    // as YouTube Music's does), to the window's right edge, fading out at
+    // its foot (`backdrop::refine_artist_picture`).
+    let frame = if theme::apple_refine() {
+        let left = if app.settings.mini_guide { x } else { x + 72.0 };
+        let frame = Rect::from_min_max(pos2(left, top), pos2(screen.right(), top + height));
+        app.backdrop_at_top
+            .set(backdrop::refine_artist_at_top(screen, frame));
+        frame
+    } else {
+        frame
+    };
     let texture = header
         .thumbnail
         .as_ref()

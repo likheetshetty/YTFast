@@ -62,8 +62,27 @@ Its file is plain CSS (no rics). Its store pictures are of an older
 version, at 125%. YTFast takes the sizes and places from the theme as it
 is now, measured on YouTube Music wearing it. Its colours are YTFast's
 own choice since 1.13.1, at the owner's word: dark and calm whatever the
-cover (below). What it changes (everything else is YouTube Music's):
+cover (below). Since 1.13.2 its bars and its menu are YTFast's own too
+(the owner found the theme's dark top capsule out of place and its menu's
+entries too small, 12 November 2026): what the theme has is noted below
+as measured, then what YTFast draws. What it changes (everything else is
+YouTube Music's):
 
+- **One middle line:** the pages' content, the search box, the player
+  bar, short messages and the player page all stand on the middle of what
+  is right of the menu. YouTube Music keeps 12 at a page's right for a
+  browser's scroll bar, which puts its content 6 left of that line; in
+  this look the content is centred with no such room
+  (`theme::centring_room`; its widths stay YouTube Music's, and the
+  page's own scroll bar floats in the margin).
+- **Edges:** the search box and the player bar float over the page with
+  no edge of their own, so a page dissolves into the background over its
+  last 48 above the player bar (gone for the last fifth; with nothing
+  playing there is no bar, and the page runs to the window's foot) and
+  its first 24 under the top bar, instead of ending on a line; the player
+  page's Up next, lyrics and Related the same at their foot
+  (`dynamic::fade`: the background's own pixels, so it shows only where
+  something scrolls out).
 - **Font:** SF Pro Display Bold for every word (`* { font-family }`; the
   Bold face only, so every weight is bold). Line boxes stay YouTube
   Music's.
@@ -87,39 +106,52 @@ cover (below). What it changes (everything else is YouTube Music's):
   the menu as dark as the page's left edge there, so the page is one
   surface from the window's top to its foot (the theme veils its player
   page only, which leaves lighter bands and a lighter menu round it).
-- **Top bar:** a capsule floating over the page: 4 from the top, 54 high,
-  95% of the page's width (1201.4 of 1264.6 at 1280; at most 1400),
-  centred, round ends, `rgba(30, 30, 30, 0.75)` with a 10 blur, a 1 edge
-  of white@0.08, shadow `0 10px 30px` black@0.40, padding 0 10. Inside:
-  the menu button 40 at x 58.3 y 11, the logo at x 110.3 y 19; the search
-  box from x 382.3, 738.4 wide, 43.3 high at y 9.3 (round ends,
-  white@0.10, a 1 edge of white@0.08); the account 26 at x 1193.4 y 18.
+- **Top bar:** the theme's is a capsule floating over the page: 4 from
+  the top, 54 high, 95% of the page's width (1201.4 of 1264.6 at 1280; at
+  most 1400), centred, round ends, `rgba(30, 30, 30, 0.75)` with a 10
+  blur, a 1 edge of white@0.08, shadow `0 10px 30px` black@0.40, padding
+  0 10; inside it the menu button 40 at x 58.3 y 11, the logo at x 110.3
+  y 19, the search box from x 382.3, 738.4 wide, 43.3 high, the account
+  26 at x 1193.4. On the owner's window (1707 wide) that dark slab began
+  in the middle of the menu and lined up with nothing. YTFast draws no
+  capsule: the menu button, the logo, back, forward and the account stand
+  where YouTube Music has them, on the song's colours (the menu's glass
+  under the logo), and the search box is a pill of the look's glass
+  (below) on the middle line: at most 640 wide, 42 high, 16 clear of the
+  app's name and of back and forward (`topbar::refine_field`). No fill or
+  hairline when the page scrolls.
+- **Glass:** YTFast's own, for the search box and the player bar: white
+  at 8% over the song's colours, a 1 edge of white@0.12, shadow `0 8px
+  24px` black@0.30, round ends (`better_lyrics::APPLE_REFINE_GLASS`). The
+  theme fills its bars with `rgba(30, 30, 30, 0.75)` and `0.85`.
 - **Menu on the left:** glass, `rgba(10, 10, 10, 0.15)` with a 50 blur
-  and `saturate(200%)`, a 1 edge of white@0.06 at its right; no
-  dividers. YTFast leaves the `saturate(200%)` out (in the store pictures
-  it makes the menu glow in the cover's colours; over a pale cover it was
-  neon). Home,
-  Explore and Library are 24 high (26.7 apart from y 72), words 16, icons
-  24 at x 24; New playlist at x 20 y 152, 199.3 by 36; the playlists 43
-  high (4 16 padding) from y 204, their second line kept. Entries r 6,
-  white@0.08 under the pointer.
+  and `saturate(200%)`, a 1 edge of white@0.06 at its right. YTFast
+  leaves the `saturate(200%)` out (in the store pictures it makes the
+  menu glow in the cover's colours; over a pale cover it was neon). The
+  theme's entries: Home, Explore and Library 24 high (26.7 apart from y
+  72), New playlist right under them, the playlists 43 high, r 6. YTFast
+  draws YouTube Music's menu on that glass, every entry where and as
+  large as it is there (pages 48 high, playlists 56), since 1.13.2.
 - **Menus (⋮):** `rgba(10, 10, 10, 0.25)` with an 80 blur, a 1 edge of
   white@0.15, r 16, shadow `0 15px 50px` black@0.75, 4 above and below;
   entries 34 high, padding 0 14, the words (white, 14/500) at the left
   and the icon at the right; white@0.12 under the pointer.
 - **Search suggestions:** `rgba(15, 15, 15, 0.35)` with a 55 blur, a 1
   edge of white@0.12, r 8, shadow `0 20px 50px` black@0.65, 12 under the
-  box; entries white@0.12 under the pointer, r 4.
+  box; entries white@0.12 under the pointer, r 4. YTFast's corners are 16,
+  as the look's menus' (its search box is a pill, the theme's had square
+  ends), its entries' fill 6 in from each side with corners 8.
 - **Pictures:** a 1 edge of `rgb(175, 175, 175)` at 15% on every picture
   but the player page's cover; rows' covers (56) r 16 with a 10% edge;
   32 ones r 8.
 - **Player bar:** a pill floating over the page: 20 from the bottom, 60
   high, 92% of the area right of the menu (956.8 of 1040 at 1280; at most
-  1200), centred in that area, round ends, `rgba(30, 30, 30, 0.85)` with
-  a 25 blur (dark glass, as the top bar's), a 1 edge of white@0.08, shadow
-  `0 10px 40px` black@0.50, padding 0 24. (The store pictures show an
-  older, clear glass; 1.13.0 drew that, brighter, and it was neon over a
-  pale cover.) Its three parts share the width as
+  1200), centred in that area, round ends, padding 0 24; the theme's
+  fill `rgba(30, 30, 30, 0.85)` with a 25 blur, a 1 edge of white@0.08,
+  shadow `0 10px 40px` black@0.50, YTFast's the look's glass (above).
+  (The store pictures show an older, clear glass; 1.13.0 drew that,
+  brighter, and it was neon over a pale cover; 1.13.1 the theme's dark
+  slab.) Its three parts share the width as
   `flex: 1 / 2 / 1` (each at least as wide as what it holds): previous 36
   at +8, play 57.2 (`scale(1.1)`) at +53.4, next 36 at +120, the time
   (12, 60.2 wide) at +168 (from the pill's inner left, 306.3 at 1280);
@@ -127,9 +159,27 @@ cover (below). What it changes (everything else is YouTube Music's):
   over the artist line (500, white@0.45), like and dislike (82) and ⋮
   after it; at the right volume, repeat, shuffle and the player page's
   button, 36 each, 48 apart, the last ending at the inner right. The
-  song's line inside the pill: 11 above its foot, 3 thick, as wide as the
-  pill less 120, centred, white on white@0.15, a white knob only under
-  the pointer.
+  theme's song line lies inside the pill, 11 above its foot, 3 thick, as
+  wide as the pill less 120: through the artists' line, and its pointer
+  area over the buttons' lower parts. YTFast's is the pill's own foot:
+  its lower edge turns white as far as the song has played, between its
+  round ends (2 thick; 3 and a white knob under the pointer; the pointer
+  area 8 above to 6 below, clear of the buttons). In a window under 1150
+  wide the time is left out, and wherever the song's name would keep
+  less than 110, like and dislike are (the menu has them): the name
+  comes first.
+- **Short messages:** YTFast's own: a pill of the look's menu glass with
+  white words (14/500), 12 above the player bar on the middle line
+  (`views::refine_notice`). YouTube Music's is a near-white box at the
+  window's left, which lay over the menu's glass.
+- **Albums and artists:** an album's or playlist's page has no blurred
+  cover of its own behind it (one background behind every page, as in
+  Dynamic Background). An artist's picture stands beside the open menu
+  (under it when closed to icons), whole to half its height, darker
+  toward the artist's name and gone at its foot into the song's colours,
+  with a shade under the top bar (black@0.45 at the window's top, none
+  140 under it) so the search box and the window's buttons read over a
+  pale picture (`backdrop::refine_artist_picture`).
 - **Player page (1280 by 820, the menu open):** laid out over YouTube
   Music's 72 high bar (`--ytmusic-player-bar-height`), not the pill's 80:
   the page from y 64 to 748. Better Lyrics' panel half the page (464 from
@@ -146,8 +196,10 @@ cover (below). What it changes (everything else is YouTube Music's):
   Blur's icons (the same signs) at 38, 62 and 40, placed to match. The
   bar 48.7 high over a 0.67 line of white@0.10; each tab 50 high, 8 at
   either side, r 8; at 5% (80% on white@0.08 under the pointer), the one
-  chosen at full on white@0.15. Their widths follow their hidden words
-  (93.6 to 104.8, four in 464); YTFast's three share the width.
+  chosen at full on white@0.15. YTFast shows the others at 40% (in Glassy
+  Blur too): at 5% nothing says they are there. Their widths follow their
+  hidden words (93.6 to 104.8, four in 464); YTFast's three share the
+  width.
 - **Lyrics:** SF Pro Bold `5.8rem` (58) on lines 1.333 tall (77.3), each
   with 20 above and below and 14.5 at the sides, every line at
   `scale(0.95)` from its left middle; the lines 449 wide: the panel's 464
@@ -161,7 +213,10 @@ cover (below). What it changes (everything else is YouTube Music's):
   a line's end hang past the edge, so a line holds one more word than
   egui's rule gives: YTFast breaks these lines as Chrome does
   (`lyric_lines::layout_as_browser`); the demo's twelve lines break where
-  Chrome breaks them.
+  Chrome breaks them. Where the panel is too narrow for the look's size
+  (under 447 wide, a window under about 1280), the size is the panel's
+  width over 7.7, never under 24, in both looks: at 58 a small window
+  showed one word a row.
 - **Full screen:** the store picture (a 1534 by 862 window): the cover
   55.7% of the window's height across, 5.2% of its width from the left
   and 20.7% of its height from the top; under it, centred, 20 below, the
@@ -297,10 +352,14 @@ pictures show only full screen.
   `theme::dynamic()`, Darky only) and `theme::darky()` say which is drawn;
   for those two each view keeps YouTube Music's code as it is and draws
   the look's own behind them: the top bar
-  (`refine_places`), the menu on the left (`refine_nav_item`,
-  `darky_menu`), the player bar (`refine_floating`, `refine_middle`,
-  `darky_bar`), menus (`refine_menu_entry`), the search suggestions,
-  pictures' edges (`widgets::picture_at`), chips (`theme::chip`).
+  (`refine_places`, `refine_field`), the menu on the left
+  (`apple_refine_guide` under YouTube Music's entries, `darky_menu`), the
+  player bar (`refine_floating`, `refine_middle`, `darky_bar`), menus
+  (`refine_menu_entry`), the search suggestions, pictures' edges
+  (`widgets::picture_at`), chips (`theme::chip`), a page's edges
+  (`dynamic::fade`, from `views::show`), short messages
+  (`views::refine_notice`), an artist's picture
+  (`backdrop::refine_artist_picture`).
 - `theme::Face::SfPro`: Apple's SF Pro Display Bold
   (`assets/fonts/SF-Pro-Display-Bold.otf`, from the copy the themes load,
   github.com/sahibjotsaggu/San-Francisco-Pro-Fonts) in front of Roboto at

@@ -185,6 +185,10 @@ pub fn top_result_panes(ui: &egui::Ui, card: Rect, songs: Option<Rect>) {
     }
 }
 
+/// How far down an artist's picture is whole, of its height; from there
+/// it fades out to its foot.
+pub const ARTIST_WHOLE: f32 = 0.6;
+
 /// Behind an artist's header: the picture at 80% (and a little darker),
 /// fading out over its last 40% into the background behind
 /// (`mask-image: linear-gradient(black 60%, transparent)`); no fade to
@@ -195,48 +199,61 @@ pub fn artist_picture(
     frame: Rect,
     texture: Option<(TextureId, [usize; 2])>,
 ) {
-    let mut shapes = Vec::new();
-    if let Some((texture, [w, h])) = texture {
-        let picture = w as f32 / h.max(1) as f32;
-        let shape = frame.width() / frame.height().max(1.0);
-        let uv = if picture > shape {
-            let keep = shape / picture;
-            Rect::from_min_max(pos2((1.0 - keep) / 2.0, 0.0), pos2((1.0 + keep) / 2.0, 1.0))
-        } else {
-            Rect::from_min_max(egui::Pos2::ZERO, pos2(1.0, picture / shape))
-        };
-        // Four rows of corners: solid to 60% down, then fading out.
-        let mut mesh = egui::Mesh::with_texture(texture);
-        let tone = |alpha: f32| {
-            let a = (alpha * 0.8 * 255.0) as u8;
-            // `brightness(0.95)` with the opacity, premultiplied.
-            let c = (f32::from(a) * 0.95) as u8;
-            Color32::from_rgba_premultiplied(c, c, c, a)
-        };
-        for (row, (down, alpha)) in [(0.0, 1.0), (0.6, 1.0), (1.0, 0.0)].into_iter().enumerate() {
-            let y = frame.top() + frame.height() * down;
-            let v = uv.top() + uv.height() * down;
-            mesh.vertices.push(egui::epaint::Vertex {
-                pos: pos2(frame.left(), y),
-                uv: pos2(uv.left(), v),
-                color: tone(alpha),
-            });
-            mesh.vertices.push(egui::epaint::Vertex {
-                pos: pos2(frame.right(), y),
-                uv: pos2(uv.right(), v),
-                color: tone(alpha),
-            });
-            if row > 0 {
-                let base = (row as u32 - 1) * 2;
-                mesh.add_triangle(base, base + 1, base + 3);
-                mesh.add_triangle(base, base + 3, base + 2);
-            }
-        }
-        shapes.push(Shape::mesh(mesh));
-    }
+    // `brightness(0.95)` with the opacity.
+    let rows = [
+        (0.0, 0.8, 0.95),
+        (ARTIST_WHOLE, 0.8, 0.95),
+        (1.0, 0.0, 0.95),
+    ];
+    let shapes = picture_in_rows(frame, texture, &rows).into_iter().collect();
     ui.ctx()
         .layer_painter(egui::LayerId::background())
         .set(slot, Shape::Vec(shapes));
+}
+
+/// A picture cropped to fill `frame` (its top kept), toned row by row:
+/// each row says how far down the frame it lies (0 to 1), how much of the
+/// picture shows there (0 to 1) and how bright (1: as it is). Nothing
+/// until the picture has arrived.
+pub fn picture_in_rows(
+    frame: Rect,
+    texture: Option<(TextureId, [usize; 2])>,
+    rows: &[(f32, f32, f32)],
+) -> Option<Shape> {
+    let (texture, [w, h]) = texture?;
+    let picture = w as f32 / h.max(1) as f32;
+    let shape = frame.width() / frame.height().max(1.0);
+    let uv = if picture > shape {
+        let keep = shape / picture;
+        Rect::from_min_max(pos2((1.0 - keep) / 2.0, 0.0), pos2((1.0 + keep) / 2.0, 1.0))
+    } else {
+        Rect::from_min_max(egui::Pos2::ZERO, pos2(1.0, picture / shape))
+    };
+    let mut mesh = egui::Mesh::with_texture(texture);
+    for (row, &(down, alpha, brightness)) in rows.iter().enumerate() {
+        // The brightness with the opacity, premultiplied.
+        let a = (alpha.clamp(0.0, 1.0) * 255.0) as u8;
+        let c = (f32::from(a) * brightness.clamp(0.0, 1.0)) as u8;
+        let color = Color32::from_rgba_premultiplied(c, c, c, a);
+        let y = frame.top() + frame.height() * down;
+        let v = uv.top() + uv.height() * down;
+        mesh.vertices.push(egui::epaint::Vertex {
+            pos: pos2(frame.left(), y),
+            uv: pos2(uv.left(), v),
+            color,
+        });
+        mesh.vertices.push(egui::epaint::Vertex {
+            pos: pos2(frame.right(), y),
+            uv: pos2(uv.right(), v),
+            color,
+        });
+        if row > 0 {
+            let base = (row as u32 - 1) * 2;
+            mesh.add_triangle(base, base + 1, base + 3);
+            mesh.add_triangle(base, base + 3, base + 2);
+        }
+    }
+    Some(Shape::mesh(mesh))
 }
 
 /// A short message ("Added to the queue") at the bottom left, just above

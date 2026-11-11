@@ -1006,6 +1006,11 @@ pub struct App {
     /// The page drawn this frame has a background of its own (an album's
     /// cover, an artist's picture), so Premium's ambient colours stay off.
     pub page_backdrop: std::cell::Cell<bool>,
+    /// How much of the page's own background lies under the page's top
+    /// edge this frame, 0 to 1 (an artist's picture, until it has scrolled
+    /// away): Apple Music Refine dissolves the page into the song's
+    /// background there only as far as that is what lies behind.
+    pub backdrop_at_top: std::cell::Cell<f32>,
     /// The page drawn is the one just left, standing in while the page
     /// wanted loads (`page::stand_in`): its mood buttons light the one
     /// wanted, not their own.
@@ -1318,6 +1323,7 @@ impl App {
             dialog_fresh: std::cell::Cell::new(false),
             backdrop_slot: std::cell::Cell::new(None),
             page_backdrop: std::cell::Cell::new(false),
+            backdrop_at_top: std::cell::Cell::new(0.0),
             standing_in: std::cell::Cell::new(false),
             page_cover: RefCell::new(None),
             listening_wash: RefCell::new(None),
@@ -10984,6 +10990,96 @@ mod tests {
         assert!(h.app.pages.len() <= MAX_PAGES);
         for route in [Route::Home, Route::Library, Route::Liked] {
             assert!(h.app.pages.contains_key(&route), "{route:?} kept");
+        }
+    }
+
+    /// Apple Music Refine keeps YouTube Music's menu and top bar (the owner
+    /// found the theme's own dark capsule out of place and its menu's
+    /// entries too small, 12 November 2026): every named part of the menu
+    /// on the left, the menu button and the app's name are where YouTube
+    /// Music's look has them, at the same size; back, forward and the
+    /// account too, but for the 6 its pages stand further right (centred
+    /// with no room kept for a scroll bar).
+    #[test]
+    fn apple_music_refine_keeps_youtube_musics_menu_and_bar() {
+        use crate::theme::Theme;
+        let mut wrong = Vec::new();
+        for size in [
+            egui::vec2(1707.0, 1019.0),
+            egui::vec2(1280.0, 820.0),
+            egui::vec2(1000.0, 700.0),
+        ] {
+            let reference = keyed(parts_of(Theme::YouTubeMusic, "home", size, false));
+            let refine = keyed(parts_of(Theme::AppleMusicRefine, "home", size, false));
+            let mut checked = 0;
+            for (key, a) in &reference {
+                let in_menu = a.right() <= 240.0 && a.bottom() <= size.y - 80.0;
+                let in_bar = ["Back", "Forward", "Account"].contains(&key.1.as_str());
+                if key.0 != "Button" || !(in_menu || in_bar) {
+                    continue;
+                }
+                checked += 1;
+                let Some(b) = refine.get(key) else {
+                    wrong.push(format!("{size:?}: no {key:?}"));
+                    continue;
+                };
+                let aside = if in_bar { 6.5 } else { 1.0 };
+                let fits = (a.top() - b.top()).abs() <= 1.0
+                    && (a.height() - b.height()).abs() <= 1.0
+                    && (a.left() - b.left()).abs() <= aside
+                    && (a.width() - b.width()).abs() <= 1.0;
+                if !fits {
+                    wrong.push(format!(
+                        "{size:?}: {key:?} at {a:?} in YouTube Music, {b:?} here"
+                    ));
+                }
+            }
+            // The menu button, the name, four pages, New playlist, back,
+            // forward and the account, at the least.
+            assert!(checked >= 10, "{size:?}: only {checked} parts compared");
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    /// Apple Music Refine's player bar: the song's line lies on the pill's
+    /// own foot, in the middle of what is right of the menu, under the
+    /// buttons and clear of them (the theme's line lay over their lower
+    /// parts and through the artists' line); and in a small window like and
+    /// dislike make room for the song's name.
+    #[test]
+    fn apple_music_refines_line_is_the_pills_foot() {
+        use crate::theme::Theme;
+        for size in [egui::vec2(1707.0, 1019.0), egui::vec2(1000.0, 700.0)] {
+            let parts = keyed(parts_of(Theme::AppleMusicRefine, "home", size, false));
+            let part = |role: &str, name: &str| {
+                parts
+                    .get(&(role.to_string(), name.to_string(), 0))
+                    .copied()
+                    .unwrap_or_else(|| panic!("{size:?}: no {role} {name}"))
+            };
+            let line = part("Slider", "Position in the song");
+            // The pill: 20 from the window's foot, 60 high; the line on
+            // its lower edge, with 8 above and 6 below for the pointer.
+            assert!(
+                (line.top() + 8.0 - (size.y - 21.0)).abs() <= 0.5,
+                "{line:?}"
+            );
+            let middle = (240.0 + size.x) / 2.0;
+            assert!(
+                (line.center().x - middle).abs() <= 0.5,
+                "{size:?}: {line:?}"
+            );
+            for name in ["Previous", "Next"] {
+                let button = part("Button", name);
+                assert!(button.bottom() <= line.top(), "{size:?}: {name} {button:?}");
+                assert!(button.top() >= size.y - 80.0, "{size:?}: {name} {button:?}");
+            }
+            let likes = parts
+                .keys()
+                .filter(|key| key.0 == "Button" && key.1 == "Like")
+                .count();
+            // 1707 wide: like stands in the bar. 1000 wide: the name first.
+            assert_eq!(likes, usize::from(size.x > 1100.0), "{size:?}");
         }
     }
 }

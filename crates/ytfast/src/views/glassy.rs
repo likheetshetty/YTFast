@@ -320,9 +320,10 @@ fn picture(app: &App, ui: &egui::Ui, entry: &Entry, art: Rect, room: Rect, style
 /// Apple Music's icon tabs (`tp-yt-paper-tab`): Up next's three lines,
 /// Lyrics' quotes and Related's infinity, the panel's width shared between
 /// them, each 50 high with 8 at either side, corners 8. The one chosen at
-/// full strength on white@0.15, the others at 5% (80% on white@0.08 under
+/// full strength on white@0.15, the others at 40% (80% on white@0.08 under
 /// the pointer), changing over 0.2 s; under them, in Apple Music Refine, a
-/// line of white@0.10. Lyrics stays at 5% when the song has none.
+/// line of white@0.10. Lyrics stays at 15% when the song has none. (The
+/// themes show the others at 5%, which hides that they are there.)
 fn tabs(app: &App, ui: &mut egui::Ui, entry: &Entry, style: &Style) {
     let (bar, _) = ui.allocate_exact_size(vec2(ui.available_width(), 50.0), Sense::hover());
     if style.tab_line {
@@ -363,8 +364,10 @@ fn tabs(app: &App, ui: &mut egui::Ui, entry: &Entry, style: &Style) {
             (38.0, 1.0)
         } else if hovered {
             (20.0, 0.8)
+        } else if enabled {
+            (0.0, 0.4)
         } else {
-            (0.0, 0.05)
+            (0.0, 0.15)
         };
         let ctx = ui.ctx();
         let fill = ctx.animate_value_with_time(response.id.with("fill"), fill, 0.2);
@@ -491,7 +494,10 @@ pub(super) fn line_look(
 /// Under each line, with Translate on, it in Latin letters (20) and in
 /// English (20, 16 under Latin letters), at 20% (of the look's share).
 fn lines(app: &App, ui: &mut egui::Ui, lyrics: &Lyrics, video_id: &str, style: &Style) {
-    let size = style.size;
+    // The look's size where the panel has room for it (449 wide at 1280,
+    // as measured); in a smaller window smaller, so a line stays a few
+    // rows of words, not one word a row.
+    let size = style.size.min((ui.available_width() / 7.7).max(24.0));
     let line_height = size * LINE_SPACING;
     let pad_x = size * PAD_EM;
     let id = ui.id().with(("glassy-lyrics", video_id));

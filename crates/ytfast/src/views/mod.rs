@@ -30,10 +30,16 @@ use crate::theme::{self, PALETTE};
 /// The search box's ID, to focus it from a shortcut.
 pub const SEARCH_BOX: &str = "ytfast-search-box";
 
+/// How far from its foot a page dissolves into the background under a
+/// floating bar (Apple Music Refine), gone for the last fifth of it; half
+/// as far at its top.
+const EDGE_FADE: f32 = 48.0;
+
 pub fn show(app: &App, ui: &mut egui::Ui) {
     let (album_slot, wash_slot) = backdrop::paint(ui, ui.max_rect());
     app.backdrop_slot.set(Some(album_slot));
     app.page_backdrop.set(false);
+    app.backdrop_at_top.set(0.0);
     // Over everything: the edges that resize YTFast's own window frame
     // (none in full screen).
     if !app.fullscreen {
@@ -92,6 +98,30 @@ pub fn show(app: &App, ui: &mut egui::Ui) {
             );
             if open < 1.0 {
                 page::show(app, ui);
+                // Apple Music Refine: its search box and player bar float
+                // over the page with no edge of their own, so the page
+                // dissolves into the background at its foot and at its top
+                // (there only as far as no picture of the page's own lies
+                // under the bar) instead of ending on a line.
+                if theme::apple_refine() {
+                    let area = ui.max_rect();
+                    let clear = |_: egui::Pos2| 0.0;
+                    // With nothing playing there is no player bar: the
+                    // page runs to the window's foot as it is.
+                    if app.playback.entry.is_some() {
+                        let foot = egui::Rect::from_min_max(
+                            egui::pos2(area.left(), area.bottom() - EDGE_FADE),
+                            area.max,
+                        );
+                        crate::dynamic::fade(ui.painter(), foot, true, 1.0, &clear);
+                    }
+                    let top = egui::Rect::from_min_max(
+                        area.min,
+                        egui::pos2(area.right(), area.top() + EDGE_FADE / 2.0),
+                    );
+                    let plain = 1.0 - app.backdrop_at_top.get();
+                    crate::dynamic::fade(ui.painter(), top, false, plain, &clear);
+                }
             }
             // Premium: the playing song's colours, softly across the top
             // of a page without a background of its own, and all over
@@ -141,6 +171,19 @@ pub fn show(app: &App, ui: &mut egui::Ui) {
                     }
                 }
                 now_playing::show(app, &mut player);
+                // Apple Music Refine: Up next, the lyrics and Related
+                // dissolve over the floating player bar too, into the
+                // page's background under its veil.
+                if theme::apple_refine() {
+                    let foot = egui::Rect::from_min_max(
+                        egui::pos2(area.left(), area.bottom() - EDGE_FADE),
+                        area.max,
+                    );
+                    let painter = player.painter().with_clip_rect(rect.intersect(area));
+                    crate::dynamic::fade(&painter, foot, true, 1.0, &|at| {
+                        crate::better_lyrics::apple_refine_veil_at(rect, at.x)
+                    });
+                }
             }
             if !behind.is_empty() {
                 ui.ctx()
@@ -163,11 +206,67 @@ pub fn show(app: &App, ui: &mut egui::Ui) {
     dialogs::show(app, ui);
 }
 
+/// Apple Music Refine's short message: a pill of the look's glass with
+/// white words, 12 above the player bar's pill and on its middle line (the
+/// middle of what is right of the menu, where the search box stands too),
+/// coming and going as YouTube Music's but rising 24. (YouTube Music's own
+/// is a near-white box at the window's left, over the menu's glass.)
+fn refine_notice(app: &App, ui: &egui::Ui) {
+    let Some((text, at)) = &app.notice else {
+        return;
+    };
+    let elapsed = at.elapsed().as_secs_f32();
+    let coming = (elapsed / 0.3).min(1.0);
+    let going = ((elapsed - 3.0) / 0.3).clamp(0.0, 1.0);
+    if elapsed < 0.3 || elapsed > 3.0 {
+        ui.ctx().request_repaint();
+    } else {
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_secs_f32(3.0 - elapsed));
+    }
+    let shown = theme::bezier(0.25, 0.1, 0.25, 1.0, coming) * (1.0 - going);
+    if shown <= 0.0 {
+        return;
+    }
+    let screen = ui.ctx().content_rect();
+    let guide = if app.fullscreen {
+        0.0
+    } else {
+        sidebar::width(app)
+    };
+    let lift = if app.playback.entry.is_some() {
+        theme::player_bar_height()
+    } else {
+        12.0
+    };
+    let drop = 24.0 * (1.0 - shown);
+    egui::Area::new(egui::Id::new("notice"))
+        .order(egui::Order::Foreground)
+        .anchor(
+            egui::Align2::CENTER_BOTTOM,
+            egui::vec2(guide / 2.0, -lift - 12.0 + drop),
+        )
+        .interactable(false)
+        .show(ui.ctx(), |ui| {
+            ui.set_opacity(shown);
+            let widest = (screen.width() - guide - 96.0).max(240.0);
+            let words = theme::fit(ui, text, theme::medium(14.0), PALETTE.text, widest, 3);
+            let size = egui::vec2(words.size().x + 48.0, words.size().y.max(16.8) + 24.0);
+            let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+            crate::better_lyrics::apple_refine_notice(ui.painter(), rect);
+            ui.painter()
+                .galley(rect.min + egui::vec2(24.0, 12.0), words, PALETTE.text);
+        });
+}
+
 /// A short message ("Added to the queue") at the bottom left, just above
 /// the player bar, as YouTube Music shows its own.
 fn notice(app: &App, ui: &egui::Ui) {
     if theme::dynamic() {
         return dynamic::notice(app, ui);
+    }
+    if theme::apple_refine() {
+        return refine_notice(app, ui);
     }
     let Some((text, at)) = &app.notice else {
         return;

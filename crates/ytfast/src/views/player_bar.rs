@@ -131,17 +131,21 @@ pub fn show(app: &App, ui: &mut egui::Ui) {
                 let inner = bar.shrink2(vec2(24.0, 0.0));
                 let quarter = inner.width() / 4.0;
                 left_group(app, ui, inner);
-                let from = inner.left() + quarter.max(244.2);
+                // In a narrow window the buttons stand alone (168), the
+                // time left out, so the song keeps its name.
+                let from = inner.left() + quarter.max(if narrow { 168.0 } else { 244.2 });
                 let to = inner.right() - quarter.max(if narrow { 100.0 } else { 284.7 });
                 let expand = right_group(app, ui, inner, narrow);
                 refine_middle(app, ui, inner, from, to, entry);
-                // The song's line inside the pill: 11 above its foot, 3
-                // thick, as wide as the pill less 120, centred.
-                let half = (bar.width() - 120.0).max(0.0) / 2.0;
-                let y = bar.bottom() - 12.5;
+                // The song's line is the pill's own foot: its edge turns
+                // white as far as the song has played, between its round
+                // ends. (The theme's line lies 11 above the foot, through
+                // the artists' line and over the buttons' lower parts.)
+                let round = bar.height() / 2.0;
+                let y = bar.bottom() - 1.0;
                 track = Some(Rect::from_min_max(
-                    pos2(bar.center().x - half, y),
-                    pos2(bar.center().x + half, y),
+                    pos2(bar.left() + round, y),
+                    pos2(bar.right() - round, y),
                 ));
                 expand
             } else {
@@ -208,7 +212,7 @@ fn floating(ui: &egui::Ui) -> Rect {
 
 /// Apple Music Refine's player bar, a pill floating over the page (20 from
 /// the window's foot, 60 high, 92% of the area right of the menu, at most
-/// 1200, centred in it; `better_lyrics::APPLE_REFINE_PLAYER`). Returns its
+/// 1200, centred in it; `better_lyrics::APPLE_REFINE_GLASS`). Returns its
 /// rectangle.
 fn refine_floating(app: &App, ui: &egui::Ui) -> Rect {
     let panel = ui.max_rect();
@@ -227,7 +231,7 @@ fn refine_floating(app: &App, ui: &egui::Ui) -> Rect {
     // Under the player page, its veil carries on to the window's foot.
     crate::better_lyrics::apple_refine_veil_beside(app, ui.painter(), area);
     let pill = crate::better_lyrics::apple_refine_player_bar(area);
-    crate::better_lyrics::APPLE_REFINE_PLAYER.paint(ui.painter(), pill);
+    crate::better_lyrics::APPLE_REFINE_GLASS.paint(ui.painter(), pill);
     pill
 }
 
@@ -373,14 +377,21 @@ fn refine_middle(app: &App, ui: &mut egui::Ui, bar: Rect, from: f32, to: f32, en
         CornerRadius::same(10),
     );
     let menu_rect = Rect::from_min_size(pos2(to - 16.0 - 36.0, y - 18.0), Vec2::splat(36.0));
-    let mut x = menu_rect.left() - 8.0 - 74.5;
-    let likes_left = x;
-    likes(app, ui, &mut x, y, track);
+    let text_left = art.right() + 31.0;
+    // Like and dislike only where the song's name keeps 110 beside them
+    // (the menu has them too): in a small window the name comes first.
+    let likes_left = menu_rect.left() - 8.0 - 74.5;
+    let likes_left = if likes_left - 8.0 - text_left >= 110.0 {
+        let mut x = likes_left;
+        likes(app, ui, &mut x, y, track);
+        likes_left
+    } else {
+        menu_rect.left()
+    };
     let (color, size) = soft();
     let more = bar_button(ui, menu_rect, Icon::MoreVertical, size, 36.0, color, "More");
     theme::menu_popup(&more).show(|ui| widgets::song_menu(app, ui, track, widgets::Place::Playing));
 
-    let text_left = art.right() + 31.0;
     let words = (likes_left - 8.0 - text_left).max(0.0);
     let (line, line_color) = match &app.playback.state {
         PlayState::Preparing => ("Getting the song ready...".to_string(), PALETTE.secondary),
@@ -522,8 +533,11 @@ fn left_group(app: &App, ui: &mut egui::Ui, bar: Rect) -> f32 {
         return bar.right();
     }
     // "0:00 / 4:38", 12/400 #aaa, 8 after next (and its margin of 4).
+    // Apple Music Refine leaves it out in a narrow window: its pill is
+    // too short there for the time and the song's name.
+    let timed = !(theme::apple_refine() && ui.ctx().content_rect().width() < NARROW);
     let mut x = next.right() + 4.0 + 8.0;
-    if app.shown_length() > 0.0 {
+    if timed && app.shown_length() > 0.0 {
         let time = format!(
             "{} / {}",
             theme::clock(app.shown_position()),
@@ -539,7 +553,7 @@ fn left_group(app: &App, ui: &mut egui::Ui, bar: Rect) -> f32 {
         x = at.right();
     }
     // YTFast's own words, which YouTube Music has no place for.
-    if app.demo {
+    if timed && app.demo {
         let at = ui.painter().text(
             pos2(x + 8.0, y),
             Align2::LEFT_CENTER,
@@ -1098,8 +1112,9 @@ fn progress_line(app: &App, ui: &mut egui::Ui, bar: Rect) {
     // the pointer) and rounded, on white@0.16; its knob shows only under
     // the pointer.
     let premium = theme::premium();
-    // Apple Music Refine: `bar` is the line too, 3 thick, white on
-    // white@0.15, a white knob only under the pointer.
+    // Apple Music Refine: `bar` is the line too, on the pill's lower edge
+    // (which is its track): 2 thick, white, 3 and a white knob under the
+    // pointer.
     let refine = theme::apple_refine();
     let (red, pink) = if premium {
         (PALETTE.accent, PALETTE.accent)
@@ -1130,7 +1145,10 @@ fn progress_line(app: &App, ui: &mut egui::Ui, bar: Rect) {
     } else {
         bar.top() + 1.0
     };
-    let (above, below) = if premium || refine {
+    let (above, below) = if refine {
+        // Clear of the buttons, which end 10 above the pill's foot.
+        (8.0, 6.0)
+    } else if premium {
         (10.0, 10.0)
     } else {
         (15.0, 17.0)
@@ -1162,7 +1180,8 @@ fn progress_line(app: &App, ui: &mut egui::Ui, bar: Rect) {
     };
     let painter = ui.ctx().layer_painter(layer);
     let half = match (premium, hovered) {
-        _ if refine => 1.5,
+        _ if refine && hovered => 1.5,
+        _ if refine => 1.0,
         (true, true) => 3.0,
         (true, false) => 2.0,
         (false, true) => 2.0,
@@ -1173,7 +1192,7 @@ fn progress_line(app: &App, ui: &mut egui::Ui, bar: Rect) {
         pos2(bar.right(), centre + half),
     );
     if refine {
-        painter.rect_filled(line, CornerRadius::same(2), Color32::from_white_alpha(38));
+        // The pill's edge is the track.
     } else if premium {
         // A track that can be seen: white@0.18.
         painter.rect_filled(line, CornerRadius::same(3), Color32::from_white_alpha(46));
