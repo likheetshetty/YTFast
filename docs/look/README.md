@@ -15,6 +15,12 @@ This folder is how that work is done.
   buttons by name, takes pictures, and checks CPU and memory (Windows).
   `YTFAST_DEMO_COVERS` (dark, bright or pale) changes the demo's covers,
   to see a look's background with each kind.
+- `tools/look/window.ps1`: a picture of the installed YTFast's own
+  window as the owner has it now, taken without a press, a key or the
+  focus (Windows). Look there first when the owner says something looks
+  wrong: they see their own window (maximised, 1707 by 1019 points, their
+  covers), not the demo at 1280 by 820. The picture shows their account;
+  it stays in `target\look\real`.
 
 Kept on this computer only (in `target/look/`, which git ignores, so it
 is never committed): `ytm/ytmusic.css` (YouTube Music's own stylesheet),

@@ -933,6 +933,14 @@ Paolino), as `audio.rs` does.
   in YouTube Music's look (it saves no settings); Settings' look buttons
   ("YouTube Music", "Premium", "Dynamic Background", "Apple Music
   Refine", "Glassy Blur") can be pressed by name.
+- The owner's own YTFast can be looked at without touching it:
+  `tools/look/window.ps1` saves a picture of the installed copy's window
+  as it is (`PrintWindow`: no press, no key, no focus), in
+  `target\look\real`. It shows their account (their playlists, the song
+  playing), so it goes to nobody but the owner. Look there first when the
+  owner says something looks wrong: what they see is that window
+  (maximised, 1707 by 1019 points), and 1.13.1's Apple Music Refine was
+  wrong only there (its top bar began in the middle of the menu).
 - On the owner's Mac, build and install with
   `packaging/macos/install.sh`. It puts YTFast in Applications, signed
   with that Mac's own fixed signature ("YTFast Local Signing", kept in the
