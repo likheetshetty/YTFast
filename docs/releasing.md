@@ -17,6 +17,23 @@ owner's Windows laptop only:
 
     %APPDATA%\YTFast-release\update-signing-key.hex
 
+That is where an assistant's session in the Claude desktop app sees it.
+The file itself is in that app's private storage, as it was made from
+such a session (AGENTS.md, "Where things can be tested"):
+
+    %LOCALAPPDATA%\Packages\Claude_pzs8sxrjxfjjc\LocalCache\Roaming\YTFast-release\update-signing-key.hex
+
+Windows deletes that storage when the Claude app is uninstalled or reset
+(an update of the Claude app keeps it). The real `%APPDATA%\YTFast-release`
+holds the key only once the owner has copied it there: on 12 November
+2026 File Explorer showed no such folder, and the owner was told how. A
+program started anywhere else (a terminal, another assistant) sees only
+the real folder. If it finds no key there, the key is not lost: never
+make a new one then, ask the owner. `ytfast-release public <key file>`
+must print the app's public half
+(`crates/ytfast/assets/update-public-key.hex`; checked on 12 November
+2026: the same); `pack` does not check that.
+
 It never goes in the repository, a release, a chat or a log. Keep a copy
 somewhere safe (a password manager, a USB stick): without it, no update can
 be signed for the copies already out there, and everyone would have to

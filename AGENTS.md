@@ -2211,7 +2211,12 @@ its own stale copy of that file. YTFast's log line for an unreachable
 copy (`instance::reachable`) cannot see this, as the copy reads its own
 address. No change to the app. Left to do, if the owner wants it: a
 launch that gets no answer from the copy running says so, in place of
-ending without a word.
+ending without a word. Found with it: the release signing key is only in
+that private storage, never in the real `%APPDATA%\YTFast-release` (the
+owner looked: no such folder), as every release was made from such a
+session; its public half is the app's. The owner was told how to copy it
+to the real folder and to keep a copy off the laptop (docs/releasing.md,
+"The signing key").
 
 Where the look still differs from YouTube Music's (the rest is in
 `docs/look/gaps.md`): YouTube Sans is not shipped (Roboto Bold stands in);
