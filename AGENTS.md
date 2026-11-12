@@ -959,6 +959,25 @@ Paolino), as `audio.rs` does.
   owner says something looks wrong: what they see is that window
   (maximised, 1707 by 1019 points), and 1.13.1's Apple Music Refine was
   wrong only there (its top bar began in the middle of the menu).
+- On the owner's Windows laptop, never start the installed YTFast from
+  an assistant's session in the Claude desktop app. That app is a
+  packaged app: a program started from its session writes some new files
+  under `%LOCALAPPDATA%` into Claude's own storage
+  (`Packages\Claude_...\LocalCache`), and reads a private copy before the
+  real file. A YTFast started there holds the real lock of its slot but
+  publishes its address for other launches (`instance.key`) in that
+  private storage, where the owner's taskbar and Start menu cannot read
+  it: their click finds YTFast running, gets no answer for 3 s, and ends
+  without a window or a word (12 November 2026, "I can't open the app";
+  the owner also has "Keep playing when closed" off, so a copy without a
+  window is nothing they ever make). After replacing the installed
+  program, leave it closed: the owner opens it. Before a `--quit` from
+  such a session, delete a private copy of the address left there
+  (`...\LocalCache\Local\io.github.likheet.ytfast\data\instance\instance.key`),
+  or the request goes to a copy that ended long ago. A demo started
+  through Explorer runs outside that storage, does not see the demo
+  running, and opens a second one on the screen: start the demo only
+  with the script.
 - On the owner's Mac, build and install with
   `packaging/macos/install.sh`. It puts YTFast in Applications, signed
   with that Mac's own fixed signature ("YTFast Local Signing", kept in the
@@ -2175,6 +2194,24 @@ in 1.14.0 as in 1.14.1 and in every look, on the window's thread and one
 without a name (the graphics driver's, by all that could be told): not
 more frames, and nothing in the log. With the screen asleep each frame
 seems to cost up to 25 ms there; not measured with the screen on.
+
+Then (12 November 2026, afternoon), from the owner: "Why can't I open the
+app? ... I get the loading symbol, and nothing loads." Nothing was wrong
+with the program: the copy installed that morning had been started,
+without its window, from the assistant's session in the Claude desktop
+app, and its address for other launches went to that app's private
+storage (above, "Where things can be tested"). The owner's click on the
+taskbar found it running and could not reach it. Shown with the demo: a
+hidden copy started from the session, then a start through a shortcut,
+opened a second copy; with the private address file gone, the session
+read the real one, of the copy the owner had started. This is also why,
+on 11 and 12 November, a YTFast running "held its slot while the slot's
+file named a port nobody listened on" (1.14.0, above): the session read
+its own stale copy of that file. YTFast's log line for an unreachable
+copy (`instance::reachable`) cannot see this, as the copy reads its own
+address. No change to the app. Left to do, if the owner wants it: a
+launch that gets no answer from the copy running says so, in place of
+ending without a word.
 
 Where the look still differs from YouTube Music's (the rest is in
 `docs/look/gaps.md`): YouTube Sans is not shipped (Roboto Bold stands in);
