@@ -736,6 +736,10 @@ Paolino), as `audio.rs` does.
   in its notes, so `main.rs` keeps that library to warnings, even with
   `--verbose`.
 - Never ask the owner to paste cookies or a cookies.txt file into a chat.
+- The release signing key is the owner's alone (docs/releasing.md). Their
+  copy sits in the project folder (`YTFast-releases/`, ignored by git):
+  never read, print, search in, copy, move or commit it, and never loosen
+  its rules in `.gitignore`. Only `ytfast-release` is given its path.
 
 ### Talking to YouTube
 
@@ -2214,9 +2218,12 @@ launch that gets no answer from the copy running says so, in place of
 ending without a word. Found with it: the release signing key is only in
 that private storage, never in the real `%APPDATA%\YTFast-release` (the
 owner looked: no such folder), as every release was made from such a
-session; its public half is the app's. The owner was told how to copy it
-to the real folder and to keep a copy off the laptop (docs/releasing.md,
-"The signing key").
+session; its public half is the app's. The owner then put a copy in the
+project folder (`YTFast-releases/`, the same file by its checksum), which
+git ignores from then on with any file of the key's name (`.gitignore`;
+tested: `git add` refuses it, and adding everything takes none of it). A
+copy off the laptop is still theirs to make (docs/releasing.md, "The
+signing key").
 
 Where the look still differs from YouTube Music's (the rest is in
 `docs/look/gaps.md`): YouTube Sans is not shipped (Roboto Bold stands in);

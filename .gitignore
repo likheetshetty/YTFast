@@ -7,6 +7,11 @@ cookies.txt
 *.cookies
 *cookie*.json
 
+# The release signing key must never be committed (docs/releasing.md):
+# the owner's copy in this folder, and any file with the key's name.
+/YTFast-releases/
+*signing-key*
+
 # Reports from the check program stay on your computer unless you choose
 # to share one.
 ytfast-check-report*.txt

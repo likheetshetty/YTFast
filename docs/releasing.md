@@ -24,13 +24,21 @@ such a session (AGENTS.md, "Where things can be tested"):
     %LOCALAPPDATA%\Packages\Claude_pzs8sxrjxfjjc\LocalCache\Roaming\YTFast-release\update-signing-key.hex
 
 Windows deletes that storage when the Claude app is uninstalled or reset
-(an update of the Claude app keeps it). The real `%APPDATA%\YTFast-release`
-holds the key only once the owner has copied it there: on 12 November
-2026 File Explorer showed no such folder, and the owner was told how. A
-program started anywhere else (a terminal, another assistant) sees only
-the real folder. If it finds no key there, the key is not lost: never
-make a new one then, ask the owner. `ytfast-release public <key file>`
-must print the app's public half
+(an update of the Claude app keeps it). So the owner keeps a copy in the
+project folder, from 12 November 2026 (the same file, by its checksum):
+
+    YTFast-releases/update-signing-key.hex
+
+Git ignores that folder, and any file with the key's name wherever it is
+(`.gitignore`). Never loosen those rules, never `git add -f` the file,
+and never read, print, search in, copy or move it; `git clean -x` would
+delete it. Only `ytfast-release` is given its path. Whether the real
+`%APPDATA%\YTFast-release` holds the key too is the owner's to say (File
+Explorer showed no such folder earlier that day). A program started
+outside the Claude app (a terminal, another assistant) sees only the
+real folder: if it finds no key there, the key is not lost, and the copy
+in the project folder is the one to use. Never make a new key then.
+`ytfast-release public <key file>` must print the app's public half
 (`crates/ytfast/assets/update-public-key.hex`; checked on 12 November
 2026: the same); `pack` does not check that.
 

@@ -21,9 +21,10 @@ The release signing key is only on the Windows laptop
 (`%APPDATA%\YTFast-release\update-signing-key.hex`). Never ask for it in a
 chat, and never copy it anywhere yourself. A session in the Claude desktop
 app sees it there; the file itself is in that app's private storage, so a
-session of another program may find no key. It is not lost then, and a
-new one must never be made ([releasing.md](releasing.md), "The signing
-key").
+session of another program may find no key there. It is not lost then:
+the owner keeps a copy in the project folder (`YTFast-releases/`, ignored
+by git; never read, move or commit it), and a new key must never be made
+([releasing.md](releasing.md), "The signing key").
 
 ## 2. Start from GitHub's main
 
