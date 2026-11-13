@@ -213,23 +213,6 @@ pub fn big_picture(
     }
 }
 
-/// [`big_picture`], with the quiet placeholder of [`cover`] in its shape
-/// until it arrives.
-pub fn big_cover(
-    app: &App,
-    ui: &egui::Ui,
-    rect: Rect,
-    thumb: Option<&Thumb>,
-    radius: CornerRadius,
-) {
-    if !big_picture(app, ui, rect, thumb, radius) {
-        let place = shape_in(rect, thumb);
-        ui.painter().rect_filled(place, radius, PALETTE.surface);
-        let icon = place.width().min(place.height()) * 0.35;
-        theme::paint_icon(ui, Icon::Music, place, icon, PALETTE.faint);
-    }
-}
-
 /// Where a picture of `thumb`'s shape shows whole in `rect`, as YouTube
 /// said it is: for its placeholder, before it arrives.
 pub fn shape_in(rect: Rect, thumb: Option<&Thumb>) -> Rect {
@@ -343,10 +326,11 @@ pub enum Under {
 }
 
 impl Row {
-    /// The same rows in the theme being drawn: Dynamic Background's are
-    /// YouTube Music's sizes in its own corners. Premium: corners 8 and no
-    /// hairlines between them; an album's and a playlist's songs closer
-    /// together and lit under the pointer; a shelf's songs taller and apart.
+    /// The same rows in the look being drawn: every size and place is
+    /// YouTube Music's in every look; a look changes a row's corners, its
+    /// hairline and its fill under the pointer. Dynamic Background: its
+    /// own corners. Premium: covers' corners 8, no hairlines between rows,
+    /// and an album's and a playlist's songs lit under the pointer.
     pub fn themed(self) -> Self {
         if theme::dynamic() {
             return super::dynamic::row(self);
@@ -359,29 +343,8 @@ impl Row {
             line: false,
             ..self
         };
-        // Up next: the covers larger (48, r 6), the rows 64 high.
-        if self == Self::QUEUE {
-            row = Self {
-                height: 64.0,
-                gap: 2.0,
-                art: 48.0,
-                corner: 6,
-                art_gap: 14.0,
-                ..row
-            };
-        }
         if self == Self::LIST || self == Self::PLAYLIST {
-            row.text_gap = 4.0;
             row.hover = ROW_HOVER;
-        } else if self == Self::SHELF {
-            row = Self {
-                height: 60.0,
-                gap: 4.0,
-                art: 40.0,
-                art_gap: 16.0,
-                line: false,
-                ..row
-            };
         }
         row
     }
@@ -812,26 +775,7 @@ pub fn track_row_in(
             // What darkens the cover has the cover's corners as drawn.
             let radius = drawn_radius(art, radius);
             // Darkened by black at 80% (measured), with the play icon 24.
-            // Premium keeps the cover in sight (black at 35%) with a white
-            // disc and its mark on it, as YouTube Music marks a song under
-            // the pointer; bars while the song sounds.
-            if theme::premium() && (playing || (hovered && playable)) {
-                ui.painter()
-                    .rect_filled(art, radius, Color32::from_black_alpha(90));
-                if playing && sounding && !hovered {
-                    paint_bars(ui, art.center());
-                } else {
-                    let icon = if playing && sounding {
-                        Icon::Pause
-                    } else {
-                        Icon::Play
-                    };
-                    let disc = (art.width() * 0.3).max(11.0);
-                    ui.painter().circle_filled(art.center(), disc, PALETTE.text);
-                    let spot = Rect::from_center_size(art.center(), Vec2::splat(disc * 2.0));
-                    theme::paint_icon(ui, icon, spot, disc * 1.1, Color32::BLACK);
-                }
-            } else if playing || (hovered && playable) {
+            if playing || (hovered && playable) {
                 ui.painter()
                     .rect_filled(art, radius, Color32::from_black_alpha(204));
                 if playing {
@@ -1716,11 +1660,10 @@ pub fn card_with_text(app: &App, ui: &mut egui::Ui, card: &Card, size: f32, text
     }
     // A song's or a video's card: a play icon 48 in the middle, without a
     // disc, shown also without the pointer, as YouTube Music says
-    // (`play_centered`; measured signed in, 8 November 2026). Premium, a
-    // look of YTFast's own, keeps its button at the corner, and so do
-    // Dynamic Background and Glassy Blur (the theme's "Big Persistent Play
-    // Button To Small": 40, 12 from the corner, shown under the pointer).
-    let always = card.look.play_centered && !theme::premium() && !theme::dynamic();
+    // (`play_centered`; measured signed in, 8 November 2026), in every
+    // look. (Until 1.15.0 Premium, Dynamic Background and Glassy Blur had
+    // a small button at the corner in its place, under the pointer only.)
+    let always = card.look.play_centered;
     let centered = card.look.wide || always;
     let shown = if always { 1.0 } else { lit };
     if centered && shown > 0.0 && card.play.is_some() && !card.round {

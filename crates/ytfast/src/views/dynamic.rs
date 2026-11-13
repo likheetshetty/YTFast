@@ -1,22 +1,17 @@
-//! The Dynamic Background theme's own screens and sizes (see
-//! `crate::dynamic` for the background, the glass and the buttons): the
-//! player page with Better Lyrics' lyrics as the theme sets them, toasts,
-//! and the rows, covers and buttons that differ from YouTube Music's.
-//! Everything is measured from music.youtube.com wearing the theme, 1280
-//! wide.
+//! What the Dynamic Background theme draws its own way (see
+//! `crate::dynamic` for the background, the glass and the buttons): Better
+//! Lyrics' lyrics as the theme sets them, and the corners, fills and shades
+//! of rows, covers and buttons. Every part stands where YouTube Music's
+//! look has it, at the same size. Measured from music.youtube.com wearing
+//! the theme, 1280 wide.
 
-use egui::{
-    Align2, Color32, CornerRadius, Layout, Rect, Sense, Shape, TextureId, UiBuilder, Vec2, pos2,
-    vec2,
-};
+use egui::{Color32, CornerRadius, Rect, Sense, Shape, TextureId, pos2, vec2};
 
-use crate::app::{Action, App, NpTab, PlayState};
-use crate::dynamic::{self, SHADOW};
-use crate::lyrics::{Lyrics, State};
-use crate::queue::Entry;
+use crate::app::{Action, App};
+use crate::dynamic;
+use crate::lyrics::Lyrics;
 use crate::theme::{self, Icon, PALETTE};
 use crate::views::widgets::Row;
-use crate::views::{page, queue_panel, video, widgets};
 
 /// The theme's song rows: the same sizes and places as YouTube Music's (so
 /// nothing moves when the look changes), covers r 4 and no hairlines
@@ -256,260 +251,6 @@ pub fn picture_in_rows(
     Some(Shape::mesh(mesh))
 }
 
-/// A short message ("Added to the queue") at the bottom left, just above
-/// the player bar: glass, corners 12, the theme's shadow, white words
-/// (`tp-yt-paper-toast` in the theme), coming and going as YouTube Music's.
-pub fn notice(app: &App, ui: &egui::Ui) {
-    let Some((text, at)) = &app.notice else {
-        return;
-    };
-    let elapsed = at.elapsed().as_secs_f32();
-    let coming = (elapsed / 0.3).min(1.0);
-    let going = ((elapsed - 3.0) / 0.3).clamp(0.0, 1.0);
-    if elapsed < 0.3 || elapsed > 3.0 {
-        ui.ctx().request_repaint();
-    } else {
-        ui.ctx()
-            .request_repaint_after(std::time::Duration::from_secs_f32(3.0 - elapsed));
-    }
-    let shown = theme::bezier(0.25, 0.1, 0.25, 1.0, coming) * (1.0 - going);
-    if shown <= 0.0 {
-        return;
-    }
-    let lift = if app.playback.entry.is_some() {
-        theme::player_bar_height()
-    } else {
-        12.0
-    };
-    let drop = 100.0 * (1.0 - shown);
-    egui::Area::new(egui::Id::new("notice"))
-        .order(egui::Order::Foreground)
-        .anchor(Align2::LEFT_BOTTOM, vec2(12.0, -lift + drop))
-        .interactable(false)
-        .show(ui.ctx(), |ui| {
-            ui.set_opacity(shown);
-            let widest = (ui.ctx().content_rect().width() - 24.0 - 48.0).max(240.0);
-            let words = theme::fit(ui, text, theme::regular(14.0), PALETTE.text, widest, 3);
-            let width = words.size().x.max(240.0);
-            let size = vec2(width + 48.0, words.size().y.max(16.8) + 32.0);
-            let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
-            let corners = CornerRadius::same(dynamic::RADIUS_PANEL);
-            ui.painter().add(SHADOW.as_shape(rect, corners));
-            dynamic::glass(ui.painter(), rect, corners);
-            ui.painter()
-                .galley(rect.min + vec2(24.0, 16.0), words, PALETTE.text);
-        });
-}
-
-/// The player page: the background again (it rises over the page without
-/// a seam), the cover at most 400 (corners 20, the theme's shadow) on the
-/// left, and the tabs Up next, Lyrics and Related on the right, with Better
-/// Lyrics' lyrics as the theme sets them.
-pub fn player_page(app: &App, ui: &mut egui::Ui) {
-    let area = ui.max_rect();
-    dynamic::paint_again(ui.painter(), area);
-    let Some(entry) = &app.playback.entry else {
-        ui.painter().text(
-            area.center(),
-            Align2::CENTER_CENTER,
-            "Play something to see it here.",
-            theme::regular(16.0),
-            PALETTE.secondary,
-        );
-        return;
-    };
-    // The page fades in as it rises (`open-playerpage`).
-    let open =
-        ui.ctx()
-            .animate_bool_with_time(egui::Id::new("player-page-open"), app.now_playing, 0.3);
-    ui.set_opacity(open.max(0.0));
-    // Glassy Blur: this background, with its own cover, tabs and lyrics.
-    if theme::glassy_blur() {
-        return super::glassy::page(app, ui, entry);
-    }
-
-    // The same places as every look's: the Song and Video switch at the
-    // top, and under it the cover (as large as YouTube Music's; any in full
-    // screen) or the video in its place, with the theme's corners and
-    // shadow.
-    let places = super::now_playing::places(ui.ctx().content_rect().width(), area, app.fullscreen);
-    let panel = places.panel;
-    let largest = if app.fullscreen { f32::INFINITY } else { 800.0 };
-    let corners = CornerRadius::same(dynamic::RADIUS_ART_LG);
-    video::switch(app, ui, places.switch);
-    if video::shown(app) {
-        let place = super::now_playing::video_in(places.room);
-        ui.painter().add(SHADOW.as_shape(place, corners));
-        video::paint(app, ui, place, corners);
-        cover_click(app, ui, place);
-    } else {
-        // A fan's video's still shows whole in the square, its shadow
-        // under the picture.
-        let art = super::now_playing::cover_in(places.room, largest);
-        let thumb = entry.track.thumbnail.as_ref();
-        let place = widgets::shape_in(art, thumb);
-        ui.painter().add(SHADOW.as_shape(place, corners));
-        if !widgets::big_picture(app, ui, art, thumb, corners) {
-            ui.painter().rect_filled(place, corners, PALETTE.thumb);
-        }
-        cover_click(app, ui, art);
-        video::note(app, ui, art);
-    }
-
-    let mut ui = ui.new_child(
-        UiBuilder::new()
-            .max_rect(panel)
-            .layout(Layout::top_down(egui::Align::Min)),
-    );
-    ui.spacing_mut().item_spacing.y = 0.0;
-    tabs(app, &mut ui, entry);
-    match app.np_tab {
-        NpTab::UpNext => queue_panel::list(app, &mut ui),
-        NpTab::Lyrics => lyrics(app, &mut ui, entry),
-        NpTab::Related => related(app, &mut ui, entry),
-    }
-}
-
-/// A click on the cover pauses and plays again, and shows what it did: a
-/// disc with the icon, growing as it fades over 0.5 s.
-pub(super) fn cover_click(app: &App, ui: &egui::Ui, art: Rect) {
-    let sounding = app.playback.state == PlayState::Playing && !app.audio_status.paused;
-    let id = ui.id().with("cover");
-    let response = ui.interact(art, id, Sense::click());
-    response.widget_info(|| {
-        let name = if sounding { "Pause" } else { "Play" };
-        egui::WidgetInfo::labeled(egui::WidgetType::Button, true, name)
-    });
-    let now = ui.input(|i| i.time);
-    if response.clicked() {
-        app.act(Action::TogglePause);
-        ui.data_mut(|d| d.insert_temp(id.with("bezel"), (now, sounding)));
-    }
-    let Some((since, paused)) = ui.data(|d| d.get_temp::<(f64, bool)>(id.with("bezel"))) else {
-        return;
-    };
-    let t = ((now - since) / 0.5) as f32;
-    if t >= 1.0 {
-        ui.data_mut(|d| d.remove::<(f64, bool)>(id.with("bezel")));
-        return;
-    }
-    ui.ctx().request_repaint();
-    let grow = 1.0 + t;
-    let fade = 1.0 - t;
-    ui.painter().circle_filled(
-        art.center(),
-        26.0 * grow,
-        Color32::from_black_alpha((77.0 * fade) as u8),
-    );
-    let icon = if paused { Icon::Pause } else { Icon::Play };
-    theme::paint_icon(
-        ui,
-        icon,
-        Rect::from_center_size(art.center(), Vec2::splat(52.0 * grow)),
-        36.0 * grow,
-        Color32::from_white_alpha((255.0 * fade) as u8),
-    );
-}
-
-/// UP NEXT, LYRICS, RELATED: capitals 14/500, all white, in a row 48 high
-/// over a white@0.10 hairline; the chosen one's white line, 1 thick,
-/// slides to it (0.15 s). Lyrics at 25% when the song has none.
-fn tabs(app: &App, ui: &mut egui::Ui, entry: &Entry) {
-    let (bar, _) = ui.allocate_exact_size(vec2(ui.available_width(), 49.0), Sense::hover());
-    ui.painter().hline(
-        bar.x_range(),
-        bar.top() + 48.5,
-        egui::Stroke::new(1.0, PALETTE.outline),
-    );
-    let no_lyrics = matches!(app.lyrics.get(&entry.track.video_id), Some(State::Missing));
-    let mut x = bar.left();
-    let mut line = None;
-    for (tab, name) in [
-        (NpTab::UpNext, "UP NEXT"),
-        (NpTab::Lyrics, "LYRICS"),
-        (NpTab::Related, "RELATED"),
-    ] {
-        let chosen = app.np_tab == tab;
-        let enabled = !(tab == NpTab::Lyrics && no_lyrics) || chosen;
-        let color = if enabled {
-            PALETTE.text
-        } else {
-            Color32::from_white_alpha(64)
-        };
-        let words = ui
-            .painter()
-            .layout_no_wrap(name.to_string(), theme::medium(14.0), color);
-        let rect = Rect::from_min_size(pos2(x, bar.top()), vec2(words.size().x + 24.0, 48.0));
-        x = rect.right();
-        let sense = if enabled {
-            Sense::click()
-        } else {
-            Sense::hover()
-        };
-        let response = ui.interact(rect, ui.id().with(("tab", name)), sense);
-        response.widget_info(|| {
-            egui::WidgetInfo::selected(egui::WidgetType::Button, enabled, chosen, name)
-        });
-        if response.hovered() && enabled {
-            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-        }
-        ui.painter().galley_with_override_text_color(
-            rect.center() - words.size() / 2.0,
-            words,
-            color,
-        );
-        if chosen {
-            line = Some(rect.x_range());
-        }
-        if enabled && response.clicked() {
-            app.act(Action::NowPlayingTab(tab));
-        }
-    }
-    if let Some(range) = line {
-        let ctx = ui.ctx();
-        let id = ui.id().with("tab-line");
-        let left = ctx.animate_value_with_time(id.with("left"), range.min, 0.15);
-        let right = ctx.animate_value_with_time(id.with("right"), range.max, 0.15);
-        ui.painter().hline(
-            left..=right,
-            bar.top() + 47.5,
-            egui::Stroke::new(1.0, PALETTE.text),
-        );
-    }
-}
-
-fn lyrics(app: &App, ui: &mut egui::Ui, entry: &Entry) {
-    match app.lyrics.get(&entry.track.video_id) {
-        None | Some(State::Loading) => {
-            ui.add_space(48.0);
-            ui.horizontal(|ui| {
-                ui.add_space(10.0);
-                ui.add(egui::Spinner::new().size(22.0).color(PALETTE.secondary));
-                ui.add_space(12.0);
-                theme::label(
-                    ui,
-                    "Searching for lyrics",
-                    theme::medium(20.0),
-                    PALETTE.secondary,
-                );
-            });
-        }
-        Some(State::Missing) => {
-            ui.add_space(48.0);
-            ui.horizontal(|ui| {
-                ui.add_space(10.0);
-                theme::label(
-                    ui,
-                    "No lyrics found",
-                    theme::medium(20.0),
-                    PALETTE.secondary,
-                );
-            });
-        }
-        Some(State::Ready(lyrics)) => lines(app, ui, lyrics, &entry.track.video_id),
-    }
-}
-
 /// How bright a line is (white at this much): the one being sung, the
 /// next (`blyrics--pre-animating`), and the others (`color: 0.3`, the
 /// ones already sung at `opacity: 0.4` of that).
@@ -535,7 +276,7 @@ const BLURRED: f32 = 1.0;
 /// a third of the way down, gliding there (`lyric_lines::Follower`). A
 /// click on a line jumps there; the pointer on a line lights it. Under each line, with
 /// Translate on, it in Latin letters and in English.
-fn lines(app: &App, ui: &mut egui::Ui, lyrics: &Lyrics, video_id: &str) {
+pub(super) fn lines(app: &App, ui: &mut egui::Ui, lyrics: &Lyrics, video_id: &str) {
     let id = ui.id().with(("lyrics", video_id));
     let now = ui.input(|i| i.time);
     // Timed to the song: while its video plays, by YouTube's map.
@@ -738,38 +479,6 @@ fn soft_text(
         let radius = if k % 2 == 0 { reach } else { reach * 0.5 };
         let offset = vec2(angle.cos(), angle.sin()) * radius;
         painter.galley_with_override_text_color(at + offset, galley.clone(), white(each));
-    }
-}
-
-pub(super) fn related(app: &App, ui: &mut egui::Ui, entry: &Entry) {
-    match app.related.get(&entry.track.video_id) {
-        Some(crate::app::Loadable::Ready(found)) => {
-            // Songs played from here start a queue of their own.
-            let route = crate::backend::Route::Browse {
-                id: format!("related-{}", entry.track.video_id),
-                params: None,
-            };
-            egui::ScrollArea::vertical()
-                .id_salt(("related", &entry.track.video_id))
-                .auto_shrink([false, false])
-                .show(ui, |ui| {
-                    ui.spacing_mut().item_spacing.y = 0.0;
-                    page::sections(app, ui, &route, found, &page::Look::PANEL);
-                    ui.add_space(32.0);
-                });
-        }
-        Some(crate::app::Loadable::Failed(message)) => {
-            ui.add_space(64.0);
-            ui.vertical_centered(|ui| {
-                theme::label(ui, message, theme::regular(16.0), PALETTE.secondary);
-            });
-        }
-        _ => {
-            ui.add_space(64.0);
-            ui.vertical_centered(|ui| {
-                ui.add(egui::Spinner::new().size(28.0).color(PALETTE.secondary));
-            });
-        }
     }
 }
 

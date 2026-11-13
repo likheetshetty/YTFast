@@ -86,60 +86,64 @@ there, not in `App::ui`.
   margins, colours). Do not round or "tidy" them; to change a screen,
   open the real one, measure it (the page's computed styles), then check
   the result in `--demo` beside it.
-- **Better Lyrics' looks are the look under them plus their CSS.**
-  Apple Music Refine and Darky (`better_lyrics.rs`) keep YouTube Music's
-  code and places and draw only what their CSS changes, behind
-  `theme::apple_refine()` and `theme::darky()`. Apple Music Refine's
-  moving background is Dynamic Background's engine in its own colours
-  (`dynamic::Wash`), and its player page is Glassy Blur's code with its
-  own sizes (`views/glassy.rs`, `Style`); their lyrics break lines as
-  Chrome does (`lyric_lines::layout_as_browser`). Apple Music Refine is
-  no longer one to one: the owner found the theme's dark top capsule out
-  of place and its menu's entries too small, so since 1.13.2 its top bar,
-  its menu's sizes, its glass, its messages and its pages' edges are
-  YTFast's own, on one middle line (`theme::centring_room`,
-  `topbar::refine_field`, `better_lyrics::apple_refine_player_bar`):
-  judge it by eye in the demo, not against the theme. Darky is drawn but
-  not offered in Settings (`Theme::OFFERED`) until it is done again.
-  Glassy Blur's CSS
-  carries Dynamic Background's theme, so it is drawn on that look's code
-  (`theme::dynamic()` holds for it too; `theme::glassy_blur()` for its
-  own parts, `views/glassy.rs`): a check of `theme::glassy()` made after
-  `theme::dynamic()` reaches Darky only. A theme's `style.rics` may use
-  Better Lyrics' rics language (variables, `@if`, nesting): compile it as
-  Better Lyrics does (rics, its version in Better Lyrics'
-  `package-lock.json`) before measuring, never paste it raw; then add it
-  with Better Lyrics' own CSS (`public/css/ytmusic/*`, `blyrics/*`, and
-  `@braccato/core`'s `dist/styles`) to music.youtube.com and measure there
-  (`docs/look/better-lyrics-themes.md`). Their window can be clear, so
-  dark words on white use `PALETTE.ink`, never `PALETTE.window`. A clear
-  colour hides nothing: never paint `PALETTE.window` to cover part of a
-  shape (Explore's mood buttons showed whole in their stripe's colour in
-  Apple Music Refine: cut the shape to its part with a clip instead), and
-  whatever lies over a page (a dialog, a menu, a bar) needs a fill that
-  can be seen in every look (until 1.14.0 Apple Music Refine's panel
-  colour was clear, and its dialogs' words lay on the page's): look at a
-  dialog and a menu in each look after changing either.
-- **Three looks, two layouts.** YouTube Music's look and Dynamic
-  Background put every part in the same place at the same size and
-  differ only in colours, corners, glass and fonts (the owner's brother
-  found things moving when the look changed);
-  `dynamic_background_puts_things_where_youtube_music_does` (`app.rs`)
-  checks every named part of nine screens at three window sizes.
-  Dynamic Background's drawing sits behind `theme::dynamic()`, its player
-  page and lyrics in `views/dynamic.rs` (`docs/look/dynamic-background.md`),
-  and it sets everything in Inter on Roboto's line heights
-  (`theme::on_robotos_lines`): without them each line of text is a point
-  taller, and Settings' rows move. Premium keeps a layout of its own,
-  roomier (`docs/look/premium.md`): 1.2.0 gave it YouTube Music's, and
-  the owner found it cramped and worse, so it was put back. Its sizes
-  follow the look (`top_bar_height()`, `player_bar_height()`,
-  `guide_width()`, `page_foot()`, `theme::Grid`, `Row::themed`), as
-  `PALETTE` does: read them while drawing, never into a `const`. A screen
-  that looks different in Premium keeps YouTube Music's code untouched
-  and adds its own behind `theme::premium()`. Tests that draw or size
-  things in Premium or Dynamic Background call `theme::set` themselves
-  (it is per thread).
+- **A look restyles; it never moves a part.** The owner's rule (13
+  November 2026, Premium too): "themes just change the CSS". Every look
+  puts every part where YouTube Music's look puts it, at the same size.
+  A look may change colours (`PALETTE`), what lies behind the window,
+  the font, corners, glass, edges and shadows, and nothing else. The one
+  exception, told to the owner: the lyrics' own type (its size, blur and
+  how words light) is each look's, inside the same panel
+  (`now_playing::lyrics`). So never write a `theme::premium()` (or
+  `dynamic()`, `apple_refine()`, `glassy_blur()`, `darky()`) check that
+  changes a size, a place, an order, an icon, or whether a part is there:
+  such a check may choose a colour, a `CornerRadius`, a fill or a frame.
+  The bar heights, the menu's width and the page's foot are constants
+  (`theme::TOP_BAR_HEIGHT`, `PLAYER_BAR_HEIGHT`, `GUIDE_WIDTH`,
+  `PAGE_FOOT`), and `theme::Grid`, `responsive`, `display1` and
+  `display2` ask no look. `*_puts_things_where_youtube_music_does`
+  (`app.rs`, one test for each look) draws eleven screens at three
+  window sizes and compares every named part with YouTube Music's look,
+  to a point; `a_menus_entries_stand_in_the_same_places_in_every_look`
+  does the same for a menu. A new look needs both to pass before
+  anything else. They draw every look in Roboto: a look's own font sets
+  words a little wider (Inter moves a row of chips up to 18 at the
+  owner's window), which no look can help. When a look still looks
+  wrong, change its style; if only another layout would help, change the
+  layout for every look, and say so. History: until 1.15.0 Premium had a
+  layout of its own (1.2.0 took it away and the owner disliked it, 1.2.1
+  put it back), Apple Music Refine floated its bars as pills, and the
+  two store looks had a player page of their own; measured then, 74%, 37%
+  and 12% of the parts stood somewhere else than in YouTube Music's look.
+- **What each look keeps of its own.** Dynamic Background: the playing
+  song's colours behind everything (`dynamic.rs`), glass, Inter on
+  Roboto's line heights (`theme::on_robotos_lines`: without them each
+  line of text is a point taller), its own corners
+  (`views/dynamic.rs`), and Better Lyrics' large blurred lyrics
+  (`docs/look/dynamic-background.md`). Premium: charcoal, an accent, the
+  song's colours washed behind the window, rounder corners
+  (`docs/look/premium.md`). Glassy Blur: Dynamic Background's look (its
+  CSS carries that theme, so `theme::dynamic()` holds for it too; a check
+  of `theme::glassy()` made after `theme::dynamic()` reaches Darky only),
+  SF Pro and Apple Music's lyrics (`views/glassy.rs`, `Style`). Apple
+  Music Refine: the playing song's cover behind every page, dark and calm
+  whatever the cover (`dynamic::APPLE_REFINE_WASH`), its glass
+  (`better_lyrics.rs`), SF Pro, and the same lyrics at its size; their
+  lyrics break lines as Chrome does (`lyric_lines::layout_as_browser`).
+  Darky is drawn but not offered in Settings (`Theme::OFFERED`). A
+  theme's `style.rics` may use Better Lyrics' rics language (variables,
+  `@if`, nesting): compile it as Better Lyrics does (rics, its version in
+  Better Lyrics' `package-lock.json`) before reading a colour or a corner
+  from it, never paste it raw (`docs/look/better-lyrics-themes.md`). A
+  look's window can be clear, so dark words on white use `PALETTE.ink`,
+  never `PALETTE.window`. A clear colour hides nothing: never paint
+  `PALETTE.window` to cover part of a shape (Explore's mood buttons
+  showed whole in their stripe's colour in Apple Music Refine: cut the
+  shape to its part with a clip instead), and whatever lies over a page
+  (a dialog, a menu, a bar) needs a fill that can be seen in every look
+  (until 1.14.0 Apple Music Refine's panel colour was clear, and its
+  dialogs' words lay on the page's): look at a dialog and a menu in each
+  look after changing either. Tests that draw in a look call `theme::set`
+  themselves (it is per thread).
 - **A picture keeps its shape.** `Thumb::aspect` comes from the height
   YouTube gives (a video's still without one is 16:9). Draw pictures with
   `widgets::cover_with` or `picture` (whole, `Fit::Whole`: rows, Up next,
@@ -148,7 +152,7 @@ there, not in `App::ui`.
   `ASPECT_FILL`); never stretch a texture over a place of another shape. A
   placeholder takes the picture's shape (`widgets::shape_in`), so nothing
   moves when it arrives. A fan's video has only its 16:9 still: the player
-  bar gives it 71 by 40 (Premium's 85 by 48).
+  bar gives it 71 by 40.
 - **Nothing holds a scroll at the end of what has loaded.** The next part
   of a page (Home's shelves, a search's results) is asked for three
   screens ahead (`page::LOAD_AHEAD`), and a scroll that reaches the end

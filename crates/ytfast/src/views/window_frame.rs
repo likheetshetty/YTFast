@@ -257,7 +257,7 @@ pub fn edges(ctx: &egui::Context) {
         (
             ResizeDirection::East,
             Rect::from_min_max(
-                pos2(w.right() - EDGE, w.top() + crate::theme::top_bar_height()),
+                pos2(w.right() - EDGE, w.top() + crate::theme::TOP_BAR_HEIGHT),
                 pos2(w.right(), w.bottom() - CORNER),
             ),
         ),

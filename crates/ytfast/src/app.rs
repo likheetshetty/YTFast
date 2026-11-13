@@ -6623,16 +6623,12 @@ mod tests {
     }
 
     /// In every look, a song dragged in Up next lands where it is let go;
-    /// the rows are YouTube Music's (56 high, 1 between), Premium's 64 high
-    /// and 2 apart.
+    /// the rows are YouTube Music's (56 high, 1 between).
     #[test]
     fn a_song_dragged_in_up_next_lands_where_it_is_let_go() {
         use crate::theme::Theme;
-        for (theme, pitch) in [
-            (Theme::YouTubeMusic, 57.0),
-            (Theme::Premium, 66.0),
-            (Theme::DynamicBackground, 57.0),
-        ] {
+        for theme in Theme::ALL {
+            let pitch = 57.0;
             let mut w = Window::new(theme);
             w.h.play(&["a", "b", "c", "d", "e"]);
             w.h.app.now_playing = true;
@@ -9670,19 +9666,16 @@ mod tests {
         ));
     }
 
-    /// A song's card keeps YouTube Music's play arrow in the middle of its
-    /// cover without the pointer; Dynamic Background and Glassy Blur (the
-    /// theme's "Big Persistent Play Button To Small") show a 40 button 12
-    /// from the cover's corner, only under the pointer.
+    /// A song's or a video's card shows YouTube Music's play arrow in the
+    /// middle of its cover, also without the pointer, in every look. (Until
+    /// 1.15.0 Premium, Dynamic Background and Glassy Blur drew a small
+    /// button at the cover's corner in its place, under the pointer only:
+    /// the same card looked and worked another way in each look.)
     #[test]
-    fn a_song_cards_play_button_is_each_looks() {
+    fn a_song_cards_play_arrow_is_the_same_in_every_look() {
         use crate::theme::Theme;
         use ytfast_core::read::CardLook;
-        for look in [
-            Theme::YouTubeMusic,
-            Theme::DynamicBackground,
-            Theme::GlassyBlur,
-        ] {
+        for look in Theme::ALL {
             let mut w = Window::new(look);
             let route = Route::browse("FEmusic_shelves".into(), None);
             w.h.act(Action::Navigate(route.clone()));
@@ -9732,25 +9725,12 @@ mod tests {
             w.settle();
             let card = w.find("Tile song", 0);
             let art = egui::Rect::from_min_size(card.min, egui::Vec2::splat(card.width()));
-            if look == Theme::YouTubeMusic {
-                let play = w.find("Play Tile song", 0);
-                assert!((play.center() - art.center()).length() < 1.0, "{look:?}");
-                crate::theme::set(Theme::YouTubeMusic);
-                continue;
-            }
-            assert!(
-                !w.shows("Play Tile song"),
-                "{look:?}: shown without the pointer"
-            );
-            w.point(art.center());
-            w.settle();
             let play = w.find("Play Tile song", 0);
-            assert!((play.width() - 40.0).abs() < 0.5, "{look:?}: {play:?}");
-            let corner = art.right_bottom() - egui::vec2(32.0, 32.0);
             assert!(
-                (play.center() - corner).length() < 1.0,
+                (play.center() - art.center()).length() < 1.0,
                 "{look:?}: {play:?} in {art:?}"
             );
+            assert!((play.width() - 48.0).abs() < 0.5, "{look:?}: {play:?}");
         }
         crate::theme::set(Theme::YouTubeMusic);
     }
@@ -10639,6 +10619,7 @@ mod tests {
             "search" => Route::Search("mara".into()),
             "library" => Route::Library,
             "settings" => Route::Settings,
+            "explore" => Route::Explore,
             _ => Route::Home,
         };
         h.act(Action::Navigate(route));
@@ -10707,6 +10688,7 @@ mod tests {
             .any(|look| name == format!("{}.", look.words().1))
             || name == "Moving background"
             || name == "The song's colours drift slowly while it plays."
+            || name == "On the player page, the song's colours drift while it plays."
     }
 
     /// The parts by role, name and how many of the same came before
@@ -10730,81 +10712,179 @@ mod tests {
             .collect()
     }
 
-    /// Switching between YouTube Music's look and Dynamic Background
-    /// changes colours, corners, glass and fonts, never where things are
-    /// (the owner found things moving around, 11 October 2026; Premium
-    /// keeps a layout of its own, at their word). Every named part YouTube
-    /// Music's look draws on these screens, at three window sizes, is in
-    /// Dynamic Background too, at the same place and size. Both are drawn
-    /// here in Roboto: Dynamic Background's Inter, on Roboto's lines, sets
-    /// words a little wider (up to 12 along a row of chips), so a card's
-    /// title may take a second line there (as on YouTube Music, a card is
-    /// as tall as its words). The lyrics are left out: each look sets them
-    /// in its own size.
-    #[test]
-    fn dynamic_background_puts_things_where_youtube_music_does() {
+    /// The screens a look is compared on, with YouTube Music's look.
+    const LAYOUT_SCREENS: [&str; 11] = [
+        "home",
+        "explore",
+        "album",
+        "playlist",
+        "artist",
+        "search",
+        "library",
+        "settings",
+        "player-upnext",
+        "player-lyrics",
+        "player-related",
+    ];
+
+    /// The words of the demo's lyrics for the song [`parts_at`] plays: on
+    /// the player page's Lyrics tab each line is a named part, and each
+    /// look sets them in its own type (the one thing of a look's that
+    /// changes where anything is).
+    fn lyric_words() -> std::collections::HashSet<String> {
+        let album = Route::Browse {
+            id: "demo-album-Postcards".into(),
+            params: None,
+        };
+        let playing = crate::demo::page(&album, None)
+            .sections
+            .iter()
+            .flat_map(|s| &s.items)
+            .find_map(|i| match i {
+                Item::Track(t) => Some(t.video_id.clone()),
+                _ => None,
+            })
+            .expect("the demo's album has songs");
+        crate::demo::lyrics(&playing)
+            .lines
+            .into_iter()
+            .map(|line| line.text)
+            .collect()
+    }
+
+    /// Every named part that `theme` does not draw where YouTube Music's
+    /// look draws it (to a point, in place and in size), on eleven screens
+    /// at three window sizes, each said in words; and every part only one
+    /// of the two draws. Both are drawn in Roboto: a look's own font sets
+    /// words a little wider or narrower (Inter up to 18 along a row of
+    /// chips at the owner's window), which no look can help. Left out: the
+    /// line of Settings that says which look is worn (as tall in each),
+    /// and the lyrics' own lines, with the line under them that says where
+    /// they come from.
+    fn misplaced(theme: crate::theme::Theme) -> Vec<String> {
         use crate::theme::Theme;
-        let screens = [
-            "home",
-            "album",
-            "playlist",
-            "artist",
-            "search",
-            "library",
-            "settings",
-            "player-upnext",
-            "player-related",
-        ];
+        let lyrics = lyric_words();
+        let of_the_lyrics = |name: &str| lyrics.contains(name) || name.starts_with("Source: ");
+        let compared = |theme, screen: &str, size| {
+            keyed(
+                parts_of(theme, screen, size, false)
+                    .into_iter()
+                    .filter(|part| !says_which_look(&part.1))
+                    .filter(|part| screen != "player-lyrics" || !of_the_lyrics(&part.1))
+                    .collect(),
+            )
+        };
         let mut wrong = Vec::new();
         for size in [
             egui::vec2(1280.0, 820.0),
             egui::vec2(1707.0, 1019.0),
             egui::vec2(1000.0, 700.0),
         ] {
-            for screen in screens {
-                let without_look_line = |parts: Vec<(String, String, egui::Rect)>| {
-                    parts
-                        .into_iter()
-                        .filter(|part| !says_which_look(&part.1))
-                        .collect()
-                };
-                let reference = keyed(without_look_line(parts_of(
-                    Theme::YouTubeMusic,
-                    screen,
-                    size,
-                    false,
-                )));
-                for theme in [Theme::DynamicBackground] {
-                    let other = keyed(without_look_line(parts_of(theme, screen, size, false)));
-                    for (key, a) in &reference {
-                        let Some(b) = other.get(key) else {
-                            wrong.push(format!("{size:?} {screen} {theme:?}: no {key:?}"));
-                            continue;
-                        };
-                        let fits = (a.top() - b.top()).abs() <= 1.0
-                            && (a.height() - b.height()).abs() <= 1.0
-                            && (a.left() - b.left()).abs() <= 1.0
-                            && (a.width() - b.width()).abs() <= 1.0;
-                        if !fits {
-                            wrong.push(format!(
-                                "{size:?} {screen} {theme:?}: {key:?} at {a:?} in YouTube Music, {b:?} here"
-                            ));
-                        }
+            for screen in LAYOUT_SCREENS {
+                let reference = compared(Theme::YouTubeMusic, screen, size);
+                let other = compared(theme, screen, size);
+                for (key, a) in &reference {
+                    let Some(b) = other.get(key) else {
+                        wrong.push(format!("{size:?} {screen}: no {key:?}"));
+                        continue;
+                    };
+                    let fits = (a.top() - b.top()).abs() <= 1.0
+                        && (a.height() - b.height()).abs() <= 1.0
+                        && (a.left() - b.left()).abs() <= 1.0
+                        && (a.width() - b.width()).abs() <= 1.0;
+                    if !fits {
+                        wrong.push(format!(
+                            "{size:?} {screen}: {key:?} at {a:?} in YouTube Music, {b:?} here"
+                        ));
                     }
-                    for key in other.keys() {
-                        if !reference.contains_key(key) {
-                            wrong.push(format!("{size:?} {screen} {theme:?}: only here: {key:?}"));
-                        }
+                }
+                for key in other.keys() {
+                    if !reference.contains_key(key) {
+                        wrong.push(format!("{size:?} {screen}: only here: {key:?}"));
                     }
                 }
             }
         }
+        wrong
+    }
+
+    /// A look changes colours, the background, the font, corners, glass and
+    /// shadows, and nothing else: every part stays where YouTube Music's
+    /// look has it, at the same size (the owner's word, 13 November 2026:
+    /// "themes just change the CSS", Premium too; things moving with the
+    /// look read as irregular). One test for each look, so that a look
+    /// that moves something says so by its name.
+    fn assert_in_place(theme: crate::theme::Theme) {
+        let wrong = misplaced(theme);
         assert!(
             wrong.is_empty(),
-            "{} parts differ:\n{}",
+            "{theme:?}: {} parts differ from YouTube Music's look:\n{}",
             wrong.len(),
             wrong.join("\n")
         );
+    }
+
+    #[test]
+    fn dynamic_background_puts_things_where_youtube_music_does() {
+        assert_in_place(crate::theme::Theme::DynamicBackground);
+    }
+
+    #[test]
+    fn premium_puts_things_where_youtube_music_does() {
+        assert_in_place(crate::theme::Theme::Premium);
+    }
+
+    #[test]
+    fn apple_music_refine_puts_things_where_youtube_music_does() {
+        assert_in_place(crate::theme::Theme::AppleMusicRefine);
+    }
+
+    #[test]
+    fn glassy_blur_puts_things_where_youtube_music_does() {
+        assert_in_place(crate::theme::Theme::GlassyBlur);
+    }
+
+    /// Darky is not offered in Settings, but its code is kept: it keeps
+    /// to the rule too.
+    #[test]
+    fn darky_puts_things_where_youtube_music_does() {
+        assert_in_place(crate::theme::Theme::Darky);
+    }
+
+    /// A menu's entries stand in the same places in every look: the playing
+    /// song's menu, opened by a right-click on the player bar, entry by
+    /// entry. (Until 1.15.0 Apple Music Refine's entries were 34 high with
+    /// their icons at the right, and Premium's were set in 6.)
+    #[test]
+    fn a_menus_entries_stand_in_the_same_places_in_every_look() {
+        use crate::theme::Theme;
+        let names = ["Play next", "Add to queue", "Start mix"];
+        let entries = |theme| {
+            let mut w = Window::new(theme);
+            w.h.play(&["a", "b", "c"]);
+            w.settle();
+            let next = w.find("Next", 0);
+            w.right_click(egui::pos2(next.right() + 16.0, next.center().y));
+            let places: Vec<egui::Rect> = names.iter().map(|name| w.find(name, 0)).collect();
+            crate::theme::set(Theme::YouTubeMusic);
+            places
+        };
+        let youtube = entries(Theme::YouTubeMusic);
+        // YouTube Music's entry: 48 high, as wide as the menu.
+        assert!((youtube[0].height() - 48.0).abs() < 0.5, "{:?}", youtube[0]);
+        assert!((youtube[0].width() - crate::theme::MENU_WIDTH).abs() < 0.5);
+        for look in Theme::ALL {
+            let here = entries(look);
+            for ((name, a), b) in names.iter().zip(&youtube).zip(&here) {
+                // To a point each way: a menu's 1 point border is the
+                // look's (Dynamic Background's glass has none).
+                let fits = (a.left() - b.left()).abs() <= 1.0
+                    && (a.top() - b.top()).abs() <= 1.0
+                    && (a.width() - b.width()).abs() <= 1.0
+                    && (a.height() - b.height()).abs() <= 1.0;
+                assert!(fits, "{look:?} {name}: {a:?} in YouTube Music, {b:?} here");
+            }
+        }
     }
 
     /// Choosing Dynamic Background in Settings moves no setting, in its own
@@ -10994,96 +11074,6 @@ mod tests {
         assert!(h.app.pages.len() <= MAX_PAGES);
         for route in [Route::Home, Route::Library, Route::Liked] {
             assert!(h.app.pages.contains_key(&route), "{route:?} kept");
-        }
-    }
-
-    /// Apple Music Refine keeps YouTube Music's menu and top bar (the owner
-    /// found the theme's own dark capsule out of place and its menu's
-    /// entries too small, 12 November 2026): every named part of the menu
-    /// on the left, the menu button and the app's name are where YouTube
-    /// Music's look has them, at the same size; back, forward and the
-    /// account too, but for the 6 its pages stand further right (centred
-    /// with no room kept for a scroll bar).
-    #[test]
-    fn apple_music_refine_keeps_youtube_musics_menu_and_bar() {
-        use crate::theme::Theme;
-        let mut wrong = Vec::new();
-        for size in [
-            egui::vec2(1707.0, 1019.0),
-            egui::vec2(1280.0, 820.0),
-            egui::vec2(1000.0, 700.0),
-        ] {
-            let reference = keyed(parts_of(Theme::YouTubeMusic, "home", size, false));
-            let refine = keyed(parts_of(Theme::AppleMusicRefine, "home", size, false));
-            let mut checked = 0;
-            for (key, a) in &reference {
-                let in_menu = a.right() <= 240.0 && a.bottom() <= size.y - 80.0;
-                let in_bar = ["Back", "Forward", "Account"].contains(&key.1.as_str());
-                if key.0 != "Button" || !(in_menu || in_bar) {
-                    continue;
-                }
-                checked += 1;
-                let Some(b) = refine.get(key) else {
-                    wrong.push(format!("{size:?}: no {key:?}"));
-                    continue;
-                };
-                let aside = if in_bar { 6.5 } else { 1.0 };
-                let fits = (a.top() - b.top()).abs() <= 1.0
-                    && (a.height() - b.height()).abs() <= 1.0
-                    && (a.left() - b.left()).abs() <= aside
-                    && (a.width() - b.width()).abs() <= 1.0;
-                if !fits {
-                    wrong.push(format!(
-                        "{size:?}: {key:?} at {a:?} in YouTube Music, {b:?} here"
-                    ));
-                }
-            }
-            // The menu button, the name, four pages, New playlist, back,
-            // forward and the account, at the least.
-            assert!(checked >= 10, "{size:?}: only {checked} parts compared");
-        }
-        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
-    }
-
-    /// Apple Music Refine's player bar: the song's line lies on the pill's
-    /// own foot, in the middle of what is right of the menu, under the
-    /// buttons and clear of them (the theme's line lay over their lower
-    /// parts and through the artists' line); and in a small window like and
-    /// dislike make room for the song's name.
-    #[test]
-    fn apple_music_refines_line_is_the_pills_foot() {
-        use crate::theme::Theme;
-        for size in [egui::vec2(1707.0, 1019.0), egui::vec2(1000.0, 700.0)] {
-            let parts = keyed(parts_of(Theme::AppleMusicRefine, "home", size, false));
-            let part = |role: &str, name: &str| {
-                parts
-                    .get(&(role.to_string(), name.to_string(), 0))
-                    .copied()
-                    .unwrap_or_else(|| panic!("{size:?}: no {role} {name}"))
-            };
-            let line = part("Slider", "Position in the song");
-            // The pill: 20 from the window's foot, 60 high; the line on
-            // its lower edge, with 8 above and 6 below for the pointer.
-            assert!(
-                (line.top() + 8.0 - (size.y - 21.0)).abs() <= 0.5,
-                "{line:?}"
-            );
-            let middle = (240.0 + size.x) / 2.0;
-            assert!(
-                (line.center().x - middle).abs() <= 0.5,
-                "{size:?}: {line:?}"
-            );
-            for name in ["Previous", "Next"] {
-                let button = part("Button", name);
-                assert!(button.bottom() <= line.top(), "{size:?}: {name} {button:?}");
-                assert!(button.top() >= size.y - 80.0, "{size:?}: {name} {button:?}");
-            }
-            let likes = parts
-                .keys()
-                .filter(|key| key.0 == "Button" && key.1 == "Like")
-                .count();
-            // 1707 wide: like stands in the bar. 1000 wide: the name first.
-            assert_eq!(likes, usize::from(size.x > 1100.0), "{size:?}");
         }
     }
 }

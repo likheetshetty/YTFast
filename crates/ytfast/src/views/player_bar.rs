@@ -5,12 +5,9 @@
 //! shuffle and the arrow that opens the player page. The progress line
 //! runs along its top edge.
 //!
-//! Premium: the bar is a glass panel floating over the page (corners 16,
-//! inset 12 and 8, a clear edge, a light along its top, a shadow); its
-//! middle column (36% of it, 28% under 1150 wide; 240 to 560) holds
-//! previous, play on a white disc and next, and under them the song's line
-//! in the accent between the time played and the length; the song at its
-//! left, the other buttons at its right, all quieter than play.
+//! Every look puts these in the same places at the same sizes; a look
+//! changes what the bar is made of ([`backing`]), its colours and its
+//! cover's corners.
 
 use egui::{Align2, Color32, CornerRadius, Frame, Rect, Sense, UiBuilder, Vec2, pos2, vec2};
 
@@ -36,25 +33,20 @@ const NARROW_RIGHT_WIDTH: f32 = 36.0 + 8.0 + 36.0 + 4.0 + 16.0;
 /// `#f1f1f1`: like, dislike and the menu.
 const SOFT: Color32 = Color32::from_rgb(0xf1, 0xf1, 0xf1);
 
-/// Premium: the room either side of the song's line for the times.
-const TIMES: f32 = 52.0;
-
-/// Like, dislike and the menu: `#f1f1f1` and 24 (Premium: the quieter
-/// grey and 22, so play stands out).
-fn soft() -> (Color32, f32) {
+/// Like, dislike and the menu's colour: `#f1f1f1` (Premium: its quieter
+/// grey, so play stands out).
+fn soft() -> Color32 {
     if theme::premium() {
-        (PALETTE.secondary, 22.0)
+        PALETTE.secondary
     } else {
-        (SOFT, 24.0)
+        SOFT
     }
 }
 
 pub fn show(app: &App, ui: &mut egui::Ui) {
-    let premium = theme::premium();
-    // Apple Music Refine: a pill floating over the page.
-    let refine = theme::apple_refine();
-    // Premium: only the floating bar, whatever is behind showing round it.
-    let fill = if premium || refine {
+    // Premium and Apple Music Refine: glass, what is behind showing through
+    // ([`backing`]).
+    let fill = if theme::premium() || theme::apple_refine() {
         Color32::TRANSPARENT
     } else if theme::darky() {
         // Darky: `rgba(20, 20, 20, 0.2)` glass over the page's black.
@@ -64,28 +56,14 @@ pub fn show(app: &App, ui: &mut egui::Ui) {
         PALETTE.panel
     };
     egui::Panel::bottom("player-bar")
-        .exact_size(theme::player_bar_height())
+        .exact_size(theme::PLAYER_BAR_HEIGHT)
         .resizable(false)
         .show_separator_line(false)
         .frame(Frame::new().fill(fill))
         .show(ui, |ui| {
-            let bar = if premium {
-                floating(ui)
-            } else if refine {
-                refine_floating(app, ui)
-            } else {
-                ui.max_rect()
-            };
+            let bar = ui.max_rect();
+            backing(app, ui, bar);
             let Some(entry) = &app.playback.entry else {
-                if premium {
-                    ui.painter().text(
-                        pos2(bar.left() + 24.0, bar.center().y),
-                        Align2::LEFT_CENTER,
-                        "Choose something to play",
-                        theme::regular(14.0),
-                        PALETTE.secondary,
-                    );
-                }
                 return;
             };
             // A click on the bar's empty parts opens (or closes) the
@@ -95,333 +73,62 @@ pub fn show(app: &App, ui: &mut egui::Ui) {
                 app.act(Action::ToggleNowPlaying);
             }
             // A right-click on it opens the playing song's menu where the
-            // pointer is, as its ⋮ does (and a song's row on a right-click).
+            // pointer is, as its menu button does (and a song's row on a
+            // right-click).
             theme::context_menu(&open)
                 .show(|ui| widgets::song_menu(app, ui, &entry.track, widgets::Place::Playing));
 
             let narrow = ui.ctx().content_rect().width() < NARROW;
-            // Premium: the song's line, in the middle column under the
-            // buttons.
-            let mut track = None;
-            let expand = if premium {
-                // Narrower in a narrow window, so the song keeps its name.
-                let share = if narrow { 0.28 } else { 0.36 };
-                let column = (bar.width() * share).clamp(240.0, 560.0);
-                let middle = Rect::from_center_size(bar.center(), vec2(column, bar.height()));
-                let transport = Rect::from_center_size(
-                    pos2(bar.center().x, bar.top() + 30.0),
-                    vec2(160.0, 40.0),
-                );
-                left_group(app, ui, transport);
-                track = Some(Rect::from_min_max(
-                    pos2(middle.left() + TIMES, bar.bottom() - 18.0),
-                    pos2(middle.right() - TIMES, bar.bottom() - 18.0),
-                ));
-                let expand = right_group(app, ui, bar, narrow);
-                let (from, to) = (bar.left() + 12.0, middle.left() - 16.0);
-                middle_group(app, ui, bar, from, to, entry);
-                expand
-            } else if theme::darky() {
-                darky_bar(app, ui, bar, entry);
-                right_group(app, ui, bar, narrow)
-            } else if refine {
-                // Padding 0 24; the three parts share the width as
-                // `flex: 1 / 2 / 1`, each at least as wide as what it holds
-                // (measured: 244.2 and 284.7 at the sides at 1280).
-                let inner = bar.shrink2(vec2(24.0, 0.0));
-                let quarter = inner.width() / 4.0;
-                left_group(app, ui, inner);
-                // In a narrow window the buttons stand alone (168), the
-                // time left out, so the song keeps its name.
-                let from = inner.left() + quarter.max(if narrow { 168.0 } else { 244.2 });
-                let to = inner.right() - quarter.max(if narrow { 100.0 } else { 284.7 });
-                let expand = right_group(app, ui, inner, narrow);
-                refine_middle(app, ui, inner, from, to, entry);
-                // The song's line is the pill's own foot: its edge turns
-                // white as far as the song has played, between its round
-                // ends. (The theme's line lies 11 above the foot, through
-                // the artists' line and over the buttons' lower parts.)
-                let round = bar.height() / 2.0;
-                let y = bar.bottom() - 1.0;
-                track = Some(Rect::from_min_max(
-                    pos2(bar.left() + round, y),
-                    pos2(bar.right() - round, y),
-                ));
-                expand
-            } else {
-                let left_end = left_group(app, ui, bar);
-                let right_start = bar.right()
-                    - if narrow {
-                        NARROW_RIGHT_WIDTH
-                    } else {
-                        RIGHT_WIDTH
-                    };
-                let expand = right_group(app, ui, bar, narrow);
-                middle_group(app, ui, bar, left_end, right_start, entry);
-                expand
-            };
+            let left_end = left_group(app, ui, bar);
+            let right_start = bar.right()
+                - if narrow {
+                    NARROW_RIGHT_WIDTH
+                } else {
+                    RIGHT_WIDTH
+                };
+            let expand = right_group(app, ui, bar, narrow);
+            middle_group(app, ui, bar, left_end, right_start, entry);
             // Over the song's words, which it covers while open.
             if let Some(expand) = expand {
                 expanding_menu(app, ui, bar, expand);
             }
             // Last, so it is over the bar's own things.
-            match track {
-                Some(track) if premium => {
-                    if !premium_times(app, ui, track) {
-                        progress_line(app, ui, track);
-                    }
-                }
-                Some(track) => progress_line(app, ui, track),
-                None => progress_line(app, ui, bar),
-            }
+            progress_line(app, ui, bar);
         });
 }
 
-/// Premium's floating bar, a glass panel: inset 12 and 8, corners 16,
-/// `#202024` at 90% (what is behind shows a little), a white@0.12 edge, a
-/// white@0.07 light along its top and a shadow under it. Returns its
-/// rectangle.
-fn floating(ui: &egui::Ui) -> Rect {
-    let bar = ui.max_rect().shrink2(vec2(12.0, 8.0));
-    let corners = CornerRadius::same(16);
-    let shadow = egui::Shadow {
-        offset: [0, 8],
-        blur: 28,
-        spread: 0,
-        color: Color32::from_black_alpha(150),
-    };
-    ui.painter().add(shadow.as_shape(bar, corners));
-    ui.painter().rect_filled(
-        bar,
-        corners,
-        Color32::from_rgba_unmultiplied(0x20, 0x20, 0x24, 230),
-    );
-    ui.painter().hline(
-        (bar.left() + 16.0)..=(bar.right() - 16.0),
-        bar.top() + 1.5,
-        egui::Stroke::new(1.0, Color32::from_white_alpha(18)),
-    );
-    ui.painter().rect_stroke(
-        bar,
-        corners,
-        egui::Stroke::new(1.0, Color32::from_white_alpha(31)),
-        egui::StrokeKind::Inside,
-    );
-    bar
-}
-
-/// Apple Music Refine's player bar, a pill floating over the page (20 from
-/// the window's foot, 60 high, 92% of the area right of the menu, at most
-/// 1200, centred in it; `better_lyrics::APPLE_REFINE_GLASS`). Returns its
-/// rectangle.
-fn refine_floating(app: &App, ui: &egui::Ui) -> Rect {
-    let panel = ui.max_rect();
-    let guide = if app.fullscreen {
-        0.0
-    } else {
-        crate::views::sidebar::width(app)
-    };
-    let area = Rect::from_min_max(pos2(panel.left() + guide, panel.top()), panel.max);
-    // The menu's glass carries on to the window's foot, under the bar's
-    // strip (`#guide-wrapper` is as tall as the window).
-    if guide > 0.0 && !app.settings.mini_guide {
-        let strip = Rect::from_min_max(panel.min, pos2(panel.left() + guide, panel.bottom()));
-        crate::better_lyrics::apple_refine_guide(app, ui.painter(), strip);
-    }
-    // Under the player page, its veil carries on to the window's foot.
-    crate::better_lyrics::apple_refine_veil_beside(app, ui.painter(), area);
-    let pill = crate::better_lyrics::apple_refine_player_bar(area);
-    crate::better_lyrics::APPLE_REFINE_GLASS.paint(ui.painter(), pill);
-    pill
-}
-
-/// Darky's player bar, as Apple Music's (measured at 1280): previous
-/// (28.8), play (41.6) and next round x 141.6, 32 under the bar's top, the
-/// time (12) centred under play; the song in a box in the window's middle,
-/// 400.5 by 47, white@0.10, corners 4, 10 under the top: its cover 40, 63
-/// in its title over its artists, and at its right end dislike, like and
-/// the menu.
-fn darky_bar(app: &App, ui: &mut egui::Ui, bar: Rect, entry: &Entry) {
-    let top = bar.top() + (bar.height() - 64.0) / 2.0;
-    let y = top + 32.0;
-    let left = bar.left();
-    let previous = Rect::from_center_size(pos2(left + 96.8, y), Vec2::splat(28.8));
-    if bar_button(
-        ui,
-        previous,
-        Icon::SkipBack,
-        20.0,
-        28.8,
-        PALETTE.text,
-        "Previous",
-    )
-    .clicked()
-    {
-        app.act(Action::Previous);
-    }
-    let spot = Rect::from_center_size(pos2(left + 141.6, y), Vec2::splat(41.6));
-    if app.playback.state == PlayState::Preparing {
-        let mut inner = ui.new_child(UiBuilder::new().max_rect(spot));
-        inner.put(
-            Rect::from_center_size(spot.center(), Vec2::splat(16.0)),
-            egui::Spinner::new().size(16.0).color(PALETTE.dim),
+/// What the bar is made of, in the looks that do not fill it with one
+/// colour (the bar itself is where and as large as in every look).
+/// Premium: glass, `#202024` at 90% so that the song's colours behind
+/// show a little, with a white@0.07 light along its top. Apple Music
+/// Refine: its glass over the song's colours, the menu's glass and the
+/// player page's veil carried on under it to the window's foot, so the
+/// window stays one surface.
+fn backing(app: &App, ui: &egui::Ui, bar: Rect) {
+    if theme::premium() {
+        ui.painter().rect_filled(
+            bar,
+            0.0,
+            Color32::from_rgba_unmultiplied(0x20, 0x20, 0x24, 230),
         );
-    } else {
-        let playing = app.playback.state == PlayState::Playing && !app.audio_status.paused;
-        let (glyph, name) = if playing {
-            (Icon::Pause, "Pause")
+        ui.painter().hline(
+            bar.x_range(),
+            bar.top() + 0.5,
+            egui::Stroke::new(1.0, Color32::from_white_alpha(18)),
+        );
+    } else if theme::apple_refine() {
+        let guide = if app.fullscreen {
+            0.0
         } else {
-            (Icon::Play, "Play")
+            crate::views::sidebar::width(app)
         };
-        if bar_button(ui, spot, glyph, 32.0, 41.6, PALETTE.text, name).clicked() {
-            app.act(Action::TogglePause);
+        if guide > 0.0 && !app.settings.mini_guide {
+            let strip = Rect::from_min_max(bar.min, pos2(bar.left() + guide, bar.bottom()));
+            crate::better_lyrics::apple_refine_guide(app, ui.painter(), strip);
         }
-    }
-    let next = Rect::from_center_size(pos2(left + 186.4, y), Vec2::splat(28.8));
-    if bar_button(
-        ui,
-        next,
-        Icon::SkipForward,
-        20.0,
-        28.8,
-        PALETTE.text,
-        "Next",
-    )
-    .clicked()
-    {
-        app.act(Action::Next);
-    }
-    if app.shown_length() > 0.0 {
-        let time = format!(
-            "{} / {}",
-            theme::clock(app.shown_position()),
-            theme::clock(app.shown_length())
-        );
-        ui.painter().text(
-            pos2(left + 140.0, top + 53.8),
-            Align2::CENTER_CENTER,
-            time,
-            theme::regular(12.0),
-            PALETTE.dim,
-        );
-    }
-
-    let track = &entry.track;
-    let boxed = Rect::from_center_size(pos2(bar.center().x, top + 10.0 + 23.5), vec2(400.5, 47.0));
-    ui.painter()
-        .rect_filled(boxed, CornerRadius::same(4), Color32::from_white_alpha(26));
-    let art_width = art_width(track.thumbnail.as_ref(), 40.0);
-    let art = Rect::from_min_size(
-        pos2(boxed.left() + 4.0, boxed.center().y - 20.0),
-        vec2(art_width, 40.0),
-    );
-    widgets::cover_with(
-        app,
-        ui,
-        art,
-        track.thumbnail.as_ref(),
-        CornerRadius::same(4),
-    );
-    let menu_rect = Rect::from_center_size(
-        pos2(boxed.right() - 18.0, boxed.center().y),
-        Vec2::splat(30.0),
-    );
-    let (color, size) = soft();
-    let more = bar_button(ui, menu_rect, Icon::MoreVertical, size, 30.0, color, "More");
-    theme::menu_popup(&more).show(|ui| widgets::song_menu(app, ui, track, widgets::Place::Playing));
-    let mut x = menu_rect.left() - 2.0 - 74.5;
-    let likes_left = x;
-    likes(app, ui, &mut x, boxed.center().y, track);
-    let text_left = boxed.left() + 63.0;
-    let words = (likes_left - 8.0 - text_left).max(0.0);
-    let title = theme::fit(
-        ui,
-        &track.title,
-        theme::medium(14.0),
-        PALETTE.text,
-        words,
-        1,
-    );
-    let line_top = boxed.center().y - 16.8;
-    ui.painter().galley(
-        pos2(text_left, line_top + (16.8 - title.size().y) / 2.0),
-        title,
-        PALETTE.text,
-    );
-    let parts = byline_parts(track);
-    byline(
-        app,
-        ui,
-        pos2(text_left, line_top + 16.8),
-        &parts,
-        words,
-        14.0,
-        PALETTE.secondary,
-    );
-}
-
-/// Apple Music Refine's song, filling the middle part from `from` to `to`:
-/// its cover 40 (r 10), 31 after it the title (15/700 white) over the
-/// artist line (white@0.45), and at the part's right end like and
-/// dislike, then the menu, 16 from the end (measured).
-fn refine_middle(app: &App, ui: &mut egui::Ui, bar: Rect, from: f32, to: f32, entry: &Entry) {
-    let track = &entry.track;
-    let y = bar.center().y;
-    let art_width = art_width(track.thumbnail.as_ref(), 40.0);
-    let art = Rect::from_min_size(pos2(from, y - 20.0), vec2(art_width, 40.0));
-    widgets::cover_with(
-        app,
-        ui,
-        art,
-        track.thumbnail.as_ref(),
-        CornerRadius::same(10),
-    );
-    let menu_rect = Rect::from_min_size(pos2(to - 16.0 - 36.0, y - 18.0), Vec2::splat(36.0));
-    let text_left = art.right() + 31.0;
-    // Like and dislike only where the song's name keeps 110 beside them
-    // (the menu has them too): in a small window the name comes first.
-    let likes_left = menu_rect.left() - 8.0 - 74.5;
-    let likes_left = if likes_left - 8.0 - text_left >= 110.0 {
-        let mut x = likes_left;
-        likes(app, ui, &mut x, y, track);
-        likes_left
-    } else {
-        menu_rect.left()
-    };
-    let (color, size) = soft();
-    let more = bar_button(ui, menu_rect, Icon::MoreVertical, size, 36.0, color, "More");
-    theme::menu_popup(&more).show(|ui| widgets::song_menu(app, ui, track, widgets::Place::Playing));
-
-    let words = (likes_left - 8.0 - text_left).max(0.0);
-    let (line, line_color) = match &app.playback.state {
-        PlayState::Preparing => ("Getting the song ready...".to_string(), PALETTE.secondary),
-        PlayState::Failed(message) => (message.clone(), PALETTE.danger),
-        _ => (String::new(), PALETTE.secondary),
-    };
-    let quiet = Color32::from_white_alpha(115);
-    let title = theme::fit(ui, &track.title, theme::bold(15.0), PALETTE.text, words, 1);
-    // The title's 18 line over the artist line's 16.8, together centred.
-    let top = y - (18.0 + 16.8) / 2.0;
-    ui.painter().galley(
-        pos2(text_left, top + (18.0 - title.size().y) / 2.0),
-        title,
-        PALETTE.text,
-    );
-    if line.is_empty() {
-        let parts = byline_parts(track);
-        byline(
-            app,
-            ui,
-            pos2(text_left, top + 18.0),
-            &parts,
-            words,
-            14.0,
-            quiet,
-        );
-    } else {
-        let galley = theme::fit(ui, &line, theme::regular(14.0), line_color, words, 1);
-        ui.painter()
-            .galley(pos2(text_left, top + 18.0), galley, line_color);
+        let beside = Rect::from_min_max(pos2(bar.left() + guide, bar.top()), bar.max);
+        crate::better_lyrics::apple_refine_veil_beside(app, ui.painter(), beside);
+        crate::better_lyrics::apple_refine_bar(ui.painter(), bar);
     }
 }
 
@@ -462,10 +169,8 @@ fn bar_button(
 
 /// Previous (36, at 8), play or pause (a 40 spot at 60, its icon 40, a 52
 /// disc under the pointer), next (36, at 120), then the time 8 after it.
-/// Returns where the group ends (16 after the time). Premium: `bar` is the
-/// buttons' own room, 160 wide; the time goes with the song's line.
+/// Returns where the group ends (16 after the time).
 fn left_group(app: &App, ui: &mut egui::Ui, bar: Rect) -> f32 {
-    let premium = theme::premium();
     let y = bar.center().y;
     let previous = Rect::from_min_size(pos2(bar.left() + 8.0, y - 18.0), Vec2::splat(36.0));
     if bar_button(
@@ -500,17 +205,7 @@ fn left_group(app: &App, ui: &mut egui::Ui, bar: Rect) -> f32 {
         } else {
             (Icon::Play, "Play")
         };
-        let clicked = if premium {
-            ui.painter()
-                .circle_filled(spot.center(), 21.0, PALETTE.text);
-            bar_button(ui, spot, glyph, 26.0, 42.0, PALETTE.ink, name).clicked()
-        } else if theme::apple_refine() {
-            // `transform: scale(1.1)`, no disc behind it.
-            bar_button(ui, spot, glyph, 44.0, 57.2, PALETTE.text, name).clicked()
-        } else {
-            bar_button(ui, spot, glyph, 40.0, 52.0, PALETTE.text, name).clicked()
-        };
-        if clicked {
+        if bar_button(ui, spot, glyph, 40.0, 52.0, PALETTE.text, name).clicked() {
             app.act(Action::TogglePause);
         }
     }
@@ -529,15 +224,9 @@ fn left_group(app: &App, ui: &mut egui::Ui, bar: Rect) -> f32 {
         app.act(Action::Next);
     }
 
-    if premium {
-        return bar.right();
-    }
     // "0:00 / 4:38", 12/400 #aaa, 8 after next (and its margin of 4).
-    // Apple Music Refine leaves it out in a narrow window: its pill is
-    // too short there for the time and the song's name.
-    let timed = !(theme::apple_refine() && ui.ctx().content_rect().width() < NARROW);
     let mut x = next.right() + 4.0 + 8.0;
-    if timed && app.shown_length() > 0.0 {
+    if app.shown_length() > 0.0 {
         let time = format!(
             "{} / {}",
             theme::clock(app.shown_position()),
@@ -553,7 +242,7 @@ fn left_group(app: &App, ui: &mut egui::Ui, bar: Rect) -> f32 {
         x = at.right();
     }
     // YTFast's own words, which YouTube Music has no place for.
-    if timed && app.demo {
+    if app.demo {
         let at = ui.painter().text(
             pos2(x + 8.0, y),
             Align2::LEFT_CENTER,
@@ -577,50 +266,6 @@ fn left_group(app: &App, ui: &mut egui::Ui, bar: Rect) -> f32 {
     x + 16.0
 }
 
-/// Premium: the time played at the left of the song's line `track` and the
-/// length (and "Demo") at its right, 12 in the quieter grey, 10 from its
-/// ends; or, when the sound has a problem, that instead of the line, in
-/// red. True when the problem shows.
-fn premium_times(app: &App, ui: &mut egui::Ui, track: Rect) -> bool {
-    let y = track.center().y;
-    if let Some(problem) = &app.audio_status.problem {
-        let width = track.width() + 2.0 * TIMES;
-        let words = theme::fit(ui, problem, theme::regular(11.0), PALETTE.danger, width, 1);
-        let rect = Rect::from_center_size(pos2(track.center().x, y), words.size());
-        ui.painter().galley(rect.min, words, PALETTE.danger);
-        theme::tip(
-            ui.interact(rect, ui.id().with("sound-problem"), Sense::hover()),
-            problem,
-        );
-        return true;
-    }
-    let length = app.shown_length();
-    let (played, mut total) = if length > 0.0 {
-        (theme::clock(app.shown_position()), theme::clock(length))
-    } else {
-        ("-:--".to_string(), "-:--".to_string())
-    };
-    if app.demo {
-        total.push_str(" \u{00b7} Demo");
-    }
-    let font = theme::regular(12.0);
-    ui.painter().text(
-        pos2(track.left() - 10.0, y),
-        Align2::RIGHT_CENTER,
-        played,
-        font.clone(),
-        PALETTE.secondary,
-    );
-    ui.painter().text(
-        pos2(track.right() + 10.0, y),
-        Align2::LEFT_CENTER,
-        total,
-        font,
-        PALETTE.secondary,
-    );
-    false
-}
-
 /// The song: its cover 40 (r 2), 16 after it its title (14/500 white, 16
 /// from a window 1364 wide) and "Artist • Album" (14/400 white@0.70, the
 /// same 16, each a link), 8 after them like
@@ -630,15 +275,8 @@ fn premium_times(app: &App, ui: &mut egui::Ui, track: Rect) -> bool {
 fn middle_group(app: &App, ui: &mut egui::Ui, bar: Rect, from: f32, to: f32, entry: &Entry) {
     let track = &entry.track;
     let y = bar.center().y;
-    // Cover 40, 16, the words, 8, like 36, 2.5, dislike 36, 16, menu 36, 16
-    // (Premium: cover 48 r 8 and 12 after it, 8 before and after the menu,
-    // at the left of its room).
-    let premium = theme::premium();
-    let (art_size, art_gap, menu_gap) = if premium {
-        (48.0, 12.0, 8.0)
-    } else {
-        (40.0, 16.0, 16.0)
-    };
+    // Cover 40, 16, the words, 8, like 36, 2.5, dislike 36, 16, menu 36, 16.
+    let (art_size, art_gap, menu_gap) = (40.0, 16.0, 16.0);
     let art_width = art_width(track.thumbnail.as_ref(), art_size);
     let fixed = art_width + art_gap + 8.0 + 36.0 + 2.5 + 36.0 + menu_gap + 36.0 + menu_gap;
     let room = (to - from - fixed).max(0.0);
@@ -672,11 +310,7 @@ fn middle_group(app: &App, ui: &mut egui::Ui, bar: Rect, from: f32, to: f32, ent
     };
     let words = title.size().x.max(under_width).min(room);
     let group = fixed + words;
-    let left = if premium {
-        from
-    } else {
-        from + ((to - from - group) / 2.0).max(0.0)
-    };
+    let left = from + ((to - from - group) / 2.0).max(0.0);
 
     let art = Rect::from_min_size(pos2(left, y - art_size / 2.0), vec2(art_width, art_size));
     widgets::cover_with(
@@ -684,10 +318,13 @@ fn middle_group(app: &App, ui: &mut egui::Ui, bar: Rect, from: f32, to: f32, ent
         ui,
         art,
         track.thumbnail.as_ref(),
+        // The cover's corners are the look's.
         CornerRadius::same(if theme::dynamic() {
             crate::dynamic::RADIUS_ART
-        } else if premium {
+        } else if theme::premium() {
             8
+        } else if theme::apple_refine() {
+            10
         } else {
             2
         }),
@@ -732,8 +369,15 @@ fn middle_group(app: &App, ui: &mut egui::Ui, bar: Rect, from: f32, to: f32, ent
     likes(app, ui, &mut x, y, track);
     x += menu_gap;
     let menu_rect = Rect::from_min_size(pos2(x, y - 18.0), Vec2::splat(36.0));
-    let (color, size) = soft();
-    let more = bar_button(ui, menu_rect, Icon::MoreVertical, size, 36.0, color, "More");
+    let more = bar_button(
+        ui,
+        menu_rect,
+        Icon::MoreVertical,
+        24.0,
+        36.0,
+        soft(),
+        "More",
+    );
     theme::menu_popup(&more).show(|ui| widgets::song_menu(app, ui, track, widgets::Place::Playing));
 }
 
@@ -835,10 +479,10 @@ fn likes(app: &App, ui: &mut egui::Ui, x: &mut f32, y: f32, track: &ytfast_core:
     } else {
         Icon::ThumbsUp
     };
-    let (color, size) = soft();
+    let color = soft();
     // Chosen, it is white.
     let tint = if liked { PALETTE.text } else { color };
-    let response = bar_button(ui, like, icon, size, 36.0, tint, "Like");
+    let response = bar_button(ui, like, icon, 24.0, 36.0, tint, "Like");
     response
         .widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Button, true, liked, "Like"));
     if response.clicked() {
@@ -855,7 +499,7 @@ fn likes(app: &App, ui: &mut egui::Ui, x: &mut f32, y: f32, track: &ytfast_core:
         Icon::ThumbsDown
     };
     let tint = if disliked { PALETTE.text } else { color };
-    let response = bar_button(ui, dislike, icon, size, 36.0, tint, "Dislike");
+    let response = bar_button(ui, dislike, icon, 24.0, 36.0, tint, "Dislike");
     response.widget_info(|| {
         egui::WidgetInfo::selected(egui::WidgetType::Button, true, disliked, "Dislike")
     });
@@ -966,9 +610,9 @@ fn expanding_menu(app: &App, ui: &mut egui::Ui, bar: Rect, button: Rect) {
                 CornerRadius::same(crate::dynamic::RADIUS_PANEL),
             );
         } else if theme::apple_refine() {
-            // Apple Music Refine: a capsule inside the pill, which hides
-            // the song's words under it wholly (through dark glass they
-            // showed faintly behind the buttons), with the pills' edge.
+            // Apple Music Refine: a capsule which hides the song's words
+            // under it wholly (through the bar's glass they showed faintly
+            // behind the buttons), with the look's edge.
             let capsule = strip.shrink2(vec2(0.0, 8.0));
             let corners = CornerRadius::same((capsule.height() / 2.0) as u8);
             let mut faded = ui.painter().clone();
@@ -1010,29 +654,18 @@ fn page_arrow(app: &App, ui: &mut egui::Ui, rect: Rect) {
         .animate_bool_with_time(response.id.with("turn"), !app.now_playing, 0.3);
     let angle = std::f32::consts::PI * turn;
     let (sin, cos) = angle.sin_cos();
-    if theme::premium() {
-        // Premium: a chevron drawn in lines 2 thick, as its other icons,
-        // not a solid triangle; turned the same way.
-        let centre = rect.center();
-        let point = |x: f32, y: f32| centre + vec2(x * cos - y * sin, x * sin + y * cos);
-        ui.painter().add(egui::Shape::line(
-            vec![point(-6.0, -3.0), point(0.0, 3.0), point(6.0, -3.0)],
-            egui::Stroke::new(2.0, PALETTE.text),
-        ));
-    } else {
-        // YouTube Music's triangle, in a 24 box: from (4, 7) and (20, 7) to
-        // (12, 19), turned half a circle when closed.
-        let icon = Rect::from_center_size(rect.center(), Vec2::splat(24.0));
-        let point = |x: f32, y: f32| {
-            let (dx, dy) = (x - 12.0, y - 13.0);
-            icon.center() + vec2(dx * cos - dy * sin, dx * sin + dy * cos)
-        };
-        ui.painter().add(egui::Shape::convex_polygon(
-            vec![point(4.0, 7.0), point(20.0, 7.0), point(12.0, 19.0)],
-            PALETTE.text,
-            egui::Stroke::NONE,
-        ));
-    }
+    // YouTube Music's triangle, in a 24 box: from (4, 7) and (20, 7) to
+    // (12, 19), turned half a circle when closed.
+    let icon = Rect::from_center_size(rect.center(), Vec2::splat(24.0));
+    let point = |x: f32, y: f32| {
+        let (dx, dy) = (x - 12.0, y - 13.0);
+        icon.center() + vec2(dx * cos - dy * sin, dx * sin + dy * cos)
+    };
+    ui.painter().add(egui::Shape::convex_polygon(
+        vec![point(4.0, 7.0), point(20.0, 7.0), point(12.0, 19.0)],
+        PALETTE.text,
+        egui::Stroke::NONE,
+    ));
     if response.clicked() {
         app.act(Action::ToggleNowPlaying);
     }
@@ -1123,29 +756,18 @@ fn volume(app: &App, ui: &mut egui::Ui, button: Rect) {
 /// it. Click or drag (anywhere 15 above to 17 below its centre) to move in
 /// the song.
 fn progress_line(app: &App, ui: &mut egui::Ui, bar: Rect) {
-    // Premium: `bar` is the line itself, in the accent, 4 thick (6 under
-    // the pointer) and rounded, on white@0.16; its knob shows only under
-    // the pointer.
-    let premium = theme::premium();
-    // Apple Music Refine: `bar` is the line too, on the pill's lower edge
-    // (which is its track): 2 thick, white, 3 and a white knob under the
-    // pointer.
-    let refine = theme::apple_refine();
-    let (red, pink) = if premium {
+    // The line's colours are the look's: YouTube Music's red turning pink;
+    // the accent in Premium and Dynamic Background; white in Apple Music
+    // Refine.
+    let (red, pink) = if theme::premium() || theme::dynamic() {
         (PALETTE.accent, PALETTE.accent)
-    } else if refine {
+    } else if theme::apple_refine() {
         (Color32::WHITE, Color32::WHITE)
     } else {
         (
             Color32::from_rgb(0xff, 0x00, 0x33),
             Color32::from_rgb(0xff, 0x27, 0x91),
         )
-    };
-    // Dynamic Background: the accent, white.
-    let (red, pink) = if theme::dynamic() {
-        (PALETTE.accent, PALETTE.accent)
-    } else {
-        (red, pink)
     };
     let length = app.shown_length().max(0.0);
     let fraction = if length > 0.0 {
@@ -1155,19 +777,8 @@ fn progress_line(app: &App, ui: &mut egui::Ui, bar: Rect) {
     };
     // The line's centre is 1 below the bar's top; its pointer area runs 15
     // above to 17 below, over the page's foot.
-    let centre = if premium || refine {
-        bar.center().y
-    } else {
-        bar.top() + 1.0
-    };
-    let (above, below) = if refine {
-        // Clear of the buttons, which end 10 above the pill's foot.
-        (8.0, 6.0)
-    } else if premium {
-        (10.0, 10.0)
-    } else {
-        (15.0, 17.0)
-    };
+    let centre = bar.top() + 1.0;
+    let (above, below) = (15.0, 17.0);
     let area_rect = Rect::from_min_max(
         pos2(bar.left(), centre - above),
         pos2(bar.right(), centre + below),
@@ -1194,36 +805,14 @@ fn progress_line(app: &App, ui: &mut egui::Ui, bar: Rect) {
         _ => fraction,
     };
     let painter = ui.ctx().layer_painter(layer);
-    let half = match (premium, hovered) {
-        _ if refine && hovered => 1.5,
-        _ if refine => 1.0,
-        (true, true) => 3.0,
-        (true, false) => 2.0,
-        (false, true) => 2.0,
-        (false, false) => 1.0,
-    };
+    let half = if hovered { 2.0 } else { 1.0 };
     let line = Rect::from_min_max(
         pos2(bar.left(), centre - half),
         pos2(bar.right(), centre + half),
     );
-    if refine {
-        // The pill's edge is the track.
-    } else if premium {
-        // A track that can be seen: white@0.18.
-        painter.rect_filled(line, CornerRadius::same(3), Color32::from_white_alpha(46));
-    } else {
-        painter.rect_filled(line, 0.0, PALETTE.surface);
-    }
+    painter.rect_filled(line, 0.0, PALETTE.surface);
     let end = line.left() + line.width() * shown;
-    if premium || refine {
-        if end > line.left() {
-            let played = Rect::from_min_max(line.min, pos2(end, line.bottom()));
-            painter.rect_filled(played, CornerRadius::same(3), red);
-        }
-        if hovered {
-            painter.circle_filled(pos2(end, centre), 6.0, PALETTE.text);
-        }
-    } else if end > line.left() {
+    if end > line.left() {
         // Red to 80% of the played part, then turning pink to its end.
         let turn = line.left() + (end - line.left()) * 0.8;
         painter.rect_filled(
@@ -1242,7 +831,7 @@ fn progress_line(app: &App, ui: &mut egui::Ui, bar: Rect) {
         painter.add(egui::Shape::mesh(mesh));
     }
     let over_bar = ui.rect_contains_pointer(bar) || hovered;
-    if over_bar && !premium && !refine {
+    if over_bar {
         let knob = if area.dragged() {
             21.0
         } else if hovered {
@@ -1288,7 +877,7 @@ mod tests {
     use super::*;
 
     /// The player bar's picture: as wide as high for a song's cover, 16:9
-    /// for a video's still (YouTube Music's 71 by 40; Premium's 85 by 48).
+    /// for a video's still (YouTube Music's 71 by 40).
     #[test]
     fn a_videos_still_is_wide_in_the_player_bar() {
         let thumb = |url: &str, width, height| ytfast_core::read::Thumb {
@@ -1300,7 +889,6 @@ mod tests {
         let still = thumb("https://i.ytimg.com/vi/abc/sddefault.jpg?sqp=x", 400, 225);
         assert_eq!(art_width(Some(&cover), 40.0), 40.0);
         assert_eq!(art_width(Some(&still), 40.0), 71.0);
-        assert_eq!(art_width(Some(&still), 48.0), 85.0);
-        assert_eq!(art_width(None, 48.0), 48.0);
+        assert_eq!(art_width(None, 40.0), 40.0);
     }
 }

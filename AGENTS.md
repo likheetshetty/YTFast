@@ -122,9 +122,10 @@ crates/ytfast/        the app: an egui window on fastframe
                       video mode's switch and picture (video), the
                       lyrics' words lit as sung and Translate
                       (lyric_lines), Up next, settings, the listener's
-                      numbers (stats), dialogs, sign-in, and the
-                      store looks' player page and lyrics (glassy:
-                      Glassy Blur's and Apple Music Refine's)
+                      numbers (stats), dialogs, sign-in, Dynamic
+                      Background's own corners and lyrics (dynamic), and
+                      the store looks' lyrics (glassy: Glassy Blur's and
+                      Apple Music Refine's)
   assets/             icons (YouTube Music's own, from its web page, for
                       the owner's use: not open; Radar's is Material
                       Symbols'), the Roboto and Noto Emoji fonts (OFL)
@@ -310,7 +311,7 @@ Paolino), as `audio.rs` does.
   (`translate.rs`; over HTTP/1.1, as it answers HTTP/2 from apps with 429).
 - The video mode, YouTube Music's Song and Video switch at the top of the
   player page's picture, always at the same height whatever is shown
-  (`now_playing::places`; Premium's over its cover): while it says Video,
+  (`now_playing::places`, the same in every look): while it says Video,
   the queue's songs play as their
   music videos, sound and picture. Next, Previous, a song ending and Up
   next keep it; a song started anywhere else (a page, search, Related)
@@ -482,37 +483,42 @@ Paolino), as `audio.rs` does.
   which showed black under the player bar in full screen.
 - Five looks, chosen in Settings (Appearance, a button each, named for
   screen readers, YTFast's three in one row and Better Lyrics' two in
-  another): YouTube Music's own (the
-  default), Premium (charcoal, rounder, a warm accent, a roomier layout
-  of its own; `docs/look/premium.md`), Dynamic Background (the playing
-  song's colours behind everything, under glass;
-  `docs/look/dynamic-background.md`), and from Better Lyrics' theme store
-  Apple Music Refine (YouTube Music's look and menu on the playing song's
-  cover, dark and calm whatever the cover, `dynamic::APPLE_REFINE_WASH`;
-  SF Pro; the menu on glass; the search box and the player bar two pills
-  of glass on one middle line with the pages' content; pages dissolving
-  at their edges, `dynamic::fade`; its own player page and lyrics,
-  `views/glassy.rs`; since 1.13.2 the theme's top capsule and small menu
-  are gone, at the owner's word) and Glassy Blur
-  (Dynamic Background's look, which its CSS
-  carries, with its own player page, Apple Music's lyrics and SF Pro;
-  `views/glassy.rs`; `docs/look/better-lyrics-themes.md`). A sixth,
-  Darky, is drawn (`theme::darky()`) but not offered (`Theme::OFFERED`)
-  until it is done again as those two were: its first version is two
-  designs side by side, and settings that named it wear YouTube Music's
-  look. YouTube Music's look and Dynamic
-  Background lay the window out alike, every part in the same place and
-  at the same size, so switching between them moves nothing
-  (`dynamic_background_puts_things_where_youtube_music_does`); Dynamic
-  Background sets everything in Inter on Roboto's line heights
-  (`theme::on_robotos_lines`). Each frame draws in the chosen one
-  (`theme::set`, `theme::premium()`, `theme::dynamic()`); `PALETTE` and
-  Premium's sizes follow it.
+  another), and one layout for all of them (the owner's word, 13
+  November 2026: a theme changes the look, as CSS does, and never where
+  things are; Premium too). Every look puts every part where YouTube
+  Music's look puts it, at the same size, and changes only colours, what
+  lies behind the window, the font, corners, glass, edges and shadows;
+  the one thing more that is each look's is the lyrics' own type, inside
+  the same panel. The looks: YouTube Music's own (the default); Premium
+  (charcoal, rounder, a warm accent, the playing song's colours washed
+  behind the window; `docs/look/premium.md`); Dynamic Background (the
+  playing song's colours behind everything, under glass, in Inter on
+  Roboto's line heights, `theme::on_robotos_lines`, with Better Lyrics'
+  large blurred lyrics; `docs/look/dynamic-background.md`); and from
+  Better Lyrics' theme store Apple Music Refine (the playing song's
+  cover behind every page, dark and calm whatever the cover,
+  `dynamic::APPLE_REFINE_WASH`; glass on the menu, the search box and
+  the bars; SF Pro; Apple Music's lyrics at 58) and Glassy Blur (Dynamic
+  Background's look, which its CSS carries, with SF Pro and Apple
+  Music's lyrics at 50; `views/glassy.rs`;
+  `docs/look/better-lyrics-themes.md`). A sixth, Darky, is drawn
+  (`theme::darky()`) but not offered (`Theme::OFFERED`): settings that
+  named it wear YouTube Music's look. The bars' heights, the menu's
+  width and the page's foot are constants in `theme.rs`, and the page's
+  grid and text sizes ask no look. One test for each look
+  (`*_puts_things_where_youtube_music_does`, `app.rs`) draws eleven
+  screens at three window sizes and compares every named part with
+  YouTube Music's look, to a point; another does the same for a menu's
+  entries. Each frame draws in the chosen look (`theme::set`); `PALETTE`
+  follows it. Until 1.15.0 Premium had a roomier layout of its own,
+  Apple Music Refine floated its search box and player bar as pills on
+  one middle line, and the two store looks had a player page of their
+  own (another cover size, tabs as icons, a full screen of their own).
 - A picture keeps its shape (`Thumb::aspect`, from the height YouTube
   gives). A fan's video has no cover, only its video's 16:9 still: song
   rows, Up next and the player page show it whole in their square
   (`widgets::Fit::Whole`, YouTube Music's `ASPECT_FIT`), the player bar
-  71 by 40 (Premium's 85 by 48), and cards fill their place, cut at the sides (`Fit::Fill`,
+  71 by 40, and cards fill their place, cut at the sides (`Fit::Fill`,
   `ASPECT_FILL`). The player page asks for the video's whole frame
   (`hq720.jpg`, `Thumb::whole_frame`), as a row's still is often its
   middle, zoomed, and takes the row's still when the video has none.

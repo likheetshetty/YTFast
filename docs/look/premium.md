@@ -1,19 +1,16 @@
 # Premium theme
 
-A second look, chosen in Settings (Appearance). YouTube Music's own look stays
-the default, and everything in this folder's other notes is about that
-one. Premium was first made on `codex/premium-ui` (9 October 2026),
-became a setting on 10 October 2026, and was reworked twice that day at
-the owner's word.
+A look chosen in Settings (Appearance). YouTube Music's own look stays the
+default, and everything in this folder's other notes is about that one.
 
-On 11 October 2026, version 1.2.0 gave Premium YouTube Music's layout, so
-that nothing moved when the look changed. The owner found Premium cramped
-and worse for it (the player's buttons no longer in the middle, buttons,
-badges and headers squeezed), so the same day it got its own layout back,
-as below. Two things stayed from that round: a fan's video, which has no
-cover, shows its 16:9 still whole (on the player page, in rows, 85 by 48
-in the player bar), and the Song and Video switch stays at one height
-over the cover, whether the cover or the video shows.
+Since 1.15.0 (13 November 2026) Premium is a skin: it puts every part
+where YouTube Music's look puts it, at the same size, as every look does
+(the owner's word: a theme changes the look, as CSS does, and never where
+things are; asked about Premium by name, "Premium too"). What is its own
+is what a look may change: colours, what lies behind the window, corners,
+glass, edges and shadows.
+
+## What Premium is
 
 - One neutral charcoal (`#111113`) behind everything. The menu and the
   top bar are see-through (the top bar stays so when the page scrolls,
@@ -22,88 +19,64 @@ over the cover, whether the cover or the video shows.
 - A background of its own (`backdrop::ambient`): the playing song's
   colours across the window's top, fading out by 70% of its height; with
   nothing playing, a deep wine-to-indigo glow. Pages with a background of
-  their own (an album's cover, an artist's picture) keep theirs.
-- The player page: the playing song's colours fill the whole window,
-  behind the menu, the bars and the page (`backdrop::listening`): the
-  cover kept at 16 by 16, drawn up to 48 by 48 and blurred, so its light
-  and dark parts stay where they were, its colours made richer and kept
-  dark enough for white words, darkened toward the foot and the corners.
-  The cover (at most 480, r 16; a fan's video's still whole in its
-  square) with the Song and Video switch over it, at one height, and the
-  song's name and artist centred under it (up to a page 1520 wide, within at most 1280 in the middle; on
-  a large screen the margins stay 120 and the rest goes to what is shown,
-  so it does not huddle in the middle: the panel to at most 960, the cover
-  to at most 900 as the height allows, 160 between them, the song's name
-  to 34, the tabs' capsule to 560); beside it the tabs and what they show, straight on the song's
-  colours with no box round them, as YouTube Music sets a playlist's songs
-  beside its cover. The tabs are clear glass: a capsule barely filled with
-  no edge, the chosen tab a clear capsule with one thin rim. Up next's
-  covers are 48 (rows 64); the playing song keeps its cover, lightly
-  darkened, with a white disc and its mark on it (bars while it sounds).
-  Lyrics are large and fade out over the last 56 at the column's top and
-  foot.
-- Everything stays still, so an idle window costs nothing (measured: 0%
-  of a core over 10 s, paused on the player page).
+  their own (an album's cover, an artist's picture) keep theirs, veiled
+  less than YouTube Music's (black 43%, not 60%).
+- Behind the player page the playing song's colours fill the whole
+  window, behind the menu, the bars and the page (`backdrop::listening`):
+  the cover kept at 16 by 16, drawn up to 48 by 48 and blurred, so its
+  light and dark parts stay where they were, its colours made richer and
+  kept dark enough for white words, darkened toward the foot and the
+  corners.
 - The accent is Apple Music's pink-red (`#fa2d48`), which sits well beside
   the red logo: the main Play buttons (white icon on it), switches, the
   song's line, focus rings.
 - Glass for whatever can be pressed: the search box (white@0.07, more
-  under the pointer and while typing; solid while its suggestions show),
-  New playlist, the menu's lit entry, the Liked Music tile, the tabs,
-  Settings' cards (white@0.05 with a white@0.06 edge).
-- The top bar, balanced and on one middle line: back and forward just past
-  the menu, the search box (at most 560) in the middle of the page, the
-  account 16 before the window's buttons.
-- The player bar is a glass panel floating over the page (inset 12 and 8,
-  corners 16, `#202024` at 90%, a white@0.12 edge, a light along its top,
-  a shadow). The song at the left; a middle column (36% of the bar, 28%
-  under 1150 wide; 240 to 560) with previous, play on a white disc and
-  next, and under them the song's line (4 thick, 6 under the pointer, on
-  white@0.18, a knob only then) between the time played and the length,
-  12 in the quieter grey; the other buttons at the right. Like, dislike
-  and the menu are 22 and quieter, so play stands out; the player page's
-  button is a chevron drawn in lines, not a solid triangle.
-- Roboto and Material Symbols, as the default look; no new fonts.
-- Shelf titles 28 (24 under 1150); page titles 36; an album's or a
-  playlist's title 48 (32 in less room).
-- Even margins (56 from a window 1364 wide, 40 from 1150, else 24), at
-  most 1440 wide; covers about 200 wide, 20 apart; songs in up to three
-  columns. Settings' column is at most 760.
-- Corners 8 to 16 everywhere, no hairlines between songs, and a thin
-  accent line round whatever the keyboard is on.
-- The menu: "YOUR LIBRARY", each playlist a small cover and its name (who
-  made it shows under the pointer).
-- Albums and playlists: the cover (248, r 12) beside the words, which are
-  at most 760 wide (the description 3 lines), then the songs at full
-  width; in a narrow page the cover over the words. Their blurred cover at
-  the top is veiled less than YouTube Music's (black 43%, not 60%).
-- Dialogs share one frame (corners 16); the playlist form has boxed
-  fields.
+  under the pointer and while typing; solid while its suggestions show,
+  outlined in the accent while typing), the Song and Video switch.
+- The player bar is glass across the window's foot: `#202024` at 90%, so
+  the song's colours behind show a little, with a white@0.07 light along
+  its top. Like, dislike and the menu are quieter, so play stands out.
+- Rounder corners: the player page's cover 16, a row's cover 8, chips and
+  New playlist 10, menus and the search box 12, dialogs 16. No hairlines
+  between songs; an album's and a playlist's songs lit under the pointer.
+- A thin accent line round whatever the keyboard is on.
+- The lyrics, in the same panel as every look's: larger (32 bold, 26 in
+  less room; plain ones 18 on 27), sung lines a little brighter, fading
+  out over the last 56 at the panel's top and foot.
+- Everything stays still, so an idle window costs nothing.
 
-## In every look
+## What it had until 1.15.0
 
-- The window's own buttons (Windows) are as tall as the top bar, their
-  glyphs on its middle line with the bar's other buttons, in its white,
-  the last 4 from the window's edge; close answers the pointer up to the
-  window's top right corner.
-- Settings is one column in the middle of the page (at most 640;
-  Premium's 760).
-- A mood button on Home (or a filter over Liked Music) keeps the page
-  showing, dimmed, with the button lit at once, until the new page
-  arrives (`page::stand_in`), instead of emptying it.
+Premium was first made on `codex/premium-ui` (9 October 2026), became a
+setting on 10 October 2026, and was reworked twice that day at the owner's
+word, with a layout of its own: a top bar 72 high with back and forward
+beside the menu and the search box in the middle; a menu 220 wide with
+"YOUR LIBRARY" and a small cover for each playlist; a player bar floating
+as a panel, 96 high, the buttons in its middle over a thicker line with
+the times beside it; even page margins with covers about 200 wide; an
+album's header across the top of its page; Settings on cards 760 wide; a
+player page with a cover of at most 480, the song's name under it and
+the tabs as a glass capsule; Up next's rows 64 high.
+
+On 11 October 2026, version 1.2.0 gave Premium YouTube Music's layout, so
+that nothing moved when the look changed. The owner found Premium cramped
+and worse for it, so the same day (1.2.1) it got its own layout back. On
+13 November 2026 the owner said of all the looks that a theme should not
+change the layout, was reminded of this, and chose one layout for Premium
+too. The move to the one layout is one commit for all the looks; the
+last commit with each look's own layout is `e93876c` (1.14.1).
 
 ## In the code
 
-`theme::set` is called at the start of each frame with the chosen theme
-(`Settings.theme`); `theme::premium()` says which is drawn. `PALETTE`
-gives the chosen theme's colours, and the sizes that differ are functions
-(`top_bar_height()`, `player_bar_height()`, `guide_width()`,
-`page_foot()`, `menu_edge()`, `Row::themed`). So:
+`theme::set` is called at the start of each frame with the chosen look
+(`Settings.theme`); `theme::premium()` says whether Premium is drawn.
+`PALETTE` gives the chosen look's colours.
 
-- Read colours and those sizes while drawing, never into a `const`.
-- A screen that differs in Premium keeps YouTube Music's code as it is
-  and adds its own behind `theme::premium()`.
-- egui's own colours are set again when the theme changes
+- A `theme::premium()` check may choose a colour, a corner, a fill or a
+  frame. It must not change a size, a place, an order, an icon, or
+  whether a part is there: `premium_puts_things_where_youtube_music_does`
+  (`app.rs`) fails when it does.
+- egui's own colours are set again when the look changes
   (`theme::restyle`).
 - The panels and the page all paint on egui's background layer, in order,
   so whatever must lie under the menu and the bars goes in one of the two
@@ -113,4 +86,4 @@ gives the chosen theme's colours, and the sizes that differ are functions
   then stay off.
 
 Playback, sign-in, account changes and the limits on requests are the
-same in both.
+same in every look.

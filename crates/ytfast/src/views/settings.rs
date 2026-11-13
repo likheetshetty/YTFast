@@ -1,8 +1,7 @@
 //! YTFast's settings, few and short (touched up at the owner's word, 11
 //! October 2026): the look, a few switches, the sound (crossfade and the
 //! equalizer), updates, the account, and where problems are noted.
-//! YouTube Music's look and Dynamic Background put each setting in the
-//! same place; Premium sets each on a card of its own.
+//! Every look puts each setting in the same place.
 
 use std::ops::RangeInclusive;
 
@@ -18,8 +17,8 @@ pub fn show(app: &App, ui: &mut egui::Ui) {
         .auto_shrink([false, false])
         .show(ui, |ui| {
             // One column in the middle of the page, as much room either
-            // side of it: at most 640 wide (Premium's cards 760).
-            let most = if theme::premium() { 760.0 } else { 640.0 };
+            // side of it: at most 640 wide.
+            let most = 640.0;
             let full = ui.max_rect();
             // At least 24 clear of the menu and the window's edge.
             let width = (full.width() - 48.0).clamp(0.0, most);
@@ -43,12 +42,7 @@ pub fn show(app: &App, ui: &mut egui::Ui) {
 /// updates, the account and about, each a short section of one-line
 /// settings.
 fn contents(app: &App, ui: &mut egui::Ui) {
-    // Premium: a larger title, and each setting on a card.
-    let (above, size, below) = if theme::premium() {
-        (32.0, 36.0, 24.0)
-    } else {
-        (20.0, 30.0, 18.0)
-    };
+    let (above, size, below) = (20.0, 30.0, 18.0);
     ui.add_space(above);
     theme::label(ui, "Settings", theme::bold(size), PALETTE.text);
     ui.add_space(below);
@@ -213,24 +207,10 @@ fn text(ui: &mut egui::Ui, text: &str) {
     );
 }
 
-/// A setting's row; on a glass card in the Premium theme (white@0.05, a
-/// white@0.06 edge, r 12, 16 in), so the page's colours show through.
-/// Returns its rectangle.
+/// A setting's row. Returns its rectangle.
 fn row(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) -> egui::Rect {
-    if !theme::premium() {
-        let rect = ui.horizontal(add).response.rect;
-        ui.add_space(12.0);
-        return rect;
-    }
-    let rect = egui::Frame::new()
-        .fill(egui::Color32::from_white_alpha(13))
-        .stroke(egui::Stroke::new(1.0, egui::Color32::from_white_alpha(16)))
-        .corner_radius(egui::CornerRadius::same(12))
-        .inner_margin(egui::Margin::same(16))
-        .show(ui, |ui| ui.horizontal(add))
-        .response
-        .rect;
-    ui.add_space(8.0);
+    let rect = ui.horizontal(add).response.rect;
+    ui.add_space(12.0);
     rect
 }
 

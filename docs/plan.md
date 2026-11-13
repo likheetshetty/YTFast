@@ -111,7 +111,7 @@ as YouTube Music has a "Discover Mix").
 
 **Where:** a fourth item in the left menu, under Library: **Radar**. A
 page of rows, as Home's, drawn by the same view (`views/page.rs`), so it
-works in all three looks and needs no new kind of screen.
+works in every look and needs no new kind of screen.
 
 **How it chooses:** YouTube finds the songs (its radios, "Fans might
 also like", similar artists, new releases); YTFast chooses among them by

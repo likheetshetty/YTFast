@@ -10,6 +10,50 @@ Settings, so the owner can try them and keep the ones they like:
 | Glassy Blur | `glassy-blur` | ankit008-mishra (built on chengggit's Dynamic Background) |
 | Darky | `darky` | ankit008-mishra (Glassy Blur's base and more) |
 
+## Since 1.15.0: skins on one layout
+
+On 13 November 2026 the owner said of all the looks: "Usually, themes
+just change the CSS, but in mine, sometimes it changes the layout, so I
+don't want that to happen." Since 1.15.0 every look, these too, puts
+every part where YouTube Music's look puts it, at the same size, and
+changes only colours, what lies behind the window, the font, corners,
+glass, edges and shadows. The one thing more that stays each look's is
+the lyrics' own type (its size, its blur, how its words light), inside
+the same panel.
+
+So of what is written below, YTFast keeps:
+
+- **Apple Music Refine:** its background (the playing song's cover, dark
+  and calm), the glass on the menu, the search box, the player bar,
+  menus, dialogs and short messages, SF Pro, its corners (a row's cover
+  16, a smaller one 8, the player page's cover 20 with its thin outline),
+  the thin edge on pictures, the page dissolving at its top under the
+  clear top bar, and its lyrics (58, on lines the panel's width less
+  Chrome's scroll bar, words rising only when timed word by word).
+- **Glassy Blur:** Dynamic Background's look, SF Pro, the hairline beside
+  the menu, the menu's entries' fill (white@0.15 for the page showing,
+  corners 12), the cover's corners 16 and deep shadow, its background
+  moving on the player page only, and its lyrics (50, every word rising).
+
+And YTFast no longer draws, in any look: the search box and the player
+bar as pills on one middle line (the bar is across the window's foot,
+72 high, as YouTube Music's; the search box over the page's column), the
+content centred with no room for a scroll bar, the page dissolving over
+the player bar, the short message as a centred pill, the tabs as icons,
+a cover of another size or place, the half-wide panel, a full screen of
+their own, Related's wider columns, Glassy Blur's set-in menu entries
+with its own Explore, Library and playlist icons, and the menus' entries
+34 high with their icons at the right. What the themes have, and what
+YTFast drew until 1.15.0, stays written below as measured: it is where a
+colour, a corner or a glass value comes from. The code names in those
+parts are 1.14.1's, and those for a place or a size are gone
+(`theme::centring_room`, `topbar::refine_field`, `glassy::related_look`,
+`views::list_foot`, `views::refine_notice`).
+
+`apple_music_refine_puts_things_where_youtube_music_does`,
+`glassy_blur_puts_things_where_youtube_music_does` and
+`darky_puts_things_where_youtube_music_does` (`app.rs`) hold them to it.
+
 ## How Better Lyrics themes work
 
 A theme is a `style.rics` file that Better Lyrics compiles to CSS with
@@ -386,41 +430,43 @@ pictures show only full screen.
 
 - Glassy Blur is drawn on Dynamic Background's code: `theme::dynamic()`
   holds for it (its background, `PALETTE`, glass, chips, buttons, rows),
-  and `theme::glassy_blur()` for its own parts: the menu's entries, icons
-  and edge (`views/sidebar.rs`), and its background moving on the player
-  page only (`dynamic::paint`). Its icons are files in `assets/icons`
-  (`glassy-*.svg`), from the theme's CSS.
+  and `theme::glassy_blur()` for what is its own: the hairline beside the
+  menu and the entries' fill (`views/sidebar.rs`), the cover's corners
+  and shadow (`now_playing::cover_look`), and its background moving on
+  the player page only (`dynamic::paint`).
 - Apple Music Refine's background is Dynamic Background's engine too
   (`dynamic::paint`, `dynamic::Wash` for its colours), while the rest of
-  the window is YouTube Music's look with its own parts.
-- `views/glassy.rs`: the player page of both, from one code, each by its
-  `Style` (`GLASSY`, `APPLE_REFINE`: the cover's corners, shadow, outline
-  and place, the tabs' icons, the lyrics' size and width, words rising,
-  full screen's layout).
+  the window is YouTube Music's look in its own glass and corners.
+- `views/glassy.rs`: the lyrics of both, from one code, each by its
+  `Style` (`GLASSY`, `APPLE_REFINE`: the lyrics' size and width, words
+  rising, how lines wait and light). The player page they are drawn on is
+  every look's (`views/now_playing.rs`).
 - `src/better_lyrics.rs`: Apple Music Refine's and Darky's colours,
   Darky's background (`Recipe`, made from the playing song's cover by the
   backend, `Request::Backdrop`, off the window's thread: decoded at 160
-  or 64 across, blurred and toned as the CSS filters say), glass, the
-  floating bars' shapes and places.
+  or 64 across, blurred and toned as the CSS filters say), and Apple
+  Music Refine's glass (`APPLE_REFINE_GLASS`, `apple_refine_bar`,
+  `apple_refine_guide`, its menus', dialogs' and short messages').
 - `theme::apple_refine()`, `theme::glassy()` (Glassy Blur and Darky; after
-  `theme::dynamic()`, Darky only) and `theme::darky()` say which is drawn;
-  for those two each view keeps YouTube Music's code as it is and draws
-  the look's own behind them: the top bar
-  (`refine_places`, `refine_field`), the menu on the left
-  (`apple_refine_guide` under YouTube Music's entries, `darky_menu`), the
-  player bar (`refine_floating`, `refine_middle`, `darky_bar`), menus
-  (`refine_menu_entry`), the search suggestions, pictures' edges
-  (`widgets::picture_at`), chips (`theme::chip`), a page's edges
+  `theme::dynamic()`, Darky only) and `theme::darky()` say which is drawn.
+  Such a check may choose a colour, a corner, a fill or a frame, never a
+  size or a place (CLAUDE.md, "A look restyles; it never moves a part"):
+  the menu's glass (`apple_refine_guide`), the player bar's
+  (`player_bar::backing`), a menu's entry under the pointer
+  (`theme::menu_entry`), the search suggestions, pictures' edges
+  (`widgets::picture_at`), chips (`theme::chip`), the page's top edge
   (`dynamic::fade`, from `views::show`), short messages
-  (`views::refine_notice`), an artist's picture
+  (`views::notice`), an artist's picture
   (`backdrop::refine_artist_picture`).
 - `theme::Face::SfPro`: Apple's SF Pro Display Bold
   (`assets/fonts/SF-Pro-Display-Bold.otf`, from the copy the themes load,
   github.com/sahibjotsaggu/San-Francisco-Pro-Fonts) in front of Roboto at
   every weight, on Roboto's line heights. Apple's font: for the owner's
-  own use only.
+  own use only. One weight for every word leaves these two looks without
+  a lighter and a heavier line (a title and the line under it differ in
+  colour only); a font with three weights would give that back.
 - Saved as YouTube Music's look with `Settings::store_look` (the theme's
   ID in the store), so a build without these looks still reads the
   settings.
-- Not yet: Darky done again as the other two were (above); until then
-  Settings does not offer it.
+- Darky: its code keeps to the one layout too, but Settings does not
+  offer it.

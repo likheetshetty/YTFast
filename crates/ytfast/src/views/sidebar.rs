@@ -16,7 +16,7 @@ pub fn width(app: &App) -> f32 {
     if app.settings.mini_guide {
         theme::GUIDE_MINI_WIDTH
     } else {
-        theme::guide_width()
+        theme::GUIDE_WIDTH
     }
 }
 
@@ -81,29 +81,17 @@ pub fn show(app: &App, ui: &mut egui::Ui) {
                 }
                 return;
             }
-            // Darky: Apple's list, 30 high, "Playlists" over the
-            // playlists with its + beside it.
-            if theme::darky() {
-                ui.painter().vline(
-                    rect.right() - 0.5,
-                    rect.y_range(),
-                    egui::Stroke::new(1.0, egui::Color32::from_white_alpha(26)),
-                );
-                darky_menu(app, ui);
-                return;
-            }
-            // Apple Music Refine: glass with an edge at its right, and on
-            // it YouTube Music's menu, every entry where and as large as
-            // it is there. (The theme's own entries are 24 high, 26.7
-            // apart, with playlists 43 high: on the owner's wide window
-            // they were too small.)
+            // Apple Music Refine: glass with an edge at its right, under
+            // YouTube Music's menu.
             if refine {
                 crate::better_lyrics::apple_refine_guide(app, ui.painter(), rect);
             }
             // The hairline between the menu and the page (Glassy Blur's:
-            // `0.67px solid` white@0.10).
+            // `0.67px solid` white@0.10; Darky's a point of the same).
             let edge = if theme::glassy_blur() {
                 egui::Stroke::new(0.67, egui::Color32::from_white_alpha(26))
+            } else if theme::darky() {
+                egui::Stroke::new(1.0, egui::Color32::from_white_alpha(26))
             } else {
                 egui::Stroke::new(1.0, PALETTE.divider)
             };
@@ -119,158 +107,11 @@ pub fn show(app: &App, ui: &mut egui::Ui) {
                 egui::Stroke::new(1.0, PALETTE.divider),
             );
             // The divider is a border, a point high, then 24.
-            if theme::premium() {
-                // Premium: "YOUR LIBRARY" over New playlist.
-                ui.add_space(20.0);
-                let (heading, _) =
-                    ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::hover());
-                ui.painter().text(
-                    pos2(heading.left() + 24.0, heading.center().y),
-                    Align2::LEFT_CENTER,
-                    "YOUR LIBRARY",
-                    theme::medium(11.0),
-                    PALETTE.dim,
-                );
-            } else {
-                ui.add_space(25.0);
-            }
+            ui.add_space(25.0);
             new_playlist(app, ui);
             ui.add_space(16.0);
             playlists(app, ui);
         });
-}
-
-/// Darky's menu, as Apple Music's: Home, Explore, Library and Radar 30
-/// high from 20 under the top bar (x 31, 178 wide; an icon 18 and the name
-/// 14); "Playlists" (14 bold) with a + for a new playlist at its right;
-/// the playlists 30 high, a note 16 and the name, no second line.
-fn darky_menu(app: &App, ui: &mut egui::Ui) {
-    ui.add_space(12.0);
-    for (icons, text, route) in PAGES {
-        let (slot, _) = ui.allocate_exact_size(vec2(ui.available_width(), 30.0), Sense::hover());
-        let rect = slot.shrink2(vec2(31.0, 0.0));
-        let response = ui.interact(rect, ui.id().with(("nav", text)), Sense::click());
-        response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, text));
-        theme::pointing(ui, &response);
-        let lit = showing(app, &route);
-        entry_fill(ui, rect, lit, response.hovered());
-        let icon = if lit { icons.1 } else { icons.0 };
-        let spot = Rect::from_min_size(
-            pos2(rect.left() + 8.0, rect.center().y - 9.0),
-            Vec2::splat(18.0),
-        );
-        theme::paint_icon(ui, icon, spot, 18.0, PALETTE.text);
-        let font = if lit {
-            theme::medium(14.0)
-        } else {
-            theme::regular(14.0)
-        };
-        ui.painter().text(
-            pos2(rect.left() + 38.0, rect.center().y),
-            Align2::LEFT_CENTER,
-            text,
-            font,
-            PALETTE.text,
-        );
-        if response.clicked() {
-            app.act(Action::Navigate(route));
-        }
-    }
-    ui.add_space(4.0);
-    let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::hover());
-    ui.painter().text(
-        pos2(row.left() + 19.0, row.center().y),
-        Align2::LEFT_CENTER,
-        "Playlists",
-        theme::bold(14.0),
-        PALETTE.text,
-    );
-    let plus = Rect::from_center_size(pos2(row.left() + 198.0, row.center().y), Vec2::splat(28.0));
-    let response = ui.interact(plus, ui.id().with("new-playlist"), Sense::click());
-    response
-        .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "New playlist"));
-    theme::pointing(ui, &response);
-    if response.hovered() {
-        ui.painter()
-            .circle_filled(plus.center(), 14.0, egui::Color32::from_white_alpha(26));
-    }
-    theme::paint_icon(ui, Icon::Plus, plus, 22.0, PALETTE.text);
-    if response.clicked() {
-        app.act(Action::OpenDialog(Dialog::NewPlaylist {
-            name: String::new(),
-            description: String::new(),
-            privacy: Default::default(),
-            songs: Vec::new(),
-            source: None,
-        }));
-    }
-    ui.add_space(4.0);
-    egui::ScrollArea::vertical()
-        .id_salt("guide-playlists")
-        .auto_shrink([false, false])
-        .show(ui, |ui| {
-            ui.spacing_mut().item_spacing.y = 0.0;
-            let library = match app.pages.get(&Route::Library) {
-                Some(Loadable::Ready(page)) => Some(page),
-                _ => None,
-            };
-            let cards: Vec<&Card> = library
-                .into_iter()
-                .flat_map(|page| &page.sections)
-                .flat_map(|section| &section.items)
-                .filter_map(|item| match item {
-                    Item::Card(card) => Some(card),
-                    _ => None,
-                })
-                .collect();
-            let liked = cards
-                .iter()
-                .find(|card| browse_id(card) == Some("VLLM"))
-                .map(|card| (*card).clone())
-                .unwrap_or_else(liked_music);
-            darky_playlist(app, ui, &liked, Route::Liked);
-            for card in cards {
-                let Some(Target::Browse { id, params, .. }) = &card.open else {
-                    continue;
-                };
-                if id == "VLLM" {
-                    continue;
-                }
-                darky_playlist(app, ui, card, Route::browse(id.clone(), params.clone()));
-            }
-            ui.add_space(8.0);
-        });
-}
-
-/// One of Darky's playlists: 30 high, a note 16 at 12 in, the name 14/500
-/// at 39 in (`padding-left: 39px`), its card's menu on a right-click.
-fn darky_playlist(app: &App, ui: &mut egui::Ui, card: &Card, route: Route) {
-    let (slot, _) = ui.allocate_exact_size(vec2(ui.available_width(), 30.0), Sense::hover());
-    if !ui.is_rect_visible(slot) {
-        return;
-    }
-    let rect = slot.shrink2(vec2(31.0, 0.0));
-    let response = ui.interact(rect, ui.id().with(("playlist", &route)), Sense::click());
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &card.title));
-    theme::pointing(ui, &response);
-    theme::context_menu(&response).show(|ui| widgets::card_menu_in_library(app, ui, card));
-    entry_fill(ui, rect, showing(app, &route), response.hovered());
-    let spot = Rect::from_min_size(
-        pos2(rect.left() + 12.0, rect.center().y - 8.0),
-        Vec2::splat(16.0),
-    );
-    theme::paint_icon(ui, Icon::Music, spot, 16.0, PALETTE.text);
-    theme::paint_line(
-        ui,
-        pos2(rect.left() + 39.0, rect.center().y - 8.4),
-        &card.title,
-        theme::medium(14.0),
-        PALETTE.text,
-        rect.width() - 39.0 - 8.0,
-    );
-    if response.clicked() {
-        app.act(Action::Navigate(route));
-    }
 }
 
 /// The library's playlists, Liked Music first, in a list that scrolls.
@@ -319,7 +160,8 @@ fn playlists(app: &App, ui: &mut egui::Ui) {
 /// pointer (`--ytmusic-guide-hover`).
 fn entry_fill(ui: &egui::Ui, rect: Rect, lit: bool, hovered: bool) {
     // Glassy Blur and Darky: white@0.15 for the page showing, white@0.10
-    // under the pointer, corners 12.
+    // under the pointer, corners 12 (colours and corners: the entry is
+    // where and as large as in every look).
     if theme::glassy() {
         let fill = if lit {
             egui::Color32::from_white_alpha(38)
@@ -361,15 +203,7 @@ fn showing(app: &App, route: &Route) -> bool {
 /// Home, Explore, Library: an icon and a name, 48 high.
 fn nav_item(app: &App, ui: &mut egui::Ui, icons: (Icon, Icon), text: &str, route: Route) {
     let (slot, _) = ui.allocate_exact_size(vec2(ui.available_width(), 48.0), Sense::hover());
-    let premium = theme::premium();
-    // Glassy Blur: 8 further in at each side (`margin: 0 8px`).
-    let rect = slot.shrink2(if premium {
-        vec2(12.0, 2.0)
-    } else if theme::glassy() {
-        vec2(16.0, 0.0)
-    } else {
-        vec2(8.0, 0.0)
-    });
+    let rect = slot.shrink2(vec2(8.0, 0.0));
     let response = ui.interact(rect, ui.id().with(("nav", text)), Sense::click());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, text));
     theme::pointing(ui, &response);
@@ -380,24 +214,14 @@ fn nav_item(app: &App, ui: &mut egui::Ui, icons: (Icon, Icon), text: &str, route
         Vec2::splat(24.0),
     );
     let icon = if lit { icons.1 } else { icons.0 };
-    // Glassy Blur: Apple Music's grids for Explore and Library. Their ink
-    // is 14 and 16 across in a 24 box, where Home's and Radar's is 19: so
-    // they are drawn larger, and all four weigh the same.
-    let (icon, size) = match route {
-        Route::Explore if theme::glassy_blur() => (Icon::GlassyExplore, 32.0),
-        Route::LibraryRecent if theme::glassy_blur() => (Icon::GlassyLibrary, 28.0),
-        _ => (icon, 24.0),
-    };
-    theme::paint_icon(ui, icon, icon_rect, size, PALETTE.text);
-    // 16/400, and 500 for the page showing (Premium: 15, the others
-    // quieter).
-    let size = if premium { 15.0 } else { 16.0 };
+    theme::paint_icon(ui, icon, icon_rect, 24.0, PALETTE.text);
+    // 16/400, and 500 for the page showing (Premium: the others quieter).
     let font = if lit {
-        theme::medium(size)
+        theme::medium(16.0)
     } else {
-        theme::regular(size)
+        theme::regular(16.0)
     };
-    let color = if premium && !lit {
+    let color = if theme::premium() && !lit {
         PALETTE.secondary
     } else {
         PALETTE.text
@@ -519,20 +343,18 @@ fn liked_music() -> Card {
 }
 
 /// A playlist: its name over a quieter line (who made it), 56 high
-/// (measured signed in: padding 4 16, the two lines centred). Premium: its
-/// cover and its name, 52 high, who made it under the pointer. A right
+/// (measured signed in: padding 4 16, the two lines centred). A right
 /// click opens its card's menu, as in the Library (YTFast's own: YouTube
 /// Music's menu has none).
 fn playlist_item(app: &App, ui: &mut egui::Ui, card: &Card, route: Route) {
-    let (title, thumbnail) = (&card.title, card.thumbnail.as_ref());
+    let title = &card.title;
     let subtitle = who_made(&card.subtitle);
-    let premium = theme::premium();
-    let height = if premium { 52.0 } else { 56.0 };
+    let height = 56.0;
     let (slot, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
     if !ui.is_rect_visible(slot) {
         return;
     }
-    let rect = slot.shrink2(vec2(if theme::glassy() { 16.0 } else { 8.0 }, 0.0));
+    let rect = slot.shrink2(vec2(8.0, 0.0));
     let response = ui.interact(rect, ui.id().with(("playlist", &route)), Sense::click());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, title));
     theme::pointing(ui, &response);
@@ -543,21 +365,8 @@ fn playlist_item(app: &App, ui: &mut egui::Ui, card: &Card, route: Route) {
         ui,
         rect,
         showing(app, &route),
-        hovered || (premium && response.has_focus()),
+        hovered || (theme::premium() && response.has_focus()),
     );
-    // Glassy Blur: a playlist's note before each one, in the menu's column
-    // of icons (under Home's, in the entry's middle), its name in the
-    // column of names. (The theme hangs the note 8 left of the entry,
-    // level with the name, `::before`, `left: -8px`: it stood out of line
-    // with everything above it.)
-    let noted = theme::glassy_blur();
-    if noted {
-        let at = Rect::from_min_size(
-            pos2(rect.left() + 16.0, rect.center().y - 12.0),
-            Vec2::splat(24.0),
-        );
-        theme::paint_icon(ui, Icon::GlassyPlaylist, at, 24.0, PALETTE.secondary);
-    }
     // Under the pointer, a white disc 24 with a play icon 16 at the right
     // (16 in), and the words stop 50 from the right.
     let playlist = match &route {
@@ -596,46 +405,12 @@ fn playlist_item(app: &App, ui: &mut egui::Ui, card: &Card, route: Route) {
             ));
         }
     }
-    if premium {
-        let art = Rect::from_min_size(
-            pos2(rect.left() + 12.0, rect.center().y - 17.0),
-            Vec2::splat(34.0),
-        );
-        if route == Route::Liked {
-            // Liked Music has no cover: a glass tile with its thumb.
-            ui.painter().rect_filled(
-                art,
-                CornerRadius::same(7),
-                egui::Color32::from_white_alpha(20),
-            );
-            theme::paint_icon(ui, Icon::ThumbsUpFilled, art, 18.0, PALETTE.accent);
-        } else {
-            widgets::cover_with(app, ui, art, thumbnail, CornerRadius::same(7));
-        }
-        let left = art.right() + 12.0;
-        let width = (rect.right() - left - if hovered { 50.0 } else { 12.0 }).max(0.0);
-        theme::paint_line(
-            ui,
-            pos2(left, rect.center().y - 8.4),
-            title,
-            theme::medium(14.0),
-            PALETTE.text,
-            width,
-        );
-        if response.clicked() && !pressed {
-            app.act(Action::Navigate(route));
-        }
-        theme::tip(response, subtitle);
-        return;
-    }
-    // Glassy Blur: under the pages' names (60 in).
-    let inset = if noted { 60.0 } else { 16.0 };
+    let inset = 16.0;
     let left = rect.left() + inset;
     let width = rect.width() - inset - if hovered { 50.0 } else { 16.0 };
     // Its name 14/500 on an 18 line at 10.5, 3 under it the line under,
-    // 12/400 on a 16 line (measured: 10.5 and 30.5 from the top); in Apple
-    // Music Refine's 43 the two centred the same way.
-    let top = rect.top() + (height - 56.0) / 2.0;
+    // 12/400 on a 16 line (measured: 10.5 and 30.5 from the top).
+    let top = rect.top();
     theme::paint_line(
         ui,
         pos2(left, top + 11.1),

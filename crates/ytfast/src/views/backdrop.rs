@@ -141,7 +141,7 @@ pub const REFINE_ARTIST_WHOLE: f32 = 0.5;
 /// the top bar's foot, 0 to 1: all of it until its whole part has scrolled
 /// past, then less, none once its foot has.
 pub fn refine_artist_at_top(screen: Rect, frame: Rect) -> f32 {
-    let edge = screen.top() + crate::theme::top_bar_height();
+    let edge = screen.top() + crate::theme::TOP_BAR_HEIGHT;
     let tail = (frame.height() * (1.0 - REFINE_ARTIST_WHOLE)).max(1.0);
     ((frame.bottom() - edge) / tail).clamp(0.0, 1.0)
 }

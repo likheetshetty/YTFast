@@ -89,7 +89,7 @@ pub fn list(app: &App, ui: &mut egui::Ui) {
             dragging = carry(app, ui, entries, id, list);
         }
         autoplay(app, ui);
-        ui.add_space(24.0 + super::list_foot());
+        ui.add_space(24.0);
     });
     ui.data_mut(|d| match dragging {
         Some(id) => {

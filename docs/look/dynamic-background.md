@@ -6,8 +6,9 @@ Premium. Added on 10 October 2026.
 Since 11 October 2026 it keeps YouTube Music's layout: every part where
 YouTube Music's look puts it, at the same size (its rows and its player
 page had their own sizes before, and things moved when the look
-changed). It differs only in colours, glass, corners and its font.
-(Premium keeps a layout of its own.)
+changed). It differs only in colours, glass, corners and its font, and
+in its lyrics' own type. Since 1.15.0 every look does the same (the
+owner's word, 13 November 2026).
 
 It recreates chengggit's "Dynamic Background" theme for the Better Lyrics
 extension (<https://github.com/chengggit/YouTube-Music-Dynamic-Theme>, MIT
@@ -44,10 +45,12 @@ its coordinates moved by slow waves.
   rows down by up to 26 as the look changed. Its words are a little wider,
   so a long title may take a second line where Roboto's took one.
 - Covers: cards and large covers corners 20, middling 12, small 4.
-- A song's or a video's card: its play button small (40, a black@0.60
-  disc, solid under it, 1.2 times as large), 12 from the cover's lower
-  right corner, shown under the pointer, not YouTube Music's arrow in the
-  middle (the theme's "Big Persistent Play Button To Small").
+- A song's or a video's card: YouTube Music's play arrow in the middle
+  of its cover, also without the pointer, as in every look since 1.15.0.
+  (The theme has a small button, 40, 12 from the cover's lower right
+  corner, under the pointer only: its "Big Persistent Play Button To
+  Small". YTFast drew that until 1.15.0; it put a button in another
+  place than the other looks did.)
 - Song rows: YouTube Music's sizes, covers r 4, no lines between rows.
 - An artist's picture at 80%, fading out over its lower 40% into the
   background, across the whole window.
@@ -62,9 +65,10 @@ its coordinates moved by slow waves.
 
 - `src/dynamic.rs`: the colours, the background (`paint`, `wash`), glass,
   and the theme's buttons, chips and switch.
-- `src/views/dynamic.rs`: the player page (in the places every look
-  shares, `now_playing::places`) and lyrics, toasts, the rows' corners,
-  cover corners and the other pieces that are drawn differently.
+- `src/views/dynamic.rs`: its lyrics, the rows' corners, cover corners
+  and the other pieces that are painted differently. The player page
+  and the short messages are every look's (`views/now_playing.rs`,
+  `views::notice`), in this look's glass and corners.
 - Elsewhere, each place that differs asks `theme::dynamic()` and hands
   over to those two files, so the other looks' code stays as it is.
 - `backend::Picture::soft` keeps each cover at 24 × 24 (about 2 KB) for

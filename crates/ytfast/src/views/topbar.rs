@@ -18,7 +18,7 @@ use crate::views::{sidebar, widgets, window_frame};
 
 pub fn show(app: &App, ui: &mut egui::Ui) {
     egui::Panel::top("top-bar")
-        .exact_size(theme::top_bar_height())
+        .exact_size(theme::TOP_BAR_HEIGHT)
         .resizable(false)
         .show_separator_line(false)
         .frame(Frame::new())
@@ -33,8 +33,7 @@ pub fn show(app: &App, ui: &mut egui::Ui) {
             let premium = theme::premium();
             // Apple Music Refine: no bar of its own (the song's colours
             // show through, the menu's glass under the logo), and no fill
-            // or hairline when the page scrolls; its search box is a pill
-            // of glass in the middle of the page.
+            // or hairline when the page scrolls; its search box is glass.
             let refine = theme::apple_refine();
             if refine && !app.settings.mini_guide {
                 let corner = Rect::from_min_max(bar.min, pos2(bar.left() + guide, bar.bottom()));
@@ -134,13 +133,7 @@ pub fn show(app: &App, ui: &mut egui::Ui) {
                 .as_ref()
                 .map(|_| badge_width(ui))
                 .unwrap_or(0.0);
-            let (avatar, arrows, field) = if refine {
-                refine_places(app, ui, bar, guide, name.right(), badge)
-            } else if theme::premium() {
-                premium_places(bar, guide, name.right(), badge)
-            } else {
-                youtube_music_places(app, ui, bar, guide, name.right(), badge)
-            };
+            let (avatar, arrows, field) = places(app, ui, bar, guide, name.right(), badge);
             if let Some(version) = &app.update_found {
                 // Before the arrows (on the right) or the account.
                 let end = if arrows.left() > field.right() {
@@ -183,12 +176,13 @@ pub fn show(app: &App, ui: &mut egui::Ui) {
         });
 }
 
-/// Where YouTube Music puts the account, back and forward, and the search
-/// box (`avatar`, `arrows`, `field`): the search box over the page's own
-/// column (on search, its narrower one), the account at the content's
-/// right edge (16 before the window's buttons when they are there), back
-/// and forward just left of it. `name_right` is where the app's name ends.
-fn youtube_music_places(
+/// Where the account, back and forward, and the search box stand
+/// (`avatar`, `arrows`, `field`), as YouTube Music places them, in every
+/// look: the search box over the page's own column (on search, its
+/// narrower one), the account at the content's right edge (16 before the
+/// window's buttons when they are there), back and forward just left of
+/// it. `name_right` is where the app's name ends.
+fn places(
     app: &App,
     ui: &egui::Ui,
     bar: Rect,
@@ -222,70 +216,6 @@ fn youtube_music_places(
     let room = if badge > 0.0 { badge + 8.0 } else { 0.0 };
     let width = (arrows.left() - room - 16.0 - search_left).clamp(120.0, 480.0);
     let field = Rect::from_min_size(pos2(search_left, bar.center().y - 21.0), vec2(width, 42.0));
-    (avatar, arrows, field)
-}
-
-/// The widest Apple Music Refine's search pill gets.
-const REFINE_SEARCH: f32 = 640.0;
-
-/// Apple Music Refine's places: the account and back and forward where
-/// YouTube Music has them, and the search box a pill in the middle of the
-/// page, over the player bar's pill (both are centred on what is right of
-/// the menu): at most 640 wide, 42 high, and 16 clear of the app's name
-/// and of back and forward. (The theme's own top bar is one dark capsule
-/// 95% of the window wide, at most 1400, holding everything: on the
-/// owner's wide window it began in the middle of the menu, lined up with
-/// nothing, and the owner found it out of place.)
-fn refine_places(
-    app: &App,
-    ui: &egui::Ui,
-    bar: Rect,
-    guide: f32,
-    name_right: f32,
-    badge: f32,
-) -> (Rect, Rect, Rect) {
-    let (avatar, arrows, _) = youtube_music_places(app, ui, bar, guide, name_right, badge);
-    let room = if badge > 0.0 { badge + 8.0 } else { 0.0 };
-    let field = refine_field(bar, guide, name_right, arrows.left() - room);
-    (avatar, arrows, field)
-}
-
-/// Apple Music Refine's search pill: its middle is the middle of what is
-/// right of the menu (`guide` wide), as the player bar's pill's is; at most
-/// 640 wide (never under 120), 42 high, and 16 clear of the app's name
-/// (which ends at `name_right`) and of what stands at its right (from
-/// `right_end` on).
-fn refine_field(bar: Rect, guide: f32, name_right: f32, right_end: f32) -> Rect {
-    let page_left = bar.left() + guide;
-    let middle = page_left + (bar.right() - page_left) / 2.0;
-    let left = (name_right + 16.0).max(page_left + 16.0);
-    let right = right_end - 16.0;
-    let half = (right - middle)
-        .min(middle - left)
-        .clamp(60.0, REFINE_SEARCH / 2.0);
-    Rect::from_center_size(pos2(middle, bar.center().y), vec2(half * 2.0, 42.0))
-}
-
-/// Premium's places, balanced across the bar: back and forward just past
-/// the menu, the search box (at most 560) in the middle of the page, kept
-/// 24 clear of both, and the account 16 before the window's buttons; all on
-/// the bar's middle line, as the window's buttons are.
-fn premium_places(bar: Rect, guide: f32, name_right: f32, badge: f32) -> (Rect, Rect, Rect) {
-    let y = bar.center().y;
-    let page_left = bar.left() + guide;
-    let arrows_left = (page_left + 16.0).max(name_right + 16.0);
-    let arrows = Rect::from_min_max(
-        pos2(arrows_left, y - 20.0),
-        pos2(arrows_left + 80.0, y + 20.0),
-    );
-    let account_right = bar.right() - window_frame::buttons_width() - 16.0;
-    let avatar = Rect::from_center_size(pos2(account_right - 13.0, y), Vec2::splat(26.0));
-    let room = if badge > 0.0 { badge + 12.0 } else { 0.0 };
-    let (room_left, room_right) = (arrows.right() + 24.0, avatar.left() - room - 24.0);
-    let width = (room_right - room_left).clamp(120.0, 560.0);
-    let middle = (page_left + bar.right()) / 2.0;
-    let left = (middle - width / 2.0).clamp(room_left, (room_right - width).max(room_left));
-    let field = Rect::from_min_size(pos2(left, y - 21.0), vec2(width, 42.0));
     (avatar, arrows, field)
 }
 
@@ -1095,45 +1025,6 @@ fn suggestion_words(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// Apple Music Refine's two pills of glass, the search box and the
-    /// player bar, share one middle line (the middle of what is right of
-    /// the menu), whatever the window's width and with the menu open or
-    /// closed; and the search pill keeps clear of the app's name and of
-    /// back and forward.
-    #[test]
-    fn apple_music_refines_search_pill_stands_over_its_player_bar() {
-        for window in [960.0, 1150.0, 1280.0, 1707.0, 2560.0] {
-            for guide in [theme::GUIDE_MINI_WIDTH, 240.0] {
-                let bar = Rect::from_min_size(pos2(0.0, 0.0), vec2(window, 64.0));
-                // The app's name ends 161 in; back and forward start 280
-                // before the window's right edge (with its own buttons).
-                let (name_right, arrows_left) = (161.0, window - 280.0);
-                let field = refine_field(bar, guide, name_right, arrows_left);
-                let page = Rect::from_min_max(pos2(guide, 64.0), pos2(window, 800.0));
-                let pill = crate::better_lyrics::apple_refine_player_bar(page);
-                assert!(
-                    (field.center().x - pill.center().x).abs() < 0.01,
-                    "{window} {guide}: {field:?} over {pill:?}"
-                );
-                assert_eq!(field.center().y, 32.0);
-                assert_eq!(field.height(), 42.0);
-                assert!(
-                    field.width() <= 640.0 && field.width() >= 120.0,
-                    "{field:?}"
-                );
-                assert!(field.left() >= name_right + 16.0 - 0.01, "{window} {guide}");
-                assert!(
-                    field.right() <= arrows_left - 16.0 + 0.01,
-                    "{window} {guide}"
-                );
-            }
-        }
-        // On the owner's window (1707 wide, the menu open) it is as wide as
-        // it gets.
-        let bar = Rect::from_min_size(pos2(0.0, 0.0), vec2(1707.0, 64.0));
-        assert_eq!(refine_field(bar, 240.0, 161.0, 1427.0).width(), 640.0);
-    }
 
     /// The search box says YouTube Music's whole hint where it has the
     /// room, and "Search" alone where it has not (a small window), never a

@@ -62,11 +62,7 @@ pub fn show(app: &App, ui: &mut egui::Ui) {
 }
 
 fn contents(app: &App, ui: &mut egui::Ui) {
-    let (above, size) = if theme::premium() {
-        (32.0, 36.0)
-    } else {
-        (20.0, 30.0)
-    };
+    let (above, size) = (20.0, 30.0);
     ui.add_space(above);
     theme::label(ui, "Your stats", theme::bold(size), PALETTE.text);
     ui.add_space(6.0);
