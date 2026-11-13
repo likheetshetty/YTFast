@@ -104,6 +104,13 @@ fn main() -> eframe::Result<()> {
     if args.first().map(String::as_str) == Some("--finish-mac-move") {
         std::process::exit(update_mac::finish_move(&args[1..]));
     }
+    // An update put in as YTFast quit: the helper started this run to hear
+    // that the new version works (or, with the old version back, for
+    // nothing). Nobody asked for a window: it answers and ends, before the
+    // claim and the log, which a YTFast opened meanwhile keeps.
+    if args.iter().any(|a| a == update::STAY_CLOSED) {
+        std::process::exit(update::confirm_closed(launch.receipt.as_ref()));
+    }
     let demo = args.iter().any(|a| a == "--demo");
     let verbose = args.iter().any(|a| a == "--verbose" || a == "-v");
     // The YTFast running (the demo, with `--demo`) quits: for scripts.
@@ -171,8 +178,13 @@ fn main() -> eframe::Result<()> {
     } else {
         update_mac::take_result()
     };
+    // An update put in as YTFast last quit: said once, as nobody saw it.
+    let quit_update = update::installed_as_closing(demo);
+    if let Some(said) = &quit_update {
+        log::warn!("updates: {said}");
+    }
     let startup = app::Startup {
-        update_error: launch.error.or(mac_update),
+        update_error: launch.error.or(mac_update).or(quit_update),
         receipt: launch.receipt,
     };
 

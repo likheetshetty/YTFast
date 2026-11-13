@@ -62,9 +62,12 @@ settings, sign-in and queue. Then delete the old **YTFast.exe** and the
 `ytfast-portable.txt` beside it.
 
 YTFast updates itself: once a day it looks for a new version and
-downloads it in the background. An **Update** button then shows at the
-top; click it, then **Restart to update** to install it. **Settings**,
-**Updates** turns automatic downloads off.
+downloads it in the background, and installs it the next time you quit
+YTFast. (With **Keep playing when closed** on, closing the window does
+not quit YTFast: use **Quit** on its icon by the clock.) The next time
+you open it, it says that it was updated. To install a new version at
+once, click the **Update** button that shows at the top, then **Restart
+to update**. **Settings**, **Updates** turns automatic downloads off.
 
 Without installing: move **YTFast.exe** to a folder of your choice (for
 example Documents) and double-click it. It updates itself too: leave the
@@ -101,9 +104,11 @@ small file it keeps beside it, `ytfast-portable.txt`.
 
 From version 0.6.4, YTFast updates itself on a Mac too, as long as it is
 in **Applications**: once a day it looks for a new version and downloads
-it in the background. An **Update** button then shows at the top; click
-it, then **Restart to update**. YTFast closes, the new version takes its
-place, and it opens again, saying it was updated. If your Mac has the
+it in the background, and installs it the next time you quit YTFast
+(Cmd+Q); the next time you open it, it says that it was updated. To
+install it at once, click the **Update** button that shows at the top,
+then **Restart to update**: YTFast closes, the new version takes its
+place, and it opens again. If your Mac has the
 signature that a copy built on it uses ("YTFast Local Signing"), the new
 version is signed with it, so your Mac should keep Full Disk Access.
 Otherwise you may need to turn Full Disk Access on again after an update.

@@ -149,8 +149,9 @@ impl Default for Settings {
 /// The longest crossfade, in seconds.
 pub const MOST_CROSSFADE: u8 = 12;
 
-/// What the updater left for this run: why an update was undone, and the
-/// receipt a freshly installed version gives back once its window is up.
+/// What the updater left for this run: what it has to say (why an update
+/// was undone, or that one went in as YTFast last quit), and the receipt a
+/// freshly installed version gives back once its window is up.
 pub struct Startup {
     pub update_error: Option<String>,
     pub receipt: Option<fastframe_update::Receipt>,
@@ -809,6 +810,9 @@ pub struct App {
     /// A freshly installed version's receipt, given back after the first
     /// frame (else the helper puts the old version back).
     receipt: Option<fastframe_update::Receipt>,
+    /// What the updater has to say as YTFast starts ([`Startup`]), until
+    /// it can be read ([`App::say_at_start`]).
+    start_notice: Option<String>,
     /// The window was asked to close for an update.
     restarting: bool,
     /// The close question was answered Yes: the window closes (once
@@ -1082,18 +1086,27 @@ impl App {
         let updates = if demo {
             // The demo looks for nothing; `YTFAST_DEMO_UPDATE` (downloading
             // or ready) shows the update badge and window as they would be.
-            std::env::var("YTFAST_DEMO_UPDATE").ok().map(|kind| {
-                let version = "0.6.1".to_string();
-                crate::update::Updates::sample(if kind == "downloading" {
-                    crate::update::State::Downloading {
-                        version,
-                        received: 9_400_000,
-                        total: 20_100_000,
-                    }
-                } else {
-                    crate::update::State::Ready { version }
+            let sample = || {
+                std::env::var("YTFAST_DEMO_UPDATE").ok().map(|kind| {
+                    let version = "0.6.1".to_string();
+                    crate::update::Updates::sample(if kind == "downloading" {
+                        crate::update::State::Downloading {
+                            version,
+                            received: 9_400_000,
+                            total: 20_100_000,
+                        }
+                    } else {
+                        crate::update::State::Ready { version }
+                    })
                 })
-            })
+            };
+            // A debug build's demo can rehearse the updater for real, from
+            // a feed on this computer (`Updates::rehearsal`).
+            #[cfg(debug_assertions)]
+            let updates = crate::update::Updates::rehearsal(wake).or_else(sample);
+            #[cfg(not(debug_assertions))]
+            let updates = sample();
+            updates
         } else {
             Some(crate::update::Updates::start(settings.auto_update, wake))
         };
@@ -1132,9 +1145,7 @@ impl App {
         app.store = store;
         app.updates = updates;
         app.receipt = startup.receipt;
-        if let Some(error) = startup.update_error {
-            app.notify(error);
-        }
+        app.start_notice = startup.update_error;
         app
     }
 
@@ -1231,6 +1242,7 @@ impl App {
             update_seen: crate::update::State::Idle,
             update_manual: false,
             receipt: None,
+            start_notice: None,
             restarting: false,
             closing: false,
             close_now: false,
@@ -2251,11 +2263,15 @@ impl App {
                         continue;
                     }
                     // A long list playing from its first songs gets the
-                    // rest as they arrive.
+                    // rest as they arrive: at its end, or, played in a
+                    // random order (its Shuffle button, or shuffle on in
+                    // the player bar), among the songs to come. With
+                    // shuffle on they went to the end, in the list's own
+                    // order: only the list's first batch was shuffled.
                     if route.playlist().is_some() && route.playlist() == self.queue.source {
                         let playable: Vec<Track> =
                             tracks.iter().filter(|t| t.playable).cloned().collect();
-                        let added = if self.queue.shuffled() {
+                        let added = if self.settings.shuffle || self.queue.shuffled() {
                             self.queue.insert_shuffled(playable)
                         } else {
                             self.queue.append(playable)
@@ -4623,11 +4639,11 @@ impl App {
             use egui::{Key, Modifiers, PointerButton};
             let mac = cfg!(target_os = "macos");
             let back = i.pointer.button_pressed(PointerButton::Extra1)
-                || (!mac && i.consume_key(Modifiers::ALT, Key::ArrowLeft))
-                || (mac && i.consume_key(Modifiers::COMMAND, Key::OpenBracket));
+                || (!mac && pressed_now(i, Modifiers::ALT, Key::ArrowLeft))
+                || (mac && pressed_now(i, Modifiers::COMMAND, Key::OpenBracket));
             let forward = i.pointer.button_pressed(PointerButton::Extra2)
-                || (!mac && i.consume_key(Modifiers::ALT, Key::ArrowRight))
-                || (mac && i.consume_key(Modifiers::COMMAND, Key::CloseBracket));
+                || (!mac && pressed_now(i, Modifiers::ALT, Key::ArrowRight))
+                || (mac && pressed_now(i, Modifiers::COMMAND, Key::CloseBracket));
             (back, forward)
         });
         if back && self.can_go_back() {
@@ -4641,7 +4657,7 @@ impl App {
         let focused = ctx.memory(|m| m.focused().is_some());
         let (play, slash, search) = ctx.input_mut(|i| {
             let play =
-                !typing && !focused && i.consume_key(egui::Modifiers::NONE, egui::Key::Space);
+                !typing && !focused && pressed_now(i, egui::Modifiers::NONE, egui::Key::Space);
             let slash = !typing && i.consume_key(egui::Modifiers::NONE, egui::Key::Slash);
             if slash {
                 // The key's "/" would land in the search box it opens.
@@ -4668,10 +4684,31 @@ impl App {
     /// arrows: ←/→ 10 s, ↑/↓ the volume, unless a button has the keyboard.
     /// egui ignores an extra Shift when matching, so the keys with Shift
     /// are asked about first.
+    ///
+    /// A key held down sends itself again, some thirty times a second.
+    /// Only jumping in the song and the volume go on while their key is
+    /// held (`held`); every other key acts once for a press (`pressed`): a
+    /// held J asked YouTube for one song after another, and a held "+"
+    /// changed the account as often.
     fn youtube_keys(&mut self, ctx: &egui::Context, focused: bool) {
         use egui::{Key, Modifiers};
-        let pressed = |key, modifiers| ctx.input_mut(|i| i.consume_key(modifiers, key));
-        // A character with no key of its own in egui ("_").
+        let pressed = |key, modifiers| ctx.input_mut(|i| pressed_now(i, modifiers, key));
+        let held = |key, modifiers| ctx.input_mut(|i| i.consume_key(modifiers, key));
+        // Some key is held in this frame: what it types again does not
+        // count either (read before any key is taken out of the frame).
+        let repeating = ctx.input(|i| {
+            i.events.iter().any(|e| {
+                matches!(
+                    e,
+                    egui::Event::Key {
+                        pressed: true,
+                        repeat: true,
+                        ..
+                    }
+                )
+            })
+        });
+        // A character with no key of its own in egui ("_"), typed now.
         let typed = |text: &str| {
             ctx.input_mut(|i| {
                 let found = i
@@ -4682,7 +4719,7 @@ impl App {
                     i.events
                         .retain(|e| !matches!(e, egui::Event::Text(t) if t == text));
                 }
-                found
+                found && !repeating
             })
         };
         let position = self.shown_position();
@@ -4727,13 +4764,13 @@ impl App {
 
         let seek = |by: f64| Action::Seek((position + by).max(0.0));
         // One second: Shift+L / Shift+H, Ctrl+Shift+→ / ←.
-        if pressed(Key::L, Modifiers::SHIFT)
-            || pressed(Key::ArrowRight, Modifiers::COMMAND | Modifiers::SHIFT)
+        if held(Key::L, Modifiers::SHIFT)
+            || held(Key::ArrowRight, Modifiers::COMMAND | Modifiers::SHIFT)
         {
             self.act(seek(1.0));
         }
-        if pressed(Key::H, Modifiers::SHIFT)
-            || pressed(Key::ArrowLeft, Modifiers::COMMAND | Modifiers::SHIFT)
+        if held(Key::H, Modifiers::SHIFT)
+            || held(Key::ArrowLeft, Modifiers::COMMAND | Modifiers::SHIFT)
         {
             self.act(seek(-1.0));
         }
@@ -4745,25 +4782,23 @@ impl App {
         }
         // Ten seconds: l / h, Shift+→ / ← (and the arrows alone, YTFast's).
         let arrows = !focused;
-        if pressed(Key::L, Modifiers::NONE) || (arrows && pressed(Key::ArrowRight, Modifiers::NONE))
-        {
+        if held(Key::L, Modifiers::NONE) || (arrows && held(Key::ArrowRight, Modifiers::NONE)) {
             self.act(seek(10.0));
         }
-        if pressed(Key::H, Modifiers::NONE) || (arrows && pressed(Key::ArrowLeft, Modifiers::NONE))
-        {
+        if held(Key::H, Modifiers::NONE) || (arrows && held(Key::ArrowLeft, Modifiers::NONE)) {
             self.act(seek(-10.0));
         }
         if pressed(Key::Semicolon, Modifiers::NONE) {
             self.act(Action::TogglePause);
         }
-        if pressed(Key::Equals, Modifiers::NONE)
-            || (arrows && pressed(Key::ArrowUp, Modifiers::NONE))
-        {
+        if held(Key::Equals, Modifiers::NONE) || (arrows && held(Key::ArrowUp, Modifiers::NONE)) {
             self.act(Action::SetVolume((volume + 0.1).min(1.0)));
         }
-        if pressed(Key::Minus, Modifiers::NONE)
-            || (arrows && pressed(Key::ArrowDown, Modifiers::NONE))
-        {
+        // "_" (dislike, below) has no key of its own in egui: a keyboard
+        // types it with Shift and "-", and it comes as that "-". Taken out
+        // first, or the dislike turned the volume down too.
+        let _ = held(Key::Minus, Modifiers::SHIFT);
+        if held(Key::Minus, Modifiers::NONE) || (arrows && held(Key::ArrowDown, Modifiers::NONE)) {
             self.act(Action::SetVolume((volume - 0.1).max(0.0)));
         }
         if pressed(Key::M, Modifiers::NONE) {
@@ -5057,6 +5092,18 @@ impl App {
         self.saved_headless = Some((Instant::now(), values));
     }
 
+    /// What the updater has to say as YTFast starts ("YTFast was updated
+    /// to 1.16.0.", or why an update was undone) shows once the signed-in
+    /// page does: a notice is drawn only there, for three seconds. Said as
+    /// YTFast started, it was gone before the sign-in was read.
+    fn say_at_start(&mut self) {
+        if matches!(self.auth, Auth::SignedIn { .. })
+            && let Some(said) = self.start_notice.take()
+        {
+            self.notify(said);
+        }
+    }
+
     /// A freshly installed version is up: its receipt tells the helper to
     /// keep it (else it puts the old version back).
     fn acknowledge_update(&mut self) {
@@ -5071,7 +5118,11 @@ impl App {
 
     /// YTFast ends: the last song's report goes to YouTube, and the
     /// sign-in's copy goes. Quit with no window open, the settings and the
-    /// queue are saved here (eframe saved them as a window closed).
+    /// queue are saved here (eframe saved them as a window closed). Last,
+    /// a new version downloaded and not yet installed is handed to the
+    /// updater's helper, which puts it in once YTFast has ended and leaves
+    /// YTFast closed (`Updates::closing`): a listener who never presses
+    /// "Restart to update" gets new versions all the same.
     fn shutdown(&mut self) {
         if !self.window_open {
             self.save_headless(true);
@@ -5081,6 +5132,9 @@ impl App {
         }
         self.save_listening(true);
         self.backend.forget_sign_in();
+        if let Some(updates) = &self.updates {
+            updates.closing();
+        }
     }
 
     /// The desktop's media keys and Now Playing panel.
@@ -5354,6 +5408,28 @@ pub const AWAY: [f32; 2] = [-12000.0, 0.0];
 pub const WINDOW_SIZE: [f32; 2] = [1280.0, 820.0];
 pub const MIN_WINDOW_SIZE: [f32; 2] = [960.0, 600.0];
 
+/// Whether `key` went down in this frame. Its presses are taken out of the
+/// frame's input, as egui's `consume_key` does, but those a key held down
+/// sends again are not counted (`consume_key` counts them, some thirty a
+/// second), so what asks this acts once for each press.
+fn pressed_now(input: &mut egui::InputState, modifiers: egui::Modifiers, key: egui::Key) -> bool {
+    let mut fresh = false;
+    input.events.retain(|event| match event {
+        egui::Event::Key {
+            key: found,
+            modifiers: with,
+            pressed: true,
+            repeat,
+            ..
+        } if *found == key && with.matches_logically(modifiers) => {
+            fresh |= !*repeat;
+            false
+        }
+        _ => true,
+    });
+    fresh
+}
+
 impl eframe::App for App {
     /// Runs before every frame, and also while the window is minimised or
     /// hidden, when eframe draws nothing: what keeps the music going (the
@@ -5381,6 +5457,7 @@ impl eframe::App for App {
         }
         // A freshly installed version is up, its window drawn.
         self.acknowledge_update();
+        self.say_at_start();
         // The helper waits for YTFast to end to install the update.
         if !self.restarting
             && self.updates.as_ref().map(crate::update::Updates::state)
@@ -6033,6 +6110,65 @@ mod tests {
                 .values()
                 .flat_map(|viewport| viewport.commands.iter().cloned())
                 .collect()
+        }
+
+        /// `key` held down for `frames` frames, each run as `press` runs
+        /// one: the key goes down once and then sends itself again, as a
+        /// keyboard does (egui marks those itself), with the character it
+        /// types, when it types one.
+        fn hold(
+            &mut self,
+            key: egui::Key,
+            modifiers: egui::Modifiers,
+            typed: Option<&str>,
+            frames: usize,
+        ) {
+            for _ in 0..frames {
+                let mut events = vec![egui::Event::Key {
+                    key,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers,
+                }];
+                events.extend(typed.map(|text| egui::Event::Text(text.into())));
+                self.keys(events);
+            }
+        }
+
+        /// `key` let go.
+        fn release(&mut self, key: egui::Key) {
+            let up = egui::Event::Key {
+                key,
+                physical_key: None,
+                pressed: false,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            };
+            self.keys(vec![up]);
+        }
+
+        /// A frame with these key events, run as the window runs one: the
+        /// shortcuts, the views, the actions.
+        fn keys(&mut self, events: Vec<egui::Event>) {
+            self.time += 0.1;
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1280.0, 820.0),
+                )),
+                time: Some(self.time),
+                events,
+                ..Default::default()
+            };
+            let app = &mut self.h.app;
+            let mut output = self.h.ctx.run_ui(input, |ui| {
+                app.shortcuts(ui.ctx());
+                crate::theme::set(app.settings.theme);
+                views::show(app, ui);
+                app.apply_actions();
+            });
+            output.textures_delta.clear();
         }
 
         /// The largest control named `name` (the cover, beside the
@@ -9080,6 +9216,213 @@ mod tests {
         w.h.play(&["a"]);
         w.h.app.restarting = true;
         assert!(!cancels(&w.close_request()));
+    }
+
+    /// As YTFast ends, a new version downloaded and never installed is
+    /// handed to the updater's helper: a listener who never presses
+    /// "Restart to update" gets it too (before, it was thrown away and
+    /// downloaded again by every run). One still downloading, or handed
+    /// over already by "Restart to update", is not.
+    #[test]
+    fn a_downloaded_update_goes_in_as_ytfast_ends() {
+        use crate::update::{State, Updates};
+        let version = || "9.9.9".to_string();
+        for (state, told) in [
+            (State::Ready { version: version() }, 1),
+            (
+                State::Downloading {
+                    version: version(),
+                    received: 1,
+                    total: 2,
+                },
+                0,
+            ),
+            (State::Restarting, 0),
+            (State::UpToDate, 0),
+        ] {
+            let mut h = Harness::new();
+            let (updates, answering) = Updates::for_tests(state.clone());
+            h.app.updates = Some(updates);
+            App::shutdown(&mut h.app);
+            h.app.updates = None;
+            assert_eq!(answering.join().unwrap(), told, "{state:?}");
+        }
+    }
+
+    /// What the updater has to say as YTFast starts (an update went in as
+    /// YTFast last quit) waits for the signed-in page, where a notice can
+    /// be read, and is said once.
+    #[test]
+    fn what_the_start_says_waits_for_the_signed_in_page() {
+        let mut h = Harness::new();
+        h.app.start_notice = Some("YTFast was updated to 9.9.9.".into());
+        assert!(!matches!(h.app.auth, Auth::SignedIn { .. }));
+        h.app.say_at_start();
+        assert!(h.app.notice.is_none(), "not on the sign-in screen");
+        h.app.auth = Auth::SignedIn {
+            name: "Listener".into(),
+            handle: None,
+            photo: None,
+        };
+        h.app.say_at_start();
+        let said = h.app.notice.take().map(|(text, _)| text);
+        assert_eq!(said.as_deref(), Some("YTFast was updated to 9.9.9."));
+        h.app.say_at_start();
+        assert!(h.app.notice.is_none(), "said once");
+    }
+
+    /// A key held down sends itself again, some thirty times a second.
+    /// Next (J, Shift+N) and Previous (K) act once for a press: before, a
+    /// held J moved on a song at each of them and asked YouTube for every
+    /// one. Jumping in the song and the volume do go on while their key is
+    /// held.
+    #[test]
+    fn a_held_key_moves_on_one_song() {
+        use egui::{Key, Modifiers};
+        let mut w = Window::new(crate::theme::Theme::YouTubeMusic);
+        w.h.play(&["a", "b", "c", "d", "e", "f"]);
+        w.h.requests();
+        let to_play = |w: &mut Window| {
+            w.h.requests()
+                .iter()
+                .filter(|r| matches!(r, Request::Prepare { play: true, .. }))
+                .count()
+        };
+        w.hold(Key::J, Modifiers::NONE, None, 6);
+        assert_eq!(w.h.entry().1, "b", "one press, one song on");
+        assert_eq!(to_play(&mut w), 1, "and one song asked for");
+        // Let go and pressed again: one more.
+        w.release(Key::J);
+        w.hold(Key::J, Modifiers::NONE, None, 1);
+        assert_eq!(w.h.entry().1, "c");
+        w.release(Key::J);
+        w.hold(Key::N, Modifiers::SHIFT, None, 5);
+        assert_eq!(w.h.entry().1, "d");
+        w.release(Key::N);
+        // Previous, held: one song back.
+        to_play(&mut w);
+        w.hold(Key::K, Modifiers::NONE, None, 5);
+        assert_eq!(w.h.entry().1, "c");
+        assert_eq!(to_play(&mut w), 1);
+        w.release(Key::K);
+
+        // A jump in the song goes on while its key is held, and so does
+        // the volume.
+        w.h.ready();
+        w.h.commands();
+        w.hold(Key::ArrowRight, Modifiers::NONE, None, 3);
+        let jumps =
+            w.h.commands()
+                .iter()
+                .filter(|c| matches!(c, Command::Seek(_)))
+                .count();
+        assert_eq!(jumps, 3);
+        w.release(Key::ArrowRight);
+        w.h.app.settings.volume = 0.5;
+        w.hold(Key::ArrowUp, Modifiers::NONE, None, 3);
+        assert!((w.h.app.settings.volume - 0.8).abs() < 1e-3);
+        w.release(Key::ArrowUp);
+        w.hold(Key::Minus, Modifiers::NONE, Some("-"), 2);
+        assert!((w.h.app.settings.volume - 0.6).abs() < 1e-3);
+    }
+
+    /// "+" likes and "_" dislikes the song playing, once for a press: a
+    /// held "+" liked and unliked it in turn, and a held "_" disliked one
+    /// song after another, as each dislike moves on to the next song (and
+    /// every one went to the account). And "_", which a keyboard types
+    /// with Shift and "-", does not turn the volume down too.
+    #[test]
+    fn a_held_key_rates_one_song_once() {
+        use egui::{Key, Modifiers};
+        let rated = |w: &mut Window| -> Vec<(String, LikeState)> {
+            w.h.requests()
+                .into_iter()
+                .filter_map(|r| match r {
+                    Request::Edit(Edit::Rate { video_id, like }) => Some((video_id, like)),
+                    _ => None,
+                })
+                .collect()
+        };
+        let mut w = Window::new(crate::theme::Theme::YouTubeMusic);
+        w.h.play(&["a", "b", "c", "d", "e", "f"]);
+        w.h.requests();
+        w.hold(Key::Plus, Modifiers::SHIFT, Some("+"), 5);
+        assert_eq!(rated(&mut w), [("a".to_string(), LikeState::Liked)]);
+        w.release(Key::Plus);
+        // Pressed again: liked no more.
+        w.hold(Key::Plus, Modifiers::SHIFT, Some("+"), 1);
+        assert_eq!(rated(&mut w), [("a".to_string(), LikeState::Neutral)]);
+        w.release(Key::Plus);
+
+        // "_": Shift and "-" on a keyboard. One dislike, which moves on to
+        // the next song; the songs after it are not disliked as the key
+        // stays down, and the volume stays where it was.
+        let volume = w.h.app.settings.volume;
+        w.hold(Key::Minus, Modifiers::SHIFT, Some("_"), 5);
+        assert_eq!(rated(&mut w), [("a".to_string(), LikeState::Disliked)]);
+        assert_eq!(w.h.entry().1, "b", "a disliked song moves on, once");
+        assert!((w.h.app.settings.volume - volume).abs() < 1e-6);
+    }
+
+    /// A long list (Liked Music) playing from its first songs gets the
+    /// rest as they arrive. With shuffle on in the player bar they go in
+    /// among the songs to come, as its first songs were shuffled: before,
+    /// they went to the end in the list's own order, so only the list's
+    /// first batch was shuffled. The song that comes next stays next (it
+    /// is made ready already), so no other is asked for in its place. With
+    /// shuffle off they go to the end, in the list's order.
+    #[test]
+    fn a_long_list_is_shuffled_whole_with_shuffle_on() {
+        let first: Vec<Track> = (0..10).map(|i| song(&format!("a{i:02}"))).collect();
+        let rest: Vec<Track> = (0..40).map(|i| song(&format!("b{i:02}"))).collect();
+        for shuffle in [true, false] {
+            let mut h = Harness::new();
+            h.app.settings.shuffle = shuffle;
+            h.app.page_loads.insert(Route::Liked, 7);
+            h.act(Action::PlayTracks {
+                tracks: first.clone(),
+                start: 0,
+                source: Some("LM".into()),
+            });
+            h.ready();
+            let next = h.app.queue.peek_next().expect("a next song").id;
+            h.requests();
+            h.answer(Event::MoreRows {
+                route: Route::Liked,
+                load: 7,
+                tracks: rest.clone(),
+            });
+            let order: Vec<String> = h
+                .app
+                .queue
+                .entries()
+                .iter()
+                .map(|e| e.track.video_id.clone())
+                .collect();
+            assert_eq!(order.len(), 50, "every song is queued once");
+            assert_eq!(order[0], "a00", "the song playing stays");
+            assert_eq!(
+                h.app.queue.peek_next().map(|e| e.id),
+                Some(next),
+                "the next song stays next"
+            );
+            for request in h.requests() {
+                if let Request::Prepare { entry, .. } = request {
+                    assert_eq!(entry, next, "no other song is got ready in its place");
+                }
+            }
+            // At the end, in the list's own order: only with shuffle off.
+            let at_the_end = order[10..].iter().all(|id| id.starts_with('b'))
+                && order[10..].windows(2).all(|pair| pair[0] < pair[1]);
+            assert_eq!(at_the_end, !shuffle, "shuffle {shuffle}: {order:?}");
+            // An answer for an older loading of the page adds nothing.
+            h.answer(Event::MoreRows {
+                route: Route::Liked,
+                load: 6,
+                tracks: vec![song("old")],
+            });
+            assert_eq!(h.app.queue.entries().len(), 50);
+        }
     }
 
     /// Which actions ask before they run: those that put a new queue in

@@ -147,6 +147,8 @@ tools/look/           measuring YouTube Music in a browser (measure.js),
                       Better Lyrics' rics themes turned into CSS for it
                       (rics_lite.js), and driving the demo on Windows by
                       button names (demo.ps1)
+tools/update/         the updater rehearsed on one computer, without
+                      GitHub (rehearse.ps1)
 ```
 
 The app is modelled on [Spotifast](https://github.com/crmne/spotifast) and
@@ -553,7 +555,14 @@ Paolino), as `audio.rs` does.
   and a failure chooses the chip before again (`App::tune_radio`,
   `App::radio_tuned`).
 - Long lists (a playlist, Liked Music) show their first songs at once and
-  load the rest in the background (`Session::more_tracks`).
+  load the rest in the background (`Session::more_tracks`). A list
+  playing from its first songs gets the rest as they arrive
+  (`Event::MoreRows`): at the queue's end, or, with shuffle on in the
+  player bar or after the list's Shuffle button, at random places among
+  the songs to come (`Queue::insert_shuffled`), after the song that comes
+  next, which is made ready already and so stays next. (Until 1.15.1
+  shuffle as a mode shuffled only the list's first batch: the rest went
+  to the end in the list's order.)
 - Home (and Explore, a mood's Home: `Route::shelves`) shows the shelves
   YouTube sends first, and asks for its next ones as its end comes near
   (three screens before it shows, `page::LOAD_AHEAD`, so a fast scroll
@@ -691,19 +700,43 @@ Paolino), as `audio.rs` does.
   tries again in an hour, a failed download the next day. It downloads a
   newer version in the background (Settings, "Download updates automatically", on by
   default), checks the release's `checksums.txt` signature against the
-  publisher key built in, and installs it when the listener restarts. As
+  publisher key built in, and installs it when the listener restarts
+  ("Restart to update") or quits YTFast. As
   in Spotifast: a toast says a version is out, an Update badge stays in the
   top bar, and it opens the update window (the download's progress, then
   "Restart to update"). `YTFAST_DEMO_UPDATE=downloading` (or `ready`)
   shows them in the demo. fastframe-update's helper swaps the program
   while YTFast is closed and puts the old one back if the new one does
-  not start. Each update works in a folder of its own beside the program
+  not start. A version downloaded and not installed is thrown away, and
+  the next run downloads it again: a listener who never pressed "Restart
+  to update" never got one (the owner's copy stayed at 1.5.0 while 1.9.1
+  was out). So, from 1.15.1, a version that is ready is handed to the
+  helper as YTFast quits too (`App::shutdown`, `Updates::closing`: the
+  quit waits about a second, until the helper watches). The helper
+  starts the new version with `--stay-closed` (`update::STAY_CLOSED`,
+  never to be renamed: two versions share it): that run tells the helper
+  that it works and ends in `main`, before the claim and the log, with no
+  window, as nobody asked for one; the old version, started again when
+  the new one could not go in, ends there too. One version is tried so
+  three times (`update-on-close.txt` in the cache folder counts them),
+  then only "Restart to update" installs it, which says what went wrong.
+  The next start says once "YTFast was updated to ..." (held until the
+  signed-in page shows, `App::say_at_start`: a notice is drawn only
+  there), or writes in the log that the version is not in. A copy that
+  never quits (kept by the clock until the computer is shut down) still
+  needs "Restart to update". A click on YTFast in the second or two
+  after it quit, while a version goes in, opens nothing or the old
+  version, whose running makes that try fail; the next quit tries again
+  (not tried: read from the helper's and the installer's code).
+  Each update works in a folder of its own beside the program
   (`.ytfast-update-` and 16 hex digits, about 45 MB with the old program
   in it), which fastframe-update never removes: as YTFast starts, before
   it looks for a new version, it removes those of updates that finished
-  (their helper's `result.txt` at least 10 minutes old) and downloads an
-  earlier run never installed (no `handoff.json`), keeping an update
-  under way (`update::clear_finished`). On a Mac fastframe-update installs only apps signed with a
+  (their helper's `result.txt` at least 10 minutes old; one that did not
+  go in says why in the log then), downloads an earlier run never
+  installed (no `handoff.json`), and updates handed over a day ago that
+  never finished, keeping an update under way
+  (`update::clear_finished`). On a Mac fastframe-update installs only apps signed with a
   paid Apple developer certificate, so YTFast does it itself there
   (`update_mac.rs`, from 0.6.4): it downloads the release's `YTFast.dmg`,
   checks `checksums.txt`'s signature and the image's checksum as
@@ -712,7 +745,9 @@ Paolino), as `audio.rs` does.
   Full Disk Access), asks it its `--version`; "Restart to update" starts a
   helper (`--finish-mac-update`) that waits for YTFast to close, moves the
   old app aside and the new one in (the old one back if that fails), and
-  opens it; the next start says how it went. Only a copy in a folder it
+  opens it; the next start says how it went. Quitting YTFast starts the
+  same helper with `--stay-closed` as its last word: it does not open
+  YTFast. Only a copy in a folder it
   may write in (Applications) does this; any other is told a version is
   out, and its update window opens the release's page. Downloaded by
   YTFast rather than a browser, the new app is not marked as from the
@@ -880,6 +915,20 @@ Paolino), as `audio.rs` does.
   Do not use rodio's seek: it cannot seek in YouTube's fragmented MP4 (it
   reads the length as zero) and it waits for the audio thread, which does
   not run while the device is paused.
+- A jump anywhere but to a song's start needs the whole song
+  (`Player::can_jump`), so the sound thread keeps a jump asked for until
+  the song has arrived (`pending_jump` in `audio_thread.rs`). A song
+  started partway (the one YTFast was left on, a switch to its video)
+  waits there, silent or paused, and is shown at that place
+  (`waits_to_start`); paused and played again meanwhile, or sent to its
+  start, it still starts where it should, never from its start by
+  mistake. When its download fails while it waits, the window is told
+  (`Status::failed`, not the song's own fault, so the queue stays where
+  it is) and Play tries again; until 1.15.1 it waited for ever, silent
+  and shown as playing. A jump asked for while a song plays is let go
+  when the download fails: the song plays on to where it breaks off,
+  which is told as before. The silent clock (the demo, the tests) keeps
+  to the same rule (`Engine::can_jump`).
 - Turn loud songs down by YouTube's `loudnessDb`; never turn songs up.
   Each song's own figure is played by its voice (`Voice` in `audio.rs`),
   so two songs in a crossfade each keep theirs; the sink's volume is the
@@ -988,6 +1037,23 @@ Paolino), as `audio.rs` does.
   through Explorer runs outside that storage, does not see the demo
   running, and opens a second one on the screen: start the demo only
   with the script.
+- The updater can be rehearsed on the owner's Windows laptop without
+  GitHub (which a new way to install would else need a release for):
+  `tools/update/rehearse.ps1`, with two debug builds of the code at two
+  versions (its head says how). A debug build's demo takes its releases
+  from a feed on the computer (`Updates::rehearsal`:
+  `YTFAST_UPDATE_REHEARSAL` and `YTFAST_UPDATE_REHEARSAL_KEY`; a release
+  build knows neither), made by `ytfast-release` and signed with a key
+  made for that run, never the release key. The script runs the demo out
+  of the way, lets it find, download and check the version, asks it to
+  quit, and says what happened: the program in the folder, the helper's
+  last word, that nothing of it still runs and that no window showed,
+  and that the next start runs the new version and says so. It rehearses
+  a portable copy only: an installed copy updates by the next release's
+  installer, which must not be run there (it would take the place of the
+  YTFast installed: the same `AppId`). Never press "Restart to update"
+  in such a demo: the helper would start the new version without
+  `--demo`, as the real YTFast, on the screen.
 - On the owner's Mac, build and install with
   `packaging/macos/install.sh`. It puts YTFast in Applications, signed
   with that Mac's own fixed signature ("YTFast Local Signing", kept in the
@@ -2299,7 +2365,8 @@ store looks have one weight of SF Pro for every word.
 
 The same review (five readers, one for each part of the code, each main
 finding read again in the code; fmt, clippy and the 490 tests passed
-before any change) found these, none of them mended yet: an update
+before any change) found these. The first four were mended in 1.15.1
+(below): an update
 downloaded is installed only by "Restart to update", and a copy with
 "Keep playing when closed" off (the owner's) throws it away as it closes
 and downloads it again at the next start, so it never updates by itself
@@ -2307,7 +2374,8 @@ and downloads it again at the next start, so it never updates by itself
 (`App::play_tracks`, `Event::MoreRows`); a held J or Shift+N asks for
 the next song at the keyboard's repeat rate, one `player` request each;
 a song started partway (the one left off, a switch to its video) waits
-silent for ever when its download fails (`pending_jump`); Play Radar
+silent for ever when its download fails (`pending_jump`). Not mended
+yet: Play Radar
 pressed before the first Radar comes replaces whatever was started
 meanwhile, without asking (`station_wanted`); Play after a failure
 starts the song at 0:00; LRCLIB's search result is taken with no check
@@ -2320,6 +2388,56 @@ heard, its leanings end with each station, and nothing measures how its
 picks do. Two questions wait for the owner: whether Radar's station may
 play songs they know between the new ones, and why GitHub suspended the
 account.
+
+Then (14 November 2026, version 1.15.1), at the owner's word ("Yes, fix
+1 to 4"), still with GitHub suspended (committed on the laptop only,
+installed by hand): the first four defects of the review above, each
+with tests that fail on the code before. One: a version downloaded goes
+in as YTFast quits (above, Updates), not only by "Restart to update";
+the next start says once that YTFast was updated, and what the start has
+to say now waits for the signed-in page (said as YTFast started, a
+notice was gone before the sign-in was read: a Mac's "YTFast was
+updated" too). Two: with shuffle on, the rest of a long list goes in
+among the songs to come (above, Long lists). Three: a key held down acts
+once for a press, but for jumping in the song and the volume
+(`pressed_now`, `App::youtube_keys`; CLAUDE.md): a held J moved on a
+song thirty times a second, each one a request to YouTube, and so did K
+backwards. Found with it and mended the same way: a held "+" liked and
+unliked the song in turn and a held "_" disliked one song after another
+(each dislike moves on to the next), every one a change to the account;
+and "_", which a keyboard types with Shift and "-", turned the volume
+down too. Four: a song started partway whose download fails is told
+failed (above, Playing); found with it: such a song sent to its start
+while it waited (Previous) stayed silent, and paused and played again
+it was heard from its start. Tested on the owner's Windows laptop: the
+unit tests (492, among them a version handed over as YTFast ends only
+when it is ready, three tries for a version and the next start's words,
+the Mac helper told to leave YTFast closed, an update's folder given up
+after a day, the rest of Liked Music among the songs to come with
+shuffle on and at the end without, the next song staying next with no
+other asked for, a held J, K, "+" and "_" acting once and a held arrow
+going on, the dislike key leaving the volume alone, and in the sound
+thread a song started partway told failed when its download fails, one
+sent to its start sounding, one paused and played again still waiting,
+and a jump that can never be made let go); the sound thread's test with
+the sound device at volume 0 (a song told finished 0.040 s after its end
+was heard, the next 0.085 s after: as before); and the updater rehearsed
+twice with `tools/update/rehearse.ps1` (above, "Where things can be
+tested"), a debug build's demo at 1.15.1 out of the way and a test
+version 1.15.99 on the laptop's own feed, as a portable copy: found,
+downloaded and checked in 5 s, handed over as the demo quit (the quit
+waited 1.3 s, until the helper watched), the new program in place and
+heard from 0.7 s later ("Updated to 1.15.99"), the program in the folder
+the new one, nothing of it still running, no window shown, and the next
+start running 1.15.99 and saying that it was updated. And the release
+build's demo out of the way: the update window's words, each press of J
+moving on one song, and quitting with a made-up update ready (it has no
+helper to wait for). Not yet tested: an installed copy, which is what
+the owner has (it updates by the next release's installer, run
+silently by the same helper: only a real release can show it, and
+GitHub gives none now); the Mac (its helper's new word is compiled and
+its reading tested, no more); a real download that fails under a song
+started partway.
 
 Where the look still differs from YouTube Music's (the rest is in
 `docs/look/gaps.md`): YouTube Sans is not shipped (Roboto Bold stands in);

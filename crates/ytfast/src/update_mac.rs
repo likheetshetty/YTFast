@@ -420,27 +420,48 @@ pub fn discard(staged: Staged) {
 }
 
 /// Starts the helper, which puts `staged` in this app's place once YTFast
-/// has closed (the window closes next) and opens it.
-pub fn hand_over(staged: &Staged) -> Result<(), String> {
+/// has closed (the window closes next) and opens it (`reopen`: not after
+/// an update put in as YTFast quit, when nobody asked for it open).
+pub fn hand_over(staged: &Staged, reopen: bool) -> Result<(), String> {
     let target = bundle()?;
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    Command::new(exe)
+    let mut helper = Command::new(exe);
+    helper
         .arg("--finish-mac-update")
         .arg(std::process::id().to_string())
         .arg(&target)
         .arg(&staged.app)
-        .arg(&staged.version)
+        .arg(&staged.version);
+    if !reopen {
+        helper.arg(crate::update::STAY_CLOSED);
+    }
+    helper
         .spawn()
         .map(|_| ())
         .map_err(|e| format!("the helper could not start: {e}"))
 }
 
-/// `--finish-mac-update <pid> <app> <new app> <version>`: the helper's
-/// work. Waits for YTFast (`pid`) to close, puts the new app in the old
-/// one's place (the old one back if that fails), leaves the result for
-/// the next start, and opens YTFast. Its exit code says whether it worked.
-pub fn finish(args: &[String]) -> i32 {
+/// What the helper was started with: YTFast's process, the app, the new
+/// app and its version, and whether YTFast stays closed afterwards (a last
+/// word, [`crate::update::STAY_CLOSED`]). `None` for anything else.
+fn finish_args(args: &[String]) -> Option<([&String; 4], bool)> {
+    let (args, stay_closed) = match args.split_last() {
+        Some((last, before)) if last == crate::update::STAY_CLOSED => (before, true),
+        _ => (args, false),
+    };
     let [pid, target, staged, version] = args else {
+        return None;
+    };
+    Some(([pid, target, staged, version], stay_closed))
+}
+
+/// `--finish-mac-update <pid> <app> <new app> <version> [--stay-closed]`:
+/// the helper's work. Waits for YTFast (`pid`) to close, puts the new app
+/// in the old one's place (the old one back if that fails), leaves the
+/// result for the next start, and opens YTFast, unless it is to stay
+/// closed. Its exit code says whether it worked.
+pub fn finish(args: &[String]) -> i32 {
+    let Some(([pid, target, staged, version], stay_closed)) = finish_args(args) else {
         return 2;
     };
     let (target, staged) = (PathBuf::from(target), PathBuf::from(staged));
@@ -463,8 +484,11 @@ pub fn finish(args: &[String]) -> i32 {
         let _ = fs::create_dir_all(&folder);
         let _ = fs::write(folder.join("result.txt"), &said);
     }
-    // The new version, or the old one again.
-    let _ = Command::new("/usr/bin/open").arg(&target).status();
+    // The new version, or the old one again; not when YTFast was quitting
+    // (the next start says what happened).
+    if !stay_closed {
+        let _ = Command::new("/usr/bin/open").arg(&target).status();
+    }
     i32::from(result.is_err())
 }
 
@@ -594,6 +618,29 @@ mod tests {
         assert!(swap(&target, &missing, &previous).is_err());
         assert_eq!(says(&target), "new");
         assert!(!previous.exists());
+    }
+
+    /// The helper's last word says that YTFast stays closed (an update put
+    /// in as YTFast quit); without it, YTFast opens again, as "Restart to
+    /// update" wants. Anything else is no helper's work.
+    #[test]
+    fn the_helper_hears_whether_ytfast_stays_closed() {
+        let words = |list: &[&str]| -> Vec<String> { list.iter().map(|s| s.to_string()).collect() };
+        let restart = words(&["41", "/Applications/YTFast.app", "/tmp/new.app", "1.16.0"]);
+        let (given, stay_closed) = finish_args(&restart).unwrap();
+        assert_eq!(
+            given.map(String::as_str),
+            restart.iter().map(String::as_str).collect::<Vec<_>>()[..]
+        );
+        assert!(!stay_closed);
+        let mut quitting = restart.clone();
+        quitting.push(crate::update::STAY_CLOSED.to_string());
+        let (given, stay_closed) = finish_args(&quitting).unwrap();
+        assert_eq!(given[3], "1.16.0");
+        assert!(stay_closed);
+        assert!(finish_args(&restart[..3]).is_none());
+        assert!(finish_args(&words(&["1", "2", "3", "4", "5"])).is_none());
+        assert!(finish_args(&[]).is_none());
     }
 
     #[test]

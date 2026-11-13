@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use ytfast_core::audio::{Maintenance, Player};
+use ytfast_core::stream::SongData;
 
 pub enum Command {
     /// Play a song from `from` seconds (the start, unless the video mode
@@ -342,11 +343,13 @@ impl Engine {
     }
 
     /// Whether a jump to `to` seconds can be made now, without waiting for
-    /// the rest of the song to arrive.
-    fn can_jump(&self, to: f64) -> bool {
+    /// the rest of the song (`data`) to arrive: to its start, or anywhere
+    /// once all of it has arrived. The silent clock keeps to the player's
+    /// rule, so a song waits in the demo and the tests as it does for real.
+    fn can_jump(&self, to: f64, data: Option<&SongData>) -> bool {
         match self {
             Self::Real(player) => player.can_jump(Duration::from_secs_f64(to.max(0.0))),
-            Self::Silent(_) => true,
+            Self::Silent(_) => to <= 0.0 || data.is_none_or(SongData::is_complete),
         }
     }
 
@@ -454,6 +457,28 @@ struct Queued {
 const NO_DEVICE: &str =
     "No sound output was found. Connect speakers or headphones, then press Play.";
 
+/// Whether a jump waiting can be made.
+enum Reach {
+    Now,
+    /// Once the rest of the song has arrived.
+    Wait,
+    /// Never: the song's download failed, for this reason.
+    Never(String),
+}
+
+/// Whether the jump to `to` seconds in the song playing (`data`) can be
+/// made: a jump anywhere but to the start needs the whole song, which
+/// never comes once its download has failed.
+fn reach(engine: &Engine, data: Option<&SongData>, to: f64) -> Reach {
+    if engine.can_jump(to, data) {
+        return Reach::Now;
+    }
+    match data.and_then(SongData::failure) {
+        Some(why) => Reach::Never(why),
+        None => Reach::Wait,
+    }
+}
+
 /// Jumps to `to` seconds into the song.
 fn jump(engine: &mut Engine, to: f64, ended_sent: &mut bool, problem: &mut Option<String>) {
     match engine.seek(to) {
@@ -492,6 +517,10 @@ fn run(commands: Receiver<Command>, status: Arc<Mutex<Status>>, wake: impl Fn(),
     let mut pending_jump: Option<f64> = None;
     // A song started partway waits for that jump silent, then sounds.
     let mut sound_after_jump = false;
+    // A song started partway that has not been there yet (it waits silent,
+    // or paused): when its download fails meanwhile, it cannot start, and
+    // the window is told so. It waited for ever before.
+    let mut waits_to_start = false;
     let update = |f: &mut dyn FnMut(&mut Status)| {
         let mut s = status.lock().unwrap_or_else(PoisonError::into_inner);
         f(&mut s);
@@ -517,6 +546,9 @@ fn run(commands: Receiver<Command>, status: Arc<Mutex<Status>>, wake: impl Fn(),
         // silent until YTFast is opened again.
         let turn = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> bool {
             let mut changed = false;
+            // Why the song waiting to start partway cannot start, when its
+            // download failed in this turn.
+            let mut could_not_start: Option<String> = None;
             if let Some(tried) = recovering
                 && tried.elapsed() >= RECOVER_EVERY
             {
@@ -583,6 +615,7 @@ fn run(commands: Receiver<Command>, status: Arc<Mutex<Status>>, wake: impl Fn(),
                         } => {
                             pending_jump = None;
                             sound_after_jump = false;
+                            waits_to_start = false;
                             // The player lets the song queued go.
                             queued = None;
                             // Speakers or headphones may have been connected
@@ -621,6 +654,7 @@ fn run(commands: Receiver<Command>, status: Arc<Mutex<Status>>, wake: impl Fn(),
                                     if from > 0.5 {
                                         pending_jump = Some(from);
                                         sound_after_jump = !paused;
+                                        waits_to_start = true;
                                     }
                                 }
                                 Err(message) => {
@@ -643,17 +677,14 @@ fn run(commands: Receiver<Command>, status: Arc<Mutex<Status>>, wake: impl Fn(),
                             sound_after_jump = false;
                             engine.pause();
                         }
-                        // Waiting silent for a jump, it sounds once there.
-                        Command::Resume if sound_after_jump => {}
+                        // Waiting to start partway (paused meanwhile,
+                        // too), it sounds once there, not from its start.
+                        Command::Resume if waits_to_start => sound_after_jump = true,
                         Command::Resume => engine.resume(),
+                        // Made below: at once when it can be, and a song
+                        // that waited silent for another jump then sounds.
                         Command::Seek(to) => {
-                            let to = to.clamp(0.0, (length - 0.5).max(0.0));
-                            if engine.can_jump(to) {
-                                pending_jump = None;
-                                jump(&mut engine, to, &mut ended_sent, &mut problem);
-                            } else {
-                                pending_jump = Some(to);
-                            }
+                            pending_jump = Some(to.clamp(0.0, (length - 0.5).max(0.0)));
                         }
                         Command::Stop => {
                             engine.stop();
@@ -661,6 +692,7 @@ fn run(commands: Receiver<Command>, status: Arc<Mutex<Status>>, wake: impl Fn(),
                             queued = None;
                             pending_jump = None;
                             sound_after_jump = false;
+                            waits_to_start = false;
                             // Not the next song's length.
                             length = 0.0;
                         }
@@ -718,15 +750,32 @@ fn run(commands: Receiver<Command>, status: Arc<Mutex<Status>>, wake: impl Fn(),
                 Err(RecvTimeoutError::Timeout) => engine.prepare_spare(),
                 Err(RecvTimeoutError::Disconnected) => return false,
             }
-            if let Some(to) = pending_jump
-                && engine.can_jump(to)
-            {
-                pending_jump = None;
-                jump(&mut engine, to, &mut ended_sent, &mut problem);
-                if std::mem::take(&mut sound_after_jump) {
-                    engine.resume();
+            if let Some(to) = pending_jump {
+                let data = current.as_ref().map(|(data, _)| &**data);
+                match reach(&engine, data, to) {
+                    Reach::Now => {
+                        pending_jump = None;
+                        waits_to_start = false;
+                        jump(&mut engine, to, &mut ended_sent, &mut problem);
+                        if std::mem::take(&mut sound_after_jump) {
+                            engine.resume();
+                        }
+                        changed = true;
+                    }
+                    Reach::Wait => {}
+                    // The rest of the song never comes: the jump is let go.
+                    // A song playing plays on, and its own end tells of the
+                    // download. One that waited to start there never
+                    // sounded and cannot start: the window is told.
+                    Reach::Never(why) => {
+                        pending_jump = None;
+                        if std::mem::take(&mut waits_to_start) {
+                            sound_after_jump = false;
+                            could_not_start = Some(why);
+                        }
+                        changed = true;
+                    }
                 }
-                changed = true;
             }
             match engine.maintain() {
                 // Playing on another device (headphones connected): a device
@@ -755,6 +804,8 @@ fn run(commands: Receiver<Command>, status: Arc<Mutex<Status>>, wake: impl Fn(),
                 ended_sent = false;
                 // A jump waiting for the song before is no use any more.
                 pending_jump = None;
+                sound_after_jump = false;
+                waits_to_start = false;
                 moved_on = Some(next.entry);
                 changed = true;
             }
@@ -771,8 +822,9 @@ fn run(commands: Receiver<Command>, status: Arc<Mutex<Status>>, wake: impl Fn(),
             last_paused = paused;
             update(&mut |s| {
                 s.entry = entry;
-                // Waiting silent for a jump: where it starts.
-                s.position = match (sound_after_jump, pending_jump) {
+                // Waiting to start partway (silent, or paused meanwhile):
+                // where it starts.
+                s.position = match (waits_to_start, pending_jump) {
                     (true, Some(to)) => to,
                     _ => engine.position().min(length),
                 };
@@ -785,12 +837,21 @@ fn run(commands: Receiver<Command>, status: Arc<Mutex<Status>>, wake: impl Fn(),
                 if moved_on.is_some() {
                     s.moved_on = moved_on;
                 }
-                match (&broke_off, entry) {
-                    (Some(why), Some(id)) => {
+                match (&broke_off, &could_not_start, entry) {
+                    (Some(why), _, Some(id)) => {
                         s.failed = Some(PlayFailure {
                             entry: id,
                             message: format!(
                                 "The song stopped: its download broke off ({why}). Press Play to try again."
+                            ),
+                            song_only: false,
+                        });
+                    }
+                    (None, Some(why), Some(id)) => {
+                        s.failed = Some(PlayFailure {
+                            entry: id,
+                            message: format!(
+                                "The song could not start: its download broke off ({why}). Press Play to try again."
                             ),
                             song_only: false,
                         });
@@ -910,6 +971,116 @@ mod tests {
         audio.send(Command::Resume);
         let playing = status_when(&audio, |s| s.running);
         assert!(playing.running && !playing.paused, "{playing:?}");
+    }
+
+    /// A song started partway (the one YTFast was left on, a switch to its
+    /// video) waits for its whole download, silent or paused: a jump needs
+    /// all of it. When that download fails, the wait is over: the window is
+    /// told the song could not start, as a song whose download broke off
+    /// (so the queue stays where it is), once. Before, it waited for ever,
+    /// silent and shown as playing.
+    #[test]
+    fn a_song_started_partway_whose_download_fails_is_told() {
+        for paused in [false, true] {
+            let audio = Audio::start(|| {}, true);
+            audio.send(Command::Play {
+                entry: 7,
+                data: ytfast_core::stream::SongData::failed("the connection broke"),
+                gain: 1.0,
+                length: 200.0,
+                from: 42.0,
+                paused,
+            });
+            let status = status_when(&audio, |s| s.failed.is_some());
+            let failure = status
+                .failed
+                .clone()
+                .unwrap_or_else(|| panic!("not told (paused: {paused}): {status:?}"));
+            assert_eq!(failure.entry, 7);
+            assert!(!failure.song_only, "a download is not the song's fault");
+            assert!(
+                failure.message.contains("the connection broke"),
+                "{}",
+                failure.message
+            );
+            assert!(!status.running, "{status:?}");
+            assert_eq!(audio.take_failed().map(|f| f.entry), Some(7));
+            std::thread::sleep(Duration::from_millis(250));
+            assert!(audio.take_failed().is_none(), "told once");
+        }
+    }
+
+    /// A song still arriving, started partway, waits there silent: its
+    /// start is not heard first. Sent to its start meanwhile (Previous), it
+    /// sounds from there; before, it stayed silent. And paused and played
+    /// again while it waits, it still starts where it should.
+    #[test]
+    fn a_song_waiting_to_start_partway_sounds_when_sent_to_its_start() {
+        let arriving = || Command::Play {
+            entry: 7,
+            // Nothing of it has arrived yet.
+            data: ytfast_core::stream::SongData::new(Some(1000)),
+            gain: 1.0,
+            length: 200.0,
+            from: 42.0,
+            paused: false,
+        };
+        let audio = Audio::start(|| {}, true);
+        audio.send(arriving());
+        status_when(&audio, |s| s.entry == Some(7));
+        std::thread::sleep(Duration::from_millis(250));
+        let waiting = audio.status();
+        assert!(
+            !waiting.running && !waiting.paused,
+            "it waits, about to sound: {waiting:?}"
+        );
+        assert!((42.0..42.01).contains(&waiting.position), "{waiting:?}");
+        assert!(waiting.failed.is_none());
+        audio.send(Command::Seek(0.0));
+        let playing = status_when(&audio, |s| s.running);
+        assert!(playing.running, "{playing:?}");
+        assert!(playing.position < 2.0, "{playing:?}");
+
+        // Paused and played again while it waits: it is not heard from its
+        // start; it still waits for where it starts.
+        let audio = Audio::start(|| {}, true);
+        audio.send(arriving());
+        status_when(&audio, |s| s.entry == Some(7));
+        audio.send(Command::Pause);
+        let paused = status_when(&audio, |s| s.paused);
+        assert!(paused.paused && !paused.running, "{paused:?}");
+        assert!((42.0..42.01).contains(&paused.position), "{paused:?}");
+        audio.send(Command::Resume);
+        std::thread::sleep(Duration::from_millis(250));
+        let waiting = audio.status();
+        assert!(
+            !waiting.running && !waiting.paused,
+            "it waits again: {waiting:?}"
+        );
+        assert!((42.0..42.01).contains(&waiting.position), "{waiting:?}");
+    }
+
+    /// A jump asked for while a song plays waits for the rest of the song
+    /// too. When that never comes, the jump is let go and the song plays
+    /// on: its own end tells of the download.
+    #[test]
+    fn a_jump_that_can_never_be_made_is_let_go() {
+        let audio = Audio::start(|| {}, true);
+        audio.send(Command::Play {
+            entry: 7,
+            data: ytfast_core::stream::SongData::failed("the connection broke"),
+            gain: 1.0,
+            length: 200.0,
+            from: 0.0,
+            paused: false,
+        });
+        status_when(&audio, |s| s.running);
+        audio.send(Command::Seek(50.0));
+        std::thread::sleep(Duration::from_millis(300));
+        let status = audio.status();
+        assert!(status.running, "it plays on: {status:?}");
+        assert!(status.position < 5.0, "{status:?}");
+        assert!(status.failed.is_none(), "{status:?}");
     }
 
     fn play(audio: &Audio, entry: u64, length: f64) {

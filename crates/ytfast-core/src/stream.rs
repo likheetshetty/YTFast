@@ -222,6 +222,14 @@ impl SongData {
         })
     }
 
+    /// A song whose download failed before any of it arrived, saying
+    /// `message`: for the tests of what a player waiting on it does.
+    pub fn failed(message: impl Into<String>) -> Arc<Self> {
+        let data = Self::new(None);
+        data.fail(message.into());
+        data
+    }
+
     fn lock(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }

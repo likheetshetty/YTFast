@@ -320,8 +320,9 @@ const SHADOW: egui::Shadow = egui::Shadow {
 /// The update window, as Spotifast's: "Update YTFast" and a close button,
 /// the versions ("0.6.0 → 0.6.1"), then what the update is doing: its
 /// download with a bar and the megabytes, "Ready to install" with a word
-/// that music stops on the restart and Restart to update, or why it could
-/// not be downloaded and Retry. 420 wide. True when it should close.
+/// that it installs when YTFast quits, that music stops on a restart, and
+/// Restart to update, or why it could not be downloaded and Retry. 420
+/// wide. True when it should close.
 fn update_window(app: &App, ui: &mut egui::Ui) -> bool {
     use crate::update::State;
     let mut close = false;
@@ -403,7 +404,8 @@ fn update_window(app: &App, ui: &mut egui::Ui) -> bool {
                     ui.add_space(6.0);
                     wrapped(
                         ui,
-                        "Music playing on this computer will stop when YTFast restarts.",
+                        "It installs by itself when YTFast quits. To install it now, restart: \
+                         music playing on this computer stops while YTFast restarts.",
                     );
                     action = Some(("Restart to update", Action::RestartToUpdate));
                 }

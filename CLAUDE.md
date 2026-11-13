@@ -183,6 +183,24 @@ there, not in `App::ui`.
   (16 for a row's cover, 8 for a smaller one, an artist's round picture
   left round): whatever is drawn over a picture, or in its place before
   it arrives, takes them too, or its corners stand out past the cover's.
+- **A shortcut acts once for a press.** A key held down sends itself
+  again, some thirty times a second, and egui's `consume_key` counts
+  those. Read a shortcut with `pressed_now` (`app.rs`), which does not;
+  only jumping in the song and the volume go on while their key is held
+  (`held` in `App::youtube_keys`). A held J asked YouTube for one song
+  after another, and a held "+" liked and unliked the song as often,
+  each one a change to the account. A character with no key of its own
+  in egui ("_": Shift and "-" on a keyboard) is read as text, and its
+  key comes as "-" with Shift: take that key out before the volume's "-"
+  is read, or the dislike turns the volume down too.
+- **What installs an update must leave YTFast as the listener left it.**
+  "Restart to update" opens YTFast again; a version put in as YTFast
+  quits must not (`update::STAY_CLOSED`, handled in `main` before the
+  claim and the log: a run with it never opens a window, claims the slot
+  or makes the log new). Whatever is added to `main` before that line
+  runs in that run too. Try a change to the updater with
+  `tools/update/rehearse.ps1` (AGENTS.md, "Where things can be tested"):
+  GitHub gives it nothing to find until a release carries the change.
 - **Give every new button a name** (`response.widget_info`). Screen
   readers need it, and it is how the demo is driven on the owner's laptop
   (see AGENTS.md, "Where things can be tested").

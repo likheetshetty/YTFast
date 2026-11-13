@@ -562,9 +562,10 @@ const OPEN_AT_LOGIN_ABOUT: [&str; 2] = [
 ];
 
 /// What "Download updates automatically" says, on Windows and on a Mac
-/// (where only a copy in Applications installs its updates).
+/// (where only a copy in Applications installs its updates). A version
+/// downloaded goes in when YTFast quits, or at once by "Restart to update".
 const UPDATES_ABOUT: [&str; 2] = [
-    "New versions download in the background; Restart to update installs them.",
+    "New versions download in the background and install when YTFast quits.",
     "New versions download in the background, to a copy in Applications.",
 ];
 

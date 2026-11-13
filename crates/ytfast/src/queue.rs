@@ -116,8 +116,11 @@ impl Queue {
     }
 
     /// Puts songs at random places among the songs still to come, skipping
-    /// any already in the queue (more of a playlist being played shuffled).
-    /// Returns how many were added.
+    /// any already in the queue (more of a playlist being played in a
+    /// random order: played shuffled, or with shuffle on). The song that
+    /// comes next stays next: it is made ready already, and each batch of a
+    /// long list would else have another fetched in its place. Returns how
+    /// many were added.
     pub fn insert_shuffled(&mut self, tracks: Vec<Track>) -> usize {
         use rand::Rng;
         let mut added = 0;
@@ -129,7 +132,8 @@ impl Queue {
             {
                 continue;
             }
-            let first = self.current.map_or(0, |i| i + 1);
+            // After the song that comes next, when there is one.
+            let first = self.current.map_or(0, |i| (i + 2).min(self.entries.len()));
             let at = rand::rng().random_range(first..=self.entries.len());
             let entry = self.entry(track);
             self.entries.insert(at, entry);
@@ -489,6 +493,35 @@ mod tests {
         // A new queue is not a shuffle.
         q.replace(vec![song("x")], 0, None);
         assert!(!q.shuffled());
+    }
+
+    /// More of a list played in a random order goes in after the song that
+    /// comes next, which is made ready already: however many arrive, it
+    /// stays next. With no song to come, the first to arrive is next.
+    #[test]
+    fn songs_arriving_for_a_shuffle_leave_the_next_song_next() {
+        for _ in 0..50 {
+            let mut q = Queue::default();
+            q.replace(vec![song("a"), song("b"), song("c")], 0, Some("PL".into()));
+            let more: Vec<Track> = (0..20).map(|i| song(&format!("m{i}"))).collect();
+            assert_eq!(q.insert_shuffled(more), 20);
+            assert_eq!(&ids(&q)[..2], ["a", "b"], "the next song stays next");
+            assert_eq!(q.entries().len(), 23);
+        }
+        let mut q = Queue::default();
+        q.replace(vec![song("a")], 0, Some("PL".into()));
+        q.insert_shuffled(vec![song("b")]);
+        assert_eq!(ids(&q), ["a", "b"]);
+        // And they do get mixed: twenty songs are never all in their own
+        // order behind it (once in 20! tries).
+        let mut q = Queue::default();
+        q.replace(vec![song("a"), song("b")], 0, Some("PL".into()));
+        let more: Vec<Track> = (0..20).map(|i| song(&format!("m{i:02}"))).collect();
+        q.insert_shuffled(more);
+        let came: Vec<&str> = ids(&q)[2..].to_vec();
+        let mut sorted = came.clone();
+        sorted.sort_unstable();
+        assert_ne!(came, sorted);
     }
 
     #[test]
