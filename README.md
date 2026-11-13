@@ -59,7 +59,7 @@ YouTube Music **Premium** accounts, on **Mac (Apple Silicon)** and **Windows**.
 ## Five looks, one layout
 
 <p align="center">
-  <img src="docs/images/looks.jpg" alt="The player page in YTFast's five looks: YouTube Music's own, Premium, Dynamic Background, Apple Music Refine and Glassy Blur. Every part is in the same place in each." width="100%">
+  <img src="docs/images/looks.jpg" alt="YTFast's Home cut in five bands, one for each look: YouTube Music's own, Premium, Dynamic Background, Apple Music Refine and Glassy Blur. Every part is in the same place in each, so the bands join." width="100%">
 </p>
 
 Choose in **Settings**: **YouTube Music's own** look (the default),

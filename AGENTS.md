@@ -508,8 +508,8 @@ Paolino), as `audio.rs` does.
   grid and text sizes ask no look. One test for each look
   (`*_puts_things_where_youtube_music_does`, `app.rs`) draws eleven
   screens at three window sizes and compares every named part with
-  YouTube Music's look, to a point; another does the same for a menu's
-  entries. Each frame draws in the chosen look (`theme::set`); `PALETTE`
+  YouTube Music's look, to a point; two more do the same for a menu's
+  entries and for the search suggestions. Each frame draws in the chosen look (`theme::set`); `PALETTE`
   follows it. Until 1.15.0 Premium had a roomier layout of its own,
   Apple Music Refine floated its search box and player bar as pills on
   one middle line, and the two store looks had a player page of their
@@ -2230,6 +2230,96 @@ git ignores from then on with any file of the key's name (`.gitignore`;
 tested: `git add` refuses it, and adding everything takes none of it). A
 copy off the laptop is still theirs to make (docs/releasing.md, "The
 signing key").
+
+Then (13 November 2026, version 1.15.0), at the owner's word, still with
+GitHub suspended (committed on the laptop only, installed by hand). The
+owner asked for a review of the whole project and said of the looks:
+"Usually, themes just change the CSS, but in mine, sometimes it changes
+the layout, so I don't want that to happen." Measured first, in the demo
+out of the way at the owner's window (1707 by 1019, dark covers, fourteen
+screens, every named part of each look beside the same part in YouTube
+Music's look): of Premium's parts 74 in 100 stood somewhere else or were
+another size, of Apple Music Refine's 37, of Glassy Blur's 12, and of
+Dynamic Background's 7 (its lyric lines, which are its own type); the
+player page's cover was 735, 735, 560, 605 and 480 across in the five
+looks. The code said why: about 187 checks of the look in 20 files, and
+the player page and the player bar each written four times. Asked
+whether Premium should stay the one exception (1.2.0 gave it YouTube
+Music's layout, and the owner disliked it then), the owner chose: "Yes,
+Premium too." So every look has one layout now, YouTube Music's (above,
+"Five looks"; CLAUDE.md, "A look restyles; it never moves a part"), and
+keeps its colours, what lies behind the window, its font, corners,
+glass, edges and shadows, and its lyrics' own type. What went: Premium's
+top bar (72 high, the search box in its middle), its menu ("YOUR
+LIBRARY", a cover for each playlist), its floating player bar with the
+buttons in its middle, its margins and card sizes, its album header
+across the page, Settings on cards, and its player page (the song's name
+under the cover, tabs as a capsule); Apple Music Refine's search box and
+player bar as pills on one middle line, its content centred on that
+line, its short message as a pill, and the page dissolving over the bar;
+the store looks' own player page (their cover sizes, tabs as icons, a
+full screen of their own, Related's wider columns), and Glassy Blur's
+set-in menu entries with icons of its own (six icon files went); Dynamic
+Background's and Glassy Blur's small play button on a song's card (every
+look shows YouTube Music's arrow in the middle); the search suggestions
+hanging 13 to 17 lower in the three looks on glass (their list still
+stands clear of the box, as a panel of its own: only its frame differs,
+`topbar::suggestions`); and Darky's own menu and player bar (it is still
+not offered). The player page and the player bar are written once
+(`views/now_playing.rs`, `views/player_bar.rs`); `views/glassy.rs` and
+`views/dynamic.rs` keep only what is each look's. About 2,600 lines
+fewer. The README shows the five looks as five bands of one Home
+(`docs/images/looks.jpg`). Tested on the owner's Windows laptop: the
+unit tests (478, among them one for each look, which draws eleven
+screens at three window sizes and finds every named part where YouTube
+Music's look has it, to a point; a menu's entries and the search
+suggestions in the same places in every look, the second failing on the
+code before; every look on YouTube Music's grid; a song's card the same
+in every look; a row dragged in Up next in every look), and the demo out
+of the way at 1707 by 1019: with dark covers, the same fourteen screens
+in each look, measured again (outside the lyrics no part of Premium is
+anywhere else, to the point; in the three looks with a font of their own
+about 1 part in 6 stands up to 20 points along, or is a line taller,
+where its words are wider, and one button 26 along, after a line of
+words; nothing else differs),
+and looked at, with the search suggestions (their rows in the same
+places to the point in all five), the account's menu, a song's menu, a
+short message, the playlist form, an album's row under the pointer, a
+ticked song's bar and full screen's layout in each look; with pale,
+bright and pastel covers, Home, an album and the player page's Up next
+and Lyrics in the four looks with a background; and in a small window
+(1000 by 700), Home, the strip of volume, repeat and shuffle, and the
+player page in each look. Not yet tested: with the owner's account (real
+covers), and the Mac. The move is one commit for all the looks (it was
+promised to the owner as one commit a look, and they were told so): the
+last commit with each look's own layout is `e93876c` (1.14.1). Left as
+they are: a look's own font (Inter, SF Pro) sets words a little wider,
+so a chip or a button sized by its words stands a few points along; the
+store looks have one weight of SF Pro for every word.
+
+The same review (five readers, one for each part of the code, each main
+finding read again in the code; fmt, clippy and the 490 tests passed
+before any change) found these, none of them mended yet: an update
+downloaded is installed only by "Restart to update", and a copy with
+"Keep playing when closed" off (the owner's) throws it away as it closes
+and downloads it again at the next start, so it never updates by itself
+(`update.rs`); Shuffle as a mode shuffles only a long list's first batch
+(`App::play_tracks`, `Event::MoreRows`); a held J or Shift+N asks for
+the next song at the keyboard's repeat rate, one `player` request each;
+a song started partway (the one left off, a switch to its video) waits
+silent for ever when its download fails (`pending_jump`); Play Radar
+pressed before the first Radar comes replaces whatever was started
+meanwhile, without asking (`station_wanted`); Play after a failure
+starts the song at 0:00; LRCLIB's search result is taken with no check
+of its title, is preferred to YouTube's own plain words, and then judges
+Musixmatch's, whose artist is never compared; the playlist form reads
+the privacy from YouTube's English words, else Private; uninstalling
+removes the whole install folder. Radar: every song comes from YouTube's
+own radios (Deezer only votes), the station plays only songs never
+heard, its leanings end with each station, and nothing measures how its
+picks do. Two questions wait for the owner: whether Radar's station may
+play songs they know between the new ones, and why GitHub suspended the
+account.
 
 Where the look still differs from YouTube Music's (the rest is in
 `docs/look/gaps.md`): YouTube Sans is not shipped (Roboto Bold stands in);

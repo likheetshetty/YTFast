@@ -32,7 +32,9 @@ its coordinates moved by slow waves.
   background shows through them. Menus, dialogs, the search suggestions,
   toasts and the bar of ticked songs are glass (the background under them,
   a breath of white), corners 24 (12 for the suggestions and toasts), with
-  the theme's shadow (`0 4px 16px` black at 20%).
+  the theme's shadow (`0 4px 16px` black at 20%). The suggestions' panel
+  stands 3 clear of the search box, its rows where every look has them
+  (until 1.15.0 it hung 16 below the box, and its rows 17 lower).
 - Text, icons and the accent are white; second lines white at 70%. The
   progress line is white.
 - Buttons are white at 10% (20% under the pointer): chips corners 12,

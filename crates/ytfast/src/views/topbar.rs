@@ -698,7 +698,7 @@ fn suggestions(
     // A row's fill under the pointer, or marked by the keys (with a blue
     // edge).
     let dynamic = theme::dynamic();
-    // Apple Music Refine: glass 12 below the box, `rgba(15, 15, 15, 0.35)`,
+    // Apple Music Refine: glass clear of the box, `rgba(15, 15, 15, 0.35)`,
     // a 1 edge of white@0.12, corners 16 as its menus' (the theme's 8 were
     // for a box with square ends; YTFast's is a pill), entries white@0.12
     // under the pointer, 6 in from each side with corners 8.
@@ -736,18 +736,19 @@ fn suggestions(
             );
         }
     };
-    // Dynamic Background: the list floats 16 below the box, as glass with
-    // corners 12 (`glass_behind`; its frame's colours are clear).
-    let rect = if dynamic {
-        rect.translate(vec2(0.0, 17.0))
-    } else if refine {
-        rect.translate(vec2(0.0, 13.0))
-    } else {
-        rect
-    };
+    // The rows stand in the same places in every look: the first 7 under
+    // the box. YouTube Music's look and Premium hang the list on the box
+    // (its frame starts on the box's lower edge, 8 over the first row). A
+    // look on glass (Dynamic Background's glass with corners 12,
+    // `glass_behind`, its frame's colours clear; Apple Music Refine's)
+    // draws the list as a panel of its own, clear of the box: its frame
+    // starts 4 lower, with 4 less over the first row and under the last,
+    // so only the frame differs, never a row.
+    let floats = dynamic || refine;
+    let (drop, pad) = if floats { (3.0, 4) } else { (-1.0, 8) };
     let area = egui::Area::new(id.with("popup"))
         .order(egui::Order::Foreground)
-        .fixed_pos(rect.left_bottom() - vec2(0.0, 1.0))
+        .fixed_pos(rect.left_bottom() + vec2(0.0, drop))
         .show(ui.ctx(), |ui| {
             // Premium: the menu's colour, its foot rounded 12.
             let (backing, round) = if theme::premium() {
@@ -759,7 +760,7 @@ fn suggestions(
                 Frame::new()
                     .stroke(egui::Stroke::new(1.0, egui::Color32::from_white_alpha(31)))
                     .corner_radius(CornerRadius::same(16))
-                    .inner_margin(Margin::symmetric(0, 8))
+                    .inner_margin(Margin::symmetric(0, pad))
                     .shadow(egui::Shadow {
                         offset: [0, 20],
                         blur: 50,
@@ -776,7 +777,7 @@ fn suggestions(
                         sw: round,
                         se: round,
                     })
-                    .inner_margin(Margin::symmetric(0, 8))
+                    .inner_margin(Margin::symmetric(0, pad))
                     .shadow(egui::Shadow {
                         offset: [0, 8],
                         blur: 10,

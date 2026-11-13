@@ -10887,6 +10887,58 @@ mod tests {
         }
     }
 
+    /// The search box's suggestions stand in the same places in every
+    /// look: each row of words, a past search's bin, each song. (Until
+    /// 1.15.0 the list hung 17 lower in Dynamic Background and Glassy Blur,
+    /// and 13 lower in Apple Music Refine. A look on glass still draws the
+    /// list as a panel of its own, clear of the box: its frame starts
+    /// lower, its rows do not.)
+    #[test]
+    fn the_search_suggestions_stand_in_the_same_places_in_every_look() {
+        use crate::theme::Theme;
+        let names = ["faded", "Remove faded", "yellow", "S1"];
+        let rows = |theme| {
+            let mut w = Window::new(theme);
+            w.settle();
+            let field = w.find("Search", 0);
+            w.click(field.center());
+            let found = ytfast_core::read::Suggestions {
+                words: vec![
+                    SuggestedWords {
+                        text: "faded".into(),
+                        forget: Some("t1".into()),
+                    },
+                    SuggestedWords {
+                        text: "yellow".into(),
+                        forget: None,
+                    },
+                ],
+                items: vec![Item::Track(song("s1"))],
+            };
+            w.h.answer(Event::Suggestions(String::new(), found));
+            w.settle();
+            let places: Vec<egui::Rect> = names.iter().map(|name| w.find(name, 0)).collect();
+            crate::theme::set(Theme::YouTubeMusic);
+            places
+        };
+        let youtube = rows(Theme::YouTubeMusic);
+        // YouTube Music's list: a row of words 48 high, a song's 56, the
+        // bin 36 across and 4 from the row's right.
+        assert!((youtube[0].height() - 48.0).abs() < 0.5, "{:?}", youtube[0]);
+        assert!((youtube[3].height() - 56.0).abs() < 0.5, "{:?}", youtube[3]);
+        assert!((youtube[0].right() - youtube[1].right() - 4.0).abs() < 0.5);
+        for look in Theme::ALL {
+            let here = rows(look);
+            for ((name, a), b) in names.iter().zip(&youtube).zip(&here) {
+                let fits = (a.left() - b.left()).abs() <= 1.0
+                    && (a.top() - b.top()).abs() <= 1.0
+                    && (a.width() - b.width()).abs() <= 1.0
+                    && (a.height() - b.height()).abs() <= 1.0;
+                assert!(fits, "{look:?} {name}: {a:?} in YouTube Music, {b:?} here");
+            }
+        }
+    }
+
     /// Choosing Dynamic Background in Settings moves no setting, in its own
     /// font: Inter, on Roboto's lines, keeps every row as tall and where it
     /// was (its words are a little wider, so a paragraph may break at

@@ -42,8 +42,12 @@ content centred with no room for a scroll bar, the page dissolving over
 the player bar, the short message as a centred pill, the tabs as icons,
 a cover of another size or place, the half-wide panel, a full screen of
 their own, Related's wider columns, Glassy Blur's set-in menu entries
-with its own Explore, Library and playlist icons, and the menus' entries
-34 high with their icons at the right. What the themes have, and what
+with its own Explore, Library and playlist icons, the menus' entries
+34 high with their icons at the right, and the search suggestions 13 to
+17 lower than YouTube Music's look has them (a look on glass still draws
+the list as a panel of its own, 3 clear of the box, with 4 over its
+first row: the frame is the look's, the rows are where every look's
+are). What the themes have, and what
 YTFast drew until 1.15.0, stays written below as measured: it is where a
 colour, a corner or a glass value comes from. The code names in those
 parts are 1.14.1's, and those for a place or a size are gone
@@ -230,7 +234,9 @@ YouTube Music's):
   edge of white@0.12, r 8, shadow `0 20px 50px` black@0.65, 12 under the
   box; entries white@0.12 under the pointer, r 4. YTFast's corners are 16,
   as the look's menus' (its search box is a pill, the theme's had square
-  ends), its entries' fill 6 in from each side with corners 8.
+  ends), its entries' fill 6 in from each side with corners 8. Since
+  1.15.0 the panel stands 3 under the box, not 12, so that its rows are
+  where every look has them.
 - **Pictures:** a 1 edge of `rgb(175, 175, 175)` at 15% on every picture
   but the player page's cover; rows' covers (56) r 16 with a 10% edge;
   32 ones r 8.

@@ -104,8 +104,11 @@ there, not in `App::ui`.
   (`app.rs`, one test for each look) draws eleven screens at three
   window sizes and compares every named part with YouTube Music's look,
   to a point; `a_menus_entries_stand_in_the_same_places_in_every_look`
-  does the same for a menu. A new look needs both to pass before
-  anything else. They draw every look in Roboto: a look's own font sets
+  does the same for a menu, and
+  `the_search_suggestions_stand_in_the_same_places_in_every_look` for
+  the search box's list (a look on glass draws that list as a panel of
+  its own, clear of the box: its frame starts lower, its rows do not). A
+  new look needs all of them to pass before anything else. They draw every look in Roboto: a look's own font sets
   words a little wider (Inter moves a row of chips up to 18 at the
   owner's window), which no look can help. When a look still looks
   wrong, change its style; if only another layout would help, change the
