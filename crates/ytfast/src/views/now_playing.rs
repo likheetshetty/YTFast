@@ -42,8 +42,9 @@ pub fn show(app: &App, ui: &mut egui::Ui) {
         );
         return;
     };
-    if dynamic {
-        // The page fades in as it rises (`open-playerpage`).
+    if dynamic || crate::motion::on() {
+        // The page fades in as it rises (Dynamic Background's
+        // `open-playerpage`; so in every look that moves).
         let open = ui.ctx().animate_bool_with_time(
             egui::Id::new("player-page-open"),
             app.now_playing,
@@ -236,15 +237,111 @@ fn picture(app: &App, ui: &egui::Ui, places: &Places, entry: &Entry) {
     // A fan's video's still shows whole in the square, its shadow under
     // the picture.
     let place = widgets::shape_in(art, thumb);
-    if let Some(shadow) = look.shadow {
-        ui.painter().add(shadow.as_shape(place, corners));
+    if let Some(flight) = Flight::now(app, ui, place) {
+        // In flight between the player bar and here: drawn over
+        // everything, and not here until it lands.
+        flight.paint(app, ui, thumb, &look);
+    } else {
+        if let Some(shadow) = look.shadow {
+            ui.painter().add(shadow.as_shape(place, corners));
+        }
+        if !widgets::big_picture(app, ui, art, thumb, corners) {
+            ui.painter().rect_filled(place, corners, PALETTE.thumb);
+        }
+        framed(ui, place, corners);
     }
-    if !widgets::big_picture(app, ui, art, thumb, corners) {
-        ui.painter().rect_filled(place, corners, PALETTE.thumb);
-    }
-    framed(ui, place, corners);
     cover_click(app, ui, art);
     video::note(app, ui, art);
+}
+
+/// The cover on its way between the player bar's small cover and its place
+/// on the player page, while the page opens or closes, where the look
+/// moves (`crate::motion`): one picture that grows out of the small one as
+/// the page rises, and goes back into it as the page leaves. YouTube
+/// Music's own look has none: its cover comes and goes with the page.
+struct Flight {
+    /// How far the page has opened, 0 to 1.
+    open: f32,
+    /// The small cover in the player bar, and its corners.
+    from: Rect,
+    from_corners: u8,
+    /// The cover's place on the page once the page is open.
+    to: Rect,
+}
+
+impl Flight {
+    /// The flight under way this frame, if the page is opening or closing
+    /// (`place` is the cover's place on the page as it is drawn now, still
+    /// sliding).
+    fn now(app: &App, ui: &egui::Ui, place: Rect) -> Option<Self> {
+        if !crate::motion::on() || app.fullscreen {
+            return None;
+        }
+        let open = ui.ctx().animate_bool_with_time(
+            egui::Id::new("player-page-open"),
+            app.now_playing,
+            0.3,
+        );
+        if open <= 0.0 || open >= 1.0 {
+            return None;
+        }
+        let (from, from_corners) = app.bar_art.get()?;
+        Some(Self {
+            open,
+            from,
+            from_corners,
+            to: place.translate(vec2(0.0, -app.page_slide.get())),
+        })
+    }
+
+    /// Where the cover is now, and its corners: quick away from the bar,
+    /// slow into its place (`cubic-bezier(0.2, 0, 0, 1)`).
+    fn at(&self, corners: u8) -> (Rect, CornerRadius) {
+        let t = theme::bezier(0.2, 0.0, 0.0, 1.0, self.open);
+        let round = crate::motion::mix(f32::from(self.from_corners), f32::from(corners), t);
+        (
+            crate::motion::mix_rect(self.from, self.to, t),
+            CornerRadius::same(round.round() as u8),
+        )
+    }
+
+    fn paint(
+        &self,
+        app: &App,
+        ui: &egui::Ui,
+        thumb: Option<&ytfast_core::read::Thumb>,
+        look: &CoverLook,
+    ) {
+        let (rect, corners) = self.at(look.corners);
+        let layer = egui::LayerId::new(egui::Order::Foreground, egui::Id::new("cover-in-flight"));
+        let painter = ui.ctx().layer_painter(layer);
+        // A shadow under it while it is in the air, deepest midway (the
+        // look's own, if it has one, as it lands).
+        let lifted = (std::f32::consts::PI * self.open).sin().max(0.0);
+        let air = Shadow {
+            offset: [0, (18.0 * lifted) as i8],
+            blur: (48.0 * lifted) as u8,
+            spread: 0,
+            color: Color32::from_black_alpha((120.0 * lifted) as u8),
+        };
+        painter.add(air.as_shape(rect, corners));
+        if let Some(shadow) = look.shadow {
+            let mut landing = shadow;
+            landing.color = landing.color.gamma_multiply(self.open);
+            painter.add(landing.as_shape(rect, corners));
+        }
+        if !widgets::flying_picture(app, &painter, rect, thumb, corners, self.to.width()) {
+            painter.rect_filled(rect, corners, PALETTE.thumb);
+        }
+        if let Some(color) = look.outline {
+            painter.rect_stroke(
+                rect,
+                corners,
+                egui::Stroke::new(0.67, color.gamma_multiply(self.open)),
+                egui::StrokeKind::Outside,
+            );
+        }
+    }
 }
 
 /// The player page's places in full screen, in every look: margins of 4%
@@ -668,6 +765,45 @@ pub(super) fn related(app: &App, ui: &mut egui::Ui, entry: &Entry) {
 
 #[cfg(test)]
 mod tests {
+    /// The cover in flight sets out from the player bar's small cover and
+    /// lands on its place on the page, growing all the way, its corners
+    /// turning from the one's to the other's.
+    #[test]
+    fn the_cover_flies_from_the_bar_to_its_place() {
+        use super::{CornerRadius, Flight, Rect, pos2, vec2};
+        let from = Rect::from_min_size(pos2(500.0, 764.0), vec2(40.0, 40.0));
+        let to = Rect::from_min_size(pos2(120.0, 140.0), vec2(520.0, 520.0));
+        let at = |open: f32| {
+            Flight {
+                open,
+                from,
+                from_corners: 2,
+                to,
+            }
+            .at(20)
+        };
+        let (start, start_corners) = at(0.0);
+        assert!(
+            (start.min - from.min).length() < 0.01 && (start.size() - from.size()).length() < 0.01
+        );
+        assert_eq!(start_corners, CornerRadius::same(2));
+        let (end, end_corners) = at(1.0);
+        assert!((end.min - to.min).length() < 0.01 && (end.size() - to.size()).length() < 0.01);
+        assert_eq!(end_corners, CornerRadius::same(20));
+        let mut width = 40.0;
+        for step in 1..=20 {
+            let (rect, _) = at(step as f32 / 20.0);
+            assert!(rect.width() >= width - 0.01, "it only grows");
+            assert!(
+                (rect.width() - rect.height()).abs() < 0.01,
+                "and stays square"
+            );
+            width = rect.width();
+        }
+        // Quick away from the bar: half its growth in the first third.
+        assert!(at(0.33).0.width() > 280.0, "{}", at(0.33).0.width());
+    }
+
     use super::*;
 
     /// The switch stays at the top of the room left of the panel, at the

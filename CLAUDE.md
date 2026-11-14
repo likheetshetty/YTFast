@@ -147,6 +147,21 @@ there, not in `App::ui`.
   dialogs' words lay on the page's): look at a dialog and a menu in each
   look after changing either. Tests that draw in a look call `theme::set`
   themselves (it is per thread).
+- **Motion is paint, and it ends.** What moves (`motion.rs`) is drawn
+  larger, elsewhere or fainter for a few tenths of a second; the widget
+  keeps its place and size, so the looks' layout tests stay true while it
+  moves. Ask for motion with `motion::spring` (or `toward`, `rect`), which
+  asks for a frame only until it rests: never a `request_repaint` of your
+  own for it. YouTube Music's own look takes none of it (`motion::on`):
+  there, and at rest in every look, each pixel is as it was before 1.16.0.
+  Look at motion in a film (`tools/look/demo.ps1 film`), never in one
+  picture. After a new animation
+  `motion_ends_and_an_idle_window_draws_nothing` (`app.rs`) must pass: it
+  moves the pointer over a card, opens and closes the player page and
+  changes page in every look, and fails if the window still asks for
+  frames a second and a half on. `theme::repaint_in` is
+  `#[track_caller]`, so `ctx.repaint_causes()` names whoever asked for a
+  frame (the test prints it).
 - **A picture keeps its shape.** `Thumb::aspect` comes from the height
   YouTube gives (a video's still without one is 16:9). Draw pictures with
   `widgets::cover_with` or `picture` (whole, `Fit::Whole`: rows, Up next,

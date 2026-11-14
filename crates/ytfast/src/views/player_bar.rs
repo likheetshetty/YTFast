@@ -13,6 +13,7 @@ use egui::{Align2, Color32, CornerRadius, Frame, Rect, Sense, UiBuilder, Vec2, p
 
 use crate::app::{Action, App, LikeState, PlayState, Repeat};
 use crate::backend::Route;
+use crate::motion::{self, Spring};
 use crate::queue::Entry;
 use crate::theme::{self, Icon, PALETTE};
 use crate::views::widgets;
@@ -143,12 +144,42 @@ fn bar_button(
     color: Color32,
     name: &str,
 ) -> egui::Response {
+    bar_button_with(ui, rect, disc, color, name, |ui, color, scale| {
+        theme::paint_icon(ui, icon, rect, icon_size * scale, color);
+    })
+}
+
+/// [`bar_button`] whose icon `draw` paints, in the colour and at the
+/// scale it is handed. Where the look moves ([`motion::on`]), the disc
+/// under the pointer comes and goes instead of switching, and the icon
+/// gives a little under a press: paint only, the button is where it was.
+fn bar_button_with(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    disc: f32,
+    color: Color32,
+    name: &str,
+    draw: impl FnOnce(&egui::Ui, Color32, f32),
+) -> egui::Response {
     let response = ui.interact(rect, ui.id().with(("bar-button", name)), Sense::click());
     response
         .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), name));
-    if response.hovered() && ui.is_enabled() {
-        ui.painter()
-            .circle_filled(rect.center(), disc / 2.0, PALETTE.surface_hover);
+    let over = response.hovered() && ui.is_enabled();
+    let (lit, scale) = if motion::on() {
+        let held = response.is_pointer_button_down_on() && ui.is_enabled();
+        (
+            motion::toward(ui.ctx(), response.id.with("lit"), over, Spring::SNAPPY),
+            1.0 - 0.12 * motion::toward(ui.ctx(), response.id.with("held"), held, Spring::SNAPPY),
+        )
+    } else {
+        (if over { 1.0 } else { 0.0 }, 1.0)
+    };
+    if lit > 0.0 {
+        ui.painter().circle_filled(
+            rect.center(),
+            disc / 2.0 * motion::mix(0.7, 1.0, lit) * scale,
+            PALETTE.surface_hover.gamma_multiply(lit),
+        );
     }
     theme::pointing_or_not(ui, &response, ui.is_enabled());
     let color = if ui.is_enabled() {
@@ -163,7 +194,7 @@ fn bar_button(
             egui::Stroke::new(1.0, PALETTE.accent),
         );
     }
-    theme::paint_icon(ui, icon, rect, icon_size, color);
+    draw(ui, color, scale);
     theme::tip(response, name)
 }
 
@@ -200,12 +231,31 @@ fn left_group(app: &App, ui: &mut egui::Ui, bar: Rect) -> f32 {
             });
     } else {
         let playing = app.playback.state == PlayState::Playing && !app.audio_status.paused;
-        let (glyph, name) = if playing {
-            (Icon::Pause, "Pause")
+        let name = if playing { "Pause" } else { "Play" };
+        // Play turns into Pause, and back: one shrinks and fades as the
+        // other grows (at once in YouTube Music's own look).
+        let paused = if playing { 1.0 } else { 0.0 };
+        let turn = if motion::on() {
+            motion::spring(
+                ui.ctx(),
+                ui.id().with("play-turns-into-pause"),
+                paused,
+                Spring::SNAPPY,
+            )
         } else {
-            (Icon::Play, "Play")
+            paused
         };
-        if bar_button(ui, spot, glyph, 40.0, 52.0, PALETTE.text, name).clicked() {
+        let pressed = bar_button_with(ui, spot, 52.0, PALETTE.text, name, |ui, color, scale| {
+            if turn < 1.0 {
+                let size = 40.0 * scale * motion::mix(1.0, 0.6, turn);
+                theme::paint_icon(ui, Icon::Play, spot, size, color.gamma_multiply(1.0 - turn));
+            }
+            if turn > 0.0 {
+                let size = 40.0 * scale * motion::mix(0.6, 1.0, turn);
+                theme::paint_icon(ui, Icon::Pause, spot, size, color.gamma_multiply(turn));
+            }
+        });
+        if pressed.clicked() {
             app.act(Action::TogglePause);
         }
     }
@@ -313,22 +363,28 @@ fn middle_group(app: &App, ui: &mut egui::Ui, bar: Rect, from: f32, to: f32, ent
     let left = from + ((to - from - group) / 2.0).max(0.0);
 
     let art = Rect::from_min_size(pos2(left, y - art_size / 2.0), vec2(art_width, art_size));
+    // The cover's corners are the look's.
+    let art_corners = if theme::dynamic() {
+        crate::dynamic::RADIUS_ART
+    } else if theme::premium() {
+        8
+    } else if theme::apple_refine() {
+        10
+    } else {
+        2
+    };
     widgets::cover_with(
         app,
         ui,
         art,
         track.thumbnail.as_ref(),
-        // The cover's corners are the look's.
-        CornerRadius::same(if theme::dynamic() {
-            crate::dynamic::RADIUS_ART
-        } else if theme::premium() {
-            8
-        } else if theme::apple_refine() {
-            10
-        } else {
-            2
-        }),
+        CornerRadius::same(art_corners),
     );
+    // The player page's cover sets out from here as the page opens.
+    app.bar_art.set(Some((
+        widgets::shape_in(art, track.thumbnail.as_ref()),
+        art_corners,
+    )));
     let text_left = art.right() + art_gap;
     // Two lines, together centred down.
     let top = y - line_height;
@@ -482,7 +538,11 @@ fn likes(app: &App, ui: &mut egui::Ui, x: &mut f32, y: f32, track: &ytfast_core:
     let color = soft();
     // Chosen, it is white.
     let tint = if liked { PALETTE.text } else { color };
-    let response = bar_button(ui, like, icon, 24.0, 36.0, tint, "Like");
+    // A like pops: the thumb swells once as it is given.
+    let pop = thumb_pop(ui, "liked", liked);
+    let response = bar_button_with(ui, like, 36.0, tint, "Like", |ui, color, scale| {
+        theme::paint_icon(ui, icon, like, 24.0 * scale * pop, color);
+    });
     response
         .widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Button, true, liked, "Like"));
     if response.clicked() {
@@ -499,7 +559,10 @@ fn likes(app: &App, ui: &mut egui::Ui, x: &mut f32, y: f32, track: &ytfast_core:
         Icon::ThumbsDown
     };
     let tint = if disliked { PALETTE.text } else { color };
-    let response = bar_button(ui, dislike, icon, 24.0, 36.0, tint, "Dislike");
+    let pop = thumb_pop(ui, "disliked", disliked);
+    let response = bar_button_with(ui, dislike, 36.0, tint, "Dislike", |ui, color, scale| {
+        theme::paint_icon(ui, icon, dislike, 24.0 * scale * pop, color);
+    });
     response.widget_info(|| {
         egui::WidgetInfo::selected(egui::WidgetType::Button, true, disliked, "Dislike")
     });
@@ -510,6 +573,23 @@ fn likes(app: &App, ui: &mut egui::Ui, x: &mut f32, y: f32, track: &ytfast_core:
             LikeState::Disliked
         };
         app.act(Action::Rate(track.video_id.clone(), next));
+    }
+}
+
+/// How much larger a thumb is drawn just now: it swells by a third and
+/// comes back, over 0.3 s, when it is given (`chosen` turning true) and a
+/// little when taken back. 1 at rest, and always in YouTube Music's look.
+fn thumb_pop(ui: &egui::Ui, which: &str, chosen: bool) -> f32 {
+    if !motion::on() {
+        return 1.0;
+    }
+    let t = ui
+        .ctx()
+        .animate_bool_with_time(ui.id().with(("thumb-pop", which)), chosen, 0.3);
+    if t <= 0.0 || t >= 1.0 {
+        1.0
+    } else {
+        motion::pop(t, 0.35)
     }
 }
 

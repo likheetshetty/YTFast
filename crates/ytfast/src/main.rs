@@ -19,6 +19,7 @@ mod images;
 mod instance;
 mod login;
 mod lyrics;
+mod motion;
 mod queue;
 mod radar_files;
 mod store;
@@ -138,6 +139,8 @@ fn main() -> eframe::Result<()> {
         ("--shot", instance::request::SHOT),
         ("--names", instance::request::NAMES),
         ("--pointer", instance::request::POINTER),
+        // A film of it: its frames one after another on its own clock.
+        ("--film", instance::request::FILM),
     ] {
         if let Some(what) = args
             .iter()

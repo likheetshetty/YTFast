@@ -25,6 +25,17 @@
 //! demo out of the way draws as the window in front does, though it never
 //! has the keyboard: egui counts nothing as having the keyboard in a
 //! window that has not, so the search box's suggestions never opened.
+//!
+//! And it takes a film of itself (`--film "45|folder|press Name"`): so many
+//! frames one after another, each a sixtieth of a second of the demo's own
+//! clock after the one before, however long it took to draw and to keep,
+//! saved at half size as `000.png`, `001.png`... in the folder, then
+//! `done.txt`. What starts the film (a press, or a step of the made-up
+//! pointer) is carried out in its first frame. One picture cannot show
+//! whether something moves well; the frames of a film can, and they are
+//! the same on every run, as nothing in them depends on the real clock
+//! (what YTFast times by the real clock, a short message for one, is not
+//! for a film).
 
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
@@ -33,6 +44,89 @@ use egui::accesskit;
 
 /// The most presses kept waiting: a script sends one at a time.
 const MOST_WAITING: usize = 32;
+
+/// A film's frames are this far apart on the demo's clock: sixty a second.
+const FILM_STEP: f64 = 1.0 / 60.0;
+
+/// The most frames in one film (four seconds; each is kept in memory at
+/// half size until the film ends).
+const MOST_FILM: usize = 240;
+
+/// A film being taken.
+struct Film {
+    /// Where its frames go.
+    folder: std::path::PathBuf,
+    /// Frames still to draw.
+    left: usize,
+    /// The clock its next frame is drawn at, in egui's seconds: from the
+    /// window's own time at the first frame on, a step each frame.
+    clock: Option<f64>,
+    /// Pictures asked of the window that have not come yet.
+    coming: usize,
+    /// The frames taken, at half size.
+    frames: Vec<egui::ColorImage>,
+}
+
+impl Film {
+    /// Writes the frames as `000.png`, `001.png`... and then `done.txt`
+    /// (how many), which says they are all there.
+    fn save(self) {
+        let saved = std::fs::create_dir_all(&self.folder).and_then(|()| {
+            for (i, frame) in self.frames.iter().enumerate() {
+                let [width, height] = frame.size;
+                let mut png = Vec::new();
+                image::write_buffer_with_format(
+                    &mut std::io::Cursor::new(&mut png),
+                    frame.as_raw(),
+                    width as u32,
+                    height as u32,
+                    image::ExtendedColorType::Rgba8,
+                    image::ImageFormat::Png,
+                )
+                .map_err(std::io::Error::other)?;
+                write_whole(&self.folder.join(format!("{i:03}.png")), &png)?;
+            }
+            write_whole(
+                &self.folder.join("done.txt"),
+                self.frames.len().to_string().as_bytes(),
+            )
+        });
+        if let Err(error) = saved {
+            log::warn!("could not save the film: {error}");
+        }
+    }
+}
+
+/// `image` at half its size, each new pixel the mean of four.
+fn halved(image: &egui::ColorImage) -> egui::ColorImage {
+    let [width, height] = image.size;
+    if width == 0 || height == 0 {
+        return image.clone();
+    }
+    let size = [(width / 2).max(1), (height / 2).max(1)];
+    let at = |x: usize, y: usize| image.pixels[y.min(height - 1) * width + x.min(width - 1)];
+    let mut pixels = Vec::with_capacity(size[0] * size[1]);
+    for y in 0..size[1] {
+        for x in 0..size[0] {
+            let four = [
+                at(2 * x, 2 * y),
+                at(2 * x + 1, 2 * y),
+                at(2 * x, 2 * y + 1),
+                at(2 * x + 1, 2 * y + 1),
+            ];
+            let mean = |part: fn(&egui::Color32) -> u8| {
+                (four.iter().map(|c| u32::from(part(c))).sum::<u32>() / 4) as u8
+            };
+            pixels.push(egui::Color32::from_rgba_premultiplied(
+                mean(egui::Color32::r),
+                mean(egui::Color32::g),
+                mean(egui::Color32::b),
+                mean(egui::Color32::a),
+            ));
+        }
+    }
+    egui::ColorImage::new(size, pixels)
+}
 
 /// What the made-up pointer does next, one step a frame.
 #[derive(Debug, PartialEq)]
@@ -83,6 +177,8 @@ pub struct Driver {
     /// milliseconds, so how many it draws while nothing changes is what
     /// to measure (the list of names begins with the count).
     frames: u64,
+    /// The film being taken, if one is.
+    film: Option<Film>,
 }
 
 /// The driver, shared by the app (which is handed the presses) and the
@@ -114,8 +210,55 @@ impl Driver {
                 self.lists.push(path);
             }
             "pointer" => self.point(rest),
+            "film" => self.start_film(rest),
             _ => log::warn!("asked for what the demo does not do: {request:?}"),
         }
+    }
+
+    /// Starts a film: `<frames>|<folder>|<what starts it>`, the last part
+    /// a press (`press Name`) or a step of the made-up pointer (`pointer
+    /// click`), carried out in the film's first frame, or nothing. One
+    /// film at a time.
+    fn start_film(&mut self, request: &str) {
+        let mut parts = request.splitn(3, '|');
+        let frames = parts.next().and_then(|n| n.trim().parse::<usize>().ok());
+        let folder = parts.next().map(str::trim).filter(|f| !f.is_empty());
+        let (Some(frames), Some(folder), None) = (frames, folder, &self.film) else {
+            log::warn!("not a film the demo can take: {request:?}");
+            return;
+        };
+        self.film = Some(Film {
+            folder: folder.into(),
+            left: frames.clamp(1, MOST_FILM),
+            clock: None,
+            coming: 0,
+            frames: Vec::new(),
+        });
+        if let Some(then) = parts.next().map(str::trim).filter(|then| !then.is_empty()) {
+            match then.strip_prefix("press ") {
+                Some(name) => self.press(name.to_string()),
+                None => self.ask(then),
+            }
+        }
+    }
+
+    /// Keeps a picture the window took of itself as the film's next frame.
+    fn film_frame(&mut self, image: &egui::ColorImage) {
+        if let Some(film) = &mut self.film {
+            film.coming = film.coming.saturating_sub(1);
+            film.frames.push(halved(image));
+        }
+    }
+
+    /// The film, once its last frame has come: saved on a thread of its
+    /// own, so the window does not wait for it.
+    fn finish_film(&mut self) -> Option<std::thread::JoinHandle<()>> {
+        let done = self
+            .film
+            .as_ref()
+            .is_some_and(|film| film.left == 0 && film.coming == 0);
+        let film = done.then(|| self.film.take()).flatten()?;
+        Some(std::thread::spawn(move || film.save()))
     }
 
     /// Takes one request for the made-up pointer: `over <name>` (the
@@ -368,14 +511,41 @@ impl egui::Plugin for Plugin {
         if let Some(viewport) = input.viewports.get_mut(&input.viewport_id) {
             viewport.focused = Some(true);
         }
-        // A picture the window took of itself, asked for a frame ago.
+        // A picture the window took of itself, asked for a frame ago: a
+        // film's frame, or the picture a script waits for.
         for event in &input.events {
             if let egui::Event::Screenshot { image, .. } = event {
-                driver.picture(image);
+                if driver.film.as_ref().is_some_and(|film| film.coming > 0) {
+                    driver.film_frame(image);
+                } else {
+                    driver.picture(image);
+                }
             }
         }
+        // A film: this frame is drawn a sixtieth of a second after the one
+        // before on the demo's own clock, whatever time has passed, and
+        // the window is asked for its picture. (Not while a picture a
+        // script asked for is still to come: it would be taken for a
+        // frame.)
+        let shooting = driver.shooting;
+        if let Some(film) = &mut driver.film {
+            let clock = film.clock.unwrap_or_else(|| input.time.unwrap_or(0.0));
+            input.time = Some(clock);
+            if !shooting {
+                film.clock = Some(clock + FILM_STEP);
+                if film.left > 0 {
+                    film.left -= 1;
+                    film.coming += 1;
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(
+                        egui::UserData::default(),
+                    ));
+                }
+            }
+            ctx.request_repaint();
+        }
+        let _saving = driver.finish_film();
         // The next picture: of this frame, once it is drawn.
-        if !driver.shots.is_empty() && !driver.shooting {
+        if driver.film.is_none() && !driver.shots.is_empty() && !driver.shooting {
             driver.shooting = true;
             ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::UserData::default()));
         }
@@ -516,6 +686,112 @@ mod tests {
             (full.shots.len(), full.lists.len()),
             (MOST_WAITING, MOST_WAITING)
         );
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    /// A film: so many frames, each a sixtieth of a second after the one
+    /// before on a clock of the demo's own, what starts it pressed in its
+    /// first frame, the frames saved at half size, then `done.txt`.
+    #[test]
+    fn a_film_is_frames_on_the_demos_own_clock() {
+        let folder = std::env::temp_dir().join(format!("ytfast-film-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let driver = Shared::default();
+        ctx.add_plugin(Plugin(Arc::clone(&driver)));
+        let mut pressed = Vec::new();
+        // The buttons are drawn once, so their names are known.
+        frame(&ctx, &mut pressed);
+        driver
+            .lock()
+            .expect("driver")
+            .ask(&format!("film 3|{}|press Play", folder.display()));
+        // Not a film: no folder, or one while another is taken.
+        driver.lock().expect("driver").ask("film 3");
+        driver.lock().expect("driver").ask("film 5|elsewhere");
+        assert_eq!(
+            driver.lock().expect("driver").film.as_ref().map(|f| f.left),
+            Some(3)
+        );
+
+        // Each frame at the real clock's 10 s, 20 s...: the film's own
+        // clock goes on by sixtieths from where it started.
+        let mut clocks = Vec::new();
+        let mut picture = None;
+        for real in 1..=5 {
+            let mut input = egui::RawInput {
+                time: Some(f64::from(real) * 10.0),
+                ..Default::default()
+            };
+            // The window's picture of the frame before, as eframe hands it.
+            if let Some(image) = picture.take() {
+                input.events.push(egui::Event::Screenshot {
+                    viewport_id: egui::ViewportId::ROOT,
+                    user_data: egui::UserData::default(),
+                    image,
+                });
+            }
+            let filming = driver.lock().expect("driver").film.is_some();
+            let mut output = ctx.run_ui(input, |ui| {
+                clocks.push((filming, ui.input(|i| i.time)));
+                for (name, id) in [("Play", "a"), ("Next", "b")] {
+                    let response = ui.push_id(id, |ui| ui.button(name)).inner;
+                    response.widget_info(|| {
+                        egui::WidgetInfo::labeled(egui::WidgetType::Button, true, name)
+                    });
+                    if response.clicked() {
+                        pressed.push(id);
+                    }
+                }
+            });
+            output.textures_delta.clear();
+            let asked = output.viewport_output.values().any(|viewport| {
+                viewport
+                    .commands
+                    .iter()
+                    .any(|command| matches!(command, egui::ViewportCommand::Screenshot(_)))
+            });
+            if asked {
+                let shade = real as u8 * 40;
+                picture = Some(Arc::new(egui::ColorImage::filled(
+                    [4, 2],
+                    egui::Color32::from_rgb(shade, shade, shade),
+                )));
+            }
+        }
+        assert_eq!(pressed, ["a"], "what starts the film is pressed once");
+        let filmed: Vec<f64> = clocks
+            .iter()
+            .filter(|(filming, _)| *filming)
+            .map(|(_, clock)| *clock)
+            .collect();
+        assert!(filmed.len() >= 3, "{clocks:?}");
+        for pair in filmed.windows(2) {
+            assert!((pair[1] - pair[0] - FILM_STEP).abs() < 1e-9, "{filmed:?}");
+        }
+        assert!(
+            (filmed[0] - 10.0).abs() < 1e-9,
+            "from the window's own time"
+        );
+        // The film is over: the frames are written by a thread of their own.
+        assert!(driver.lock().expect("driver").film.is_none());
+        let done = folder.join("done.txt");
+        for _ in 0..200 {
+            if done.exists() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert_eq!(std::fs::read_to_string(&done).expect("done").trim(), "3");
+        for (i, shade) in [(0, 40), (1, 80), (2, 120)] {
+            let saved = image::open(folder.join(format!("{i:03}.png")))
+                .expect("a frame")
+                .to_rgba8();
+            assert_eq!((saved.width(), saved.height()), (2, 1), "half size");
+            assert_eq!(saved.get_pixel(0, 0).0, [shade, shade, shade, 255]);
+        }
+        assert!(!folder.join("003.png").exists());
         let _ = std::fs::remove_dir_all(&folder);
     }
 

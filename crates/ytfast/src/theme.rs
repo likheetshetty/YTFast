@@ -1405,6 +1405,43 @@ pub fn paint_line(
     size
 }
 
+/// How far the pointer's fill has come in under `response` (0 to 1):
+/// all or nothing in YouTube Music's own look, gliding in and out where
+/// the look moves (`crate::motion`).
+pub fn lit(ui: &egui::Ui, response: &Response) -> f32 {
+    let over = response.hovered() && ui.is_enabled();
+    if crate::motion::on() {
+        crate::motion::toward(
+            ui.ctx(),
+            response.id.with("lit"),
+            over,
+            crate::motion::Spring::SNAPPY,
+        )
+    } else if over {
+        1.0
+    } else {
+        0.0
+    }
+}
+
+/// How large `response`'s button is drawn just now, of its own size: it
+/// gives by `by` (0.05: a twentieth) while it is held down, where the look
+/// moves; always 1 in YouTube Music's own look. Paint only: the button
+/// takes the pointer where it always is.
+pub fn held(ui: &egui::Ui, response: &Response, by: f32) -> f32 {
+    if !crate::motion::on() {
+        return 1.0;
+    }
+    let down = response.is_pointer_button_down_on() && ui.is_enabled();
+    1.0 - by
+        * crate::motion::toward(
+            ui.ctx(),
+            response.id.with("held"),
+            down,
+            crate::motion::Spring::SNAPPY,
+        )
+}
+
 /// How a round icon button is drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Round {
@@ -1435,20 +1472,31 @@ pub fn round_button(
     });
     pointing(ui, &response);
     if ui.is_rect_visible(rect) {
-        let hovered = response.hovered() && ui.is_enabled();
         let pressed = response.is_pointer_button_down_on();
+        // The disc under the pointer comes and goes where the look moves.
+        let lit = lit(ui, &response);
         let (fill, tint) = match style {
-            Round::Plain if hovered => (Some(PALETTE.surface), color),
+            Round::Plain if lit > 0.0 => (Some(PALETTE.surface.gamma_multiply(lit)), color),
             Round::Plain => (None, color),
-            Round::Tonal if hovered => (Some(PALETTE.surface_hover), color),
-            Round::Tonal => (Some(PALETTE.surface), color),
+            Round::Tonal => (
+                Some(crate::dynamic::lerp(
+                    PALETTE.surface,
+                    PALETTE.surface_hover,
+                    lit,
+                )),
+                color,
+            ),
             // A main button that cannot be used: no disc, its icon grey.
             Round::Filled if !ui.is_enabled() => (None, PALETTE.thumb),
             // Premium: the accent, its icon white.
             Round::Filled if premium() => (Some(PALETTE.accent), Color32::WHITE),
             Round::Filled => (Some(PALETTE.text), Color32::BLACK),
         };
-        let scale = if pressed && style == Round::Filled {
+        // Held down it gives a little: every kind where the look moves,
+        // the main button alone (and at once) in YouTube Music's own.
+        let scale = if crate::motion::on() {
+            held(ui, &response, 0.08)
+        } else if pressed && style == Round::Filled {
             0.95
         } else {
             1.0
@@ -1567,13 +1615,16 @@ pub fn chip(ui: &mut egui::Ui, text: &str, chosen: bool, height: f32) -> Respons
     if ui.is_rect_visible(rect) {
         let (fill, color) = if chosen {
             (PALETTE.text, PALETTE.ink)
-        } else if response.hovered() {
-            (PALETTE.surface_hover, PALETTE.text)
         } else {
-            (PALETTE.surface, PALETTE.text)
+            let lit = lit(ui, &response);
+            (
+                crate::dynamic::lerp(PALETTE.surface, PALETTE.surface_hover, lit),
+                PALETTE.text,
+            )
         };
         let corners = CornerRadius::same(if premium() { 10 } else { 8 });
-        ui.painter().rect_filled(rect, corners, fill);
+        let drawn = crate::motion::scaled(rect, held(ui, &response, 0.04));
+        ui.painter().rect_filled(drawn, corners, fill);
         if premium() && response.has_focus() {
             focus_ring(ui, rect, corners);
         }
@@ -1651,61 +1702,71 @@ pub fn pill_sized(
         .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), text));
     pointing(ui, &response);
     if ui.is_rect_visible(rect) {
-        let hovered = response.hovered();
+        // What the pointer changes comes and goes where the look moves
+        // (`lit` is all or nothing in YouTube Music's own), and the pill
+        // gives a little while it is held down: its shape only, its words
+        // stay.
+        let lit = lit(ui, &response);
         let radius = CornerRadius::same(if premium() { 10 } else { 18 });
+        let shape = crate::motion::scaled(rect, held(ui, &response, 0.03));
         match style {
             // A main button that cannot be pressed yet is grey.
             Pill::Filled if !enabled => {
-                ui.painter().rect_filled(rect, radius, PALETTE.surface);
+                ui.painter().rect_filled(shape, radius, PALETTE.surface);
             }
             Pill::Filled => {
-                let fill = if hovered {
-                    Color32::from_rgb(0xd9, 0xd9, 0xd9)
-                } else {
-                    Color32::from_rgb(0xf1, 0xf1, 0xf1)
-                };
-                ui.painter().rect_filled(rect, radius, fill);
+                let fill = crate::dynamic::lerp(
+                    Color32::from_rgb(0xf1, 0xf1, 0xf1),
+                    Color32::from_rgb(0xd9, 0xd9, 0xd9),
+                    lit,
+                );
+                ui.painter().rect_filled(shape, radius, fill);
             }
             Pill::Tonal => {
-                let fill = if hovered {
-                    PALETTE.surface_hover
-                } else {
-                    PALETTE.surface
-                };
-                ui.painter().rect_filled(rect, radius, fill);
+                let fill = crate::dynamic::lerp(PALETTE.surface, PALETTE.surface_hover, lit);
+                ui.painter().rect_filled(shape, radius, fill);
             }
             // YouTube's outline button: a white@0.20 ring; under the
             // pointer filled white@0.20 instead.
             Pill::Outline(_) => {
-                if hovered {
-                    ui.painter()
-                        .rect_filled(rect, radius, PALETTE.surface_hover);
-                } else {
-                    ui.painter().rect_stroke(
-                        rect.shrink(0.5),
+                if lit > 0.0 {
+                    ui.painter().rect_filled(
+                        shape,
                         radius,
-                        Stroke::new(1.0, PALETTE.surface_hover),
+                        PALETTE.surface_hover.gamma_multiply(lit),
+                    );
+                }
+                if lit < 1.0 {
+                    ui.painter().rect_stroke(
+                        shape.shrink(0.5),
+                        radius,
+                        Stroke::new(1.0, PALETTE.surface_hover.gamma_multiply(1.0 - lit)),
                         egui::StrokeKind::Inside,
                     );
                 }
             }
             Pill::Plain => {
-                if hovered && enabled {
-                    ui.painter().rect_filled(rect, radius, PALETTE.surface);
+                if lit > 0.0 && enabled {
+                    ui.painter()
+                        .rect_filled(shape, radius, PALETTE.surface.gamma_multiply(lit));
                 }
             }
             Pill::Link => {
-                if hovered && enabled {
-                    ui.painter()
-                        .rect_filled(rect, radius, PALETTE.switch.gamma_multiply(0.1));
+                if lit > 0.0 && enabled {
+                    ui.painter().rect_filled(
+                        shape,
+                        radius,
+                        PALETTE.switch.gamma_multiply(0.1 * lit),
+                    );
                 }
             }
             Pill::Ringed(color) => {
-                if hovered {
-                    ui.painter().rect_filled(rect, radius, PALETTE.surface);
+                if lit > 0.0 {
+                    ui.painter()
+                        .rect_filled(shape, radius, PALETTE.surface.gamma_multiply(lit));
                 }
                 ui.painter().rect_stroke(
-                    rect.shrink(0.5),
+                    shape.shrink(0.5),
                     radius,
                     Stroke::new(1.0, color),
                     egui::StrokeKind::Inside,
@@ -1736,6 +1797,7 @@ pub fn pill_sized(
 /// 60 Hz screen), so a steady animation asked every 66 ms ran every 49:
 /// 20 frames a second where 15 were meant, each costing the processor a
 /// few ms in drawing (measured on the owner's laptop, 12 October 2026).
+#[track_caller]
 pub fn repaint_in(ctx: &egui::Context, after: std::time::Duration) {
     let lead = ctx.input(|i| i.predicted_dt).max(0.0);
     ctx.request_repaint_after(after + std::time::Duration::from_secs_f32(lead));

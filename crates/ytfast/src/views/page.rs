@@ -112,6 +112,30 @@ const CARD_GAP: f32 = 24.0;
 pub fn show(app: &App, ui: &mut egui::Ui) {
     let route = app.route.clone();
     let area = ui.max_rect();
+    // Where the look moves, a page comes in over a fifth of a second
+    // rather than at once: its words and pictures only (nothing moves, and
+    // what lies behind it stays).
+    if crate::motion::on() {
+        let coming = egui::Id::new("page-coming-in");
+        let this = egui::Id::new(("page", &route));
+        let last: Option<egui::Id> = ui.data(|data| data.get_temp(coming));
+        if last != Some(this) {
+            ui.data_mut(|data| data.insert_temp(coming, this));
+            // (Not into a window that has just opened.)
+            if last.is_some() {
+                crate::motion::put(ui.ctx(), coming.with("shown"), 0.0);
+            }
+        }
+        let shown = crate::motion::spring(
+            ui.ctx(),
+            coming.with("shown"),
+            1.0,
+            crate::motion::Spring::SNAPPY,
+        );
+        if shown < 1.0 {
+            ui.set_opacity(shown.clamp(0.0, 1.0));
+        }
+    }
     if route == Route::Settings || route == Route::Stats {
         app.page_scrolled.set(false);
         // Its column is centred in the whole page (its scroll bar at the

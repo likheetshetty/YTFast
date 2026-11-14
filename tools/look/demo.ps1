@@ -29,6 +29,8 @@
 #   .\tools\look\demo.ps1 tour                            # pictures of every main screen
 #   .\tools\look\demo.ps1 cost -Seconds 10                # CPU and memory while left alone
 #   .\tools\look\demo.ps1 frames -Seconds 10              # how many frames it draws meanwhile
+#   .\tools\look\demo.ps1 film -Name open -Frames 45 -Text "press Open the player page"
+#                                                         # a film: target\look\film\open\000.png ...
 #   .\tools\look\demo.ps1 stop                            # closes the demo it started (never another)
 #
 # Pictures are of the window's inside at the screen's own pixels (1920x1230
@@ -50,9 +52,17 @@
 #   "wheel 0,-300"    turns its wheel: what is under it moves that far, in
 #                     points (up here: what was below comes into sight)
 #   "off"             leaves the window
+#
+# Whether something moves well shows only in a film (from 1.16.0: --film,
+# driver.rs): so many frames one after another, each a sixtieth of a second
+# of the demo's own clock after the one before, at half size, in
+# target\look\film\<Name>. -Text says what starts it, carried out in its
+# first frame: "press Name", or a step of the made-up pointer ("pointer
+# click", "pointer over Low Tide"); nothing films the demo as it is.
+# tools\look\film_sheet.py lays the frames out on one sheet.
 param(
     [Parameter(Mandatory, Position = 0)]
-    [ValidateSet('start', 'press', 'search', 'type', 'key', 'rclick', 'pointer', 'shot', 'list', 'size', 'tour', 'cost', 'frames', 'stop')]
+    [ValidateSet('start', 'press', 'search', 'type', 'key', 'rclick', 'pointer', 'shot', 'list', 'size', 'tour', 'cost', 'frames', 'film', 'stop')]
     [string]$Action,
     [string]$Exe,
     [string]$Names,
@@ -63,6 +73,7 @@ param(
     [double]$Height = 820,
     [int]$PauseMs = 600,
     [int]$Seconds = 10,
+    [int]$Frames = 45,
     [double]$X,
     [double]$Y,
     [switch]$NoEnter,
@@ -254,6 +265,27 @@ function Test-OwnFiles { (Test-Path $awayFile) -and ((Get-Content $awayFile -Raw
 # An older build is never asked, as for its own files.
 function Test-Pointer { (Test-Path $awayFile) -and ((Get-Content $awayFile -Raw) -match 'pointer') }
 
+# A demo out of the way, from 1.16.0, takes films of itself (--film). An
+# older build is never asked: it would take the flag for a second launch
+# and show its window.
+function Test-Film { (Test-Path $awayFile) -and ((Get-Content $awayFile -Raw) -match 'film') }
+
+# A film of the demo: $frames frames in target\look\film\$name, started by
+# $then ("press Name", "pointer click", or nothing). Waits until the frames
+# are written.
+function Save-Film([System.Diagnostics.Process]$demo, [string]$name, [int]$frames, [string]$then) {
+    if (-not (Test-Film)) { throw 'this demo takes no films: it needs a build from 1.16.0, started out of the way' }
+    if (-not $name) { throw 'a film needs -Name' }
+    $folder = Join-Path $root "target\look\film\$name"
+    Remove-Item $folder -Recurse -Force -ErrorAction SilentlyContinue
+    New-Item -ItemType Directory -Force $folder | Out-Null
+    $done = Join-Path $folder 'done.txt'
+    Start-Process -FilePath $demo.Path -ArgumentList '--demo', '--film', "`"$frames|$folder|$then`"" -WindowStyle Hidden -Wait
+    for ($i = 0; $i -lt 600 -and -not (Test-Path $done); $i++) { Start-Sleep -Milliseconds 100 }
+    if (-not (Test-Path $done)) { throw 'the demo did not finish its film' }
+    "filmed $(Get-Content $done) frames in $folder"
+}
+
 # One step of the demo's made-up pointer ("over Name", "at 520,300",
 # "down", "up", "click", "menu", "wheel 0,-300", "off"), and time for the
 # frames it takes.
@@ -405,7 +437,7 @@ switch ($Action) {
             # From 1.14.0 the demo makes its own pictures and lists, and
             # from 1.14.1 it has a pointer of its own.
             $built = try { [version](Get-Item $Exe).VersionInfo.ProductVersion } catch { [version]'0.0' }
-            $can = $(if ($built -ge [version]'1.14.0') { '; own files' }) + $(if ($built -ge [version]'1.14.1') { '; pointer' })
+            $can = $(if ($built -ge [version]'1.14.0') { '; own files' }) + $(if ($built -ge [version]'1.14.1') { '; pointer' }) + $(if ($built -ge [version]'1.16.0') { '; film' })
             Set-Content -Path $awayFile -Value ('the demo was started out of the way' + $can)
             $env:YTFAST_DEMO_AWAY = '1'
             try { Get-Process -Id ([LookWin5]::Start((Resolve-Path $Exe).Path, $how, (Get-Location).Path)) }
@@ -433,6 +465,7 @@ switch ($Action) {
         "typed: $Text"
     }
     'pointer' { Send-Pointer (Get-Demo) $Text; "pointer: $Text" }
+    'film' { Save-Film (Get-Demo) $Name $Frames $Text }
     'rclick' {
         # The pointer is posted there, then the right button pressed and
         # let go (the real pointer does not move). Out of the way a posted

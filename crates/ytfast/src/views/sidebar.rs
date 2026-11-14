@@ -76,8 +76,13 @@ pub fn show(app: &App, ui: &mut egui::Ui) {
                         egui::Stroke::new(1.0, PALETTE.outline.gamma_multiply(shown)),
                     );
                 }
+                let glide = crate::motion::on().then(|| ui.painter().add(egui::Shape::Noop));
+                let mut lit = None;
                 for (icon, text, route) in PAGES {
-                    mini_item(app, ui, icon, text, route);
+                    lit = mini_item(app, ui, icon, text, route, glide.is_some()).or(lit);
+                }
+                if let Some(slot) = glide {
+                    paint_glide(ui, slot, lit, "mini");
                 }
                 return;
             }
@@ -97,8 +102,13 @@ pub fn show(app: &App, ui: &mut egui::Ui) {
             };
             ui.painter()
                 .vline(rect.right() - edge.width / 2.0, rect.y_range(), edge);
+            let glide = crate::motion::on().then(|| ui.painter().add(egui::Shape::Noop));
+            let mut lit = None;
             for (icon, text, route) in PAGES {
-                nav_item(app, ui, icon, text, route);
+                lit = nav_item(app, ui, icon, text, route, glide.is_some()).or(lit);
+            }
+            if let Some(slot) = glide {
+                paint_glide(ui, slot, lit, "open");
             }
             ui.add_space(24.0);
             ui.painter().hline(
@@ -159,6 +169,13 @@ fn playlists(app: &App, ui: &mut egui::Ui) {
 /// An entry's fill: white@0.10 for the page showing, white@0.20 under the
 /// pointer (`--ytmusic-guide-hover`).
 fn entry_fill(ui: &egui::Ui, rect: Rect, lit: bool, hovered: bool) {
+    if let Some((corners, fill)) = entry_style(lit, hovered) {
+        ui.painter().rect_filled(rect, corners, fill);
+    }
+}
+
+/// The corners and colour of an entry's fill, if it has one.
+fn entry_style(lit: bool, hovered: bool) -> Option<(CornerRadius, egui::Color32)> {
     // Glassy Blur and Darky: white@0.15 for the page showing, white@0.10
     // under the pointer, corners 12 (colours and corners: the entry is
     // where and as large as in every look).
@@ -168,19 +185,55 @@ fn entry_fill(ui: &egui::Ui, rect: Rect, lit: bool, hovered: bool) {
         } else if hovered {
             egui::Color32::from_white_alpha(26)
         } else {
-            return;
+            return None;
         };
-        ui.painter().rect_filled(rect, CornerRadius::same(12), fill);
-        return;
+        return Some((CornerRadius::same(12), fill));
     }
     let fill = if lit {
         PALETTE.surface
     } else if hovered {
         PALETTE.surface_hover
     } else {
+        return None;
+    };
+    Some((CornerRadius::same(8), fill))
+}
+
+/// Where the look moves, the fill of the page showing is one shape that
+/// glides from the entry it was on to the entry it goes to (the entries
+/// leave it to this; `slot` is its place under them). `lit` is that
+/// entry's rectangle, if one of them is the page showing. With none (an
+/// album's page, a search), it fades out where it was, and comes in at the
+/// next one without crossing the menu.
+fn paint_glide(ui: &egui::Ui, slot: egui::layers::ShapeIdx, lit: Option<Rect>, which: &str) {
+    use crate::motion::{self, Spring};
+    let id = egui::Id::new(("guide-glide", which));
+    let shown = motion::toward(ui.ctx(), id.with("shown"), lit.is_some(), Spring::SNAPPY);
+    let last: Option<Rect> = ui.data(|data| data.get_temp(id));
+    let Some(target) = lit.or(last) else {
         return;
     };
-    ui.painter().rect_filled(rect, CornerRadius::same(8), fill);
+    if lit.is_some() {
+        ui.data_mut(|data| data.insert_temp(id, target));
+        // Coming in from nothing: at its place at once.
+        if shown <= 0.02 {
+            for (side, at) in [
+                ("left", target.left()),
+                ("top", target.top()),
+                ("right", target.right()),
+                ("bottom", target.bottom()),
+            ] {
+                motion::put(ui.ctx(), id.with("at").with(side), at);
+            }
+        }
+    }
+    let at = motion::rect(ui.ctx(), id.with("at"), target, Spring::SMOOTH);
+    if let Some((corners, fill)) = entry_style(true, false) {
+        ui.painter().set(
+            slot,
+            egui::Shape::rect_filled(at, corners, fill.gamma_multiply(shown)),
+        );
+    }
 }
 
 /// Whether an entry takes the fill under the pointer: also when the
@@ -200,15 +253,29 @@ fn showing(app: &App, route: &Route) -> bool {
         || (*route == Route::Radar && app.route == Route::Stats)
 }
 
-/// Home, Explore, Library: an icon and a name, 48 high.
-fn nav_item(app: &App, ui: &mut egui::Ui, icons: (Icon, Icon), text: &str, route: Route) {
+/// Home, Explore, Library: an icon and a name, 48 high. With `glides`,
+/// the fill of the page showing is left to [`paint_glide`]: its place is
+/// returned.
+fn nav_item(
+    app: &App,
+    ui: &mut egui::Ui,
+    icons: (Icon, Icon),
+    text: &str,
+    route: Route,
+    glides: bool,
+) -> Option<Rect> {
     let (slot, _) = ui.allocate_exact_size(vec2(ui.available_width(), 48.0), Sense::hover());
     let rect = slot.shrink2(vec2(8.0, 0.0));
     let response = ui.interact(rect, ui.id().with(("nav", text)), Sense::click());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, text));
     theme::pointing(ui, &response);
     let lit = showing(app, &route);
-    entry_fill(ui, rect, lit, lit_by(&response));
+    entry_fill(
+        ui,
+        rect,
+        lit && !glides,
+        lit_by(&response) && !(lit && glides),
+    );
     let icon_rect = Rect::from_min_size(
         pos2(rect.left() + 16.0, rect.center().y - 12.0),
         Vec2::splat(24.0),
@@ -236,18 +303,32 @@ fn nav_item(app: &App, ui: &mut egui::Ui, icons: (Icon, Icon), text: &str, route
     if response.clicked() {
         app.act(Action::Navigate(route));
     }
+    (lit && glides).then_some(rect)
 }
 
 /// The same pages with the menu closed: entries 56×65 one under another,
-/// the icon 24 from 12 in, 5 under it the name 10/500.
-fn mini_item(app: &App, ui: &mut egui::Ui, icons: (Icon, Icon), text: &str, route: Route) {
+/// the icon 24 from 12 in, 5 under it the name 10/500. `glides` as for
+/// [`nav_item`].
+fn mini_item(
+    app: &App,
+    ui: &mut egui::Ui,
+    icons: (Icon, Icon),
+    text: &str,
+    route: Route,
+    glides: bool,
+) -> Option<Rect> {
     let (slot, _) = ui.allocate_exact_size(vec2(ui.available_width(), 65.0), Sense::hover());
     let rect = slot.shrink2(vec2(8.0, 0.0));
     let response = ui.interact(rect, ui.id().with(("mini", text)), Sense::click());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, text));
     theme::pointing(ui, &response);
     let lit = showing(app, &route);
-    entry_fill(ui, rect, lit, lit_by(&response));
+    entry_fill(
+        ui,
+        rect,
+        lit && !glides,
+        lit_by(&response) && !(lit && glides),
+    );
     let icon_rect = Rect::from_min_size(
         pos2(rect.center().x - 12.0, rect.top() + 12.0),
         Vec2::splat(24.0),
@@ -264,6 +345,7 @@ fn mini_item(app: &App, ui: &mut egui::Ui, icons: (Icon, Icon), text: &str, rout
     if response.clicked() {
         app.act(Action::Navigate(route));
     }
+    (lit && glides).then_some(rect)
 }
 
 /// "+ New playlist", a wide pill: 200 wide, 20 in (measured signed in).

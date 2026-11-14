@@ -31,6 +31,9 @@ pub mod request {
     /// Move or press the demo's made-up pointer, as the words after it say
     /// (`--pointer`, the demo out of the way: `driver.rs`).
     pub const POINTER: &str = "pointer ";
+    /// Take a film of the demo's window, as the words after it say
+    /// (`--film`, the demo out of the way: `driver.rs`).
+    pub const FILM: &str = "film ";
 }
 
 /// The most presses kept until the app takes them: a script sends one at
@@ -92,9 +95,14 @@ impl Asked {
                 presses.push(press[request::PRESS.len()..].to_owned());
             }
             other
-                if [request::SHOT, request::NAMES, request::POINTER]
-                    .iter()
-                    .any(|kind| other.starts_with(kind)) =>
+                if [
+                    request::SHOT,
+                    request::NAMES,
+                    request::POINTER,
+                    request::FILM,
+                ]
+                .iter()
+                .any(|kind| other.starts_with(kind)) =>
             {
                 let mut asked = self.driver.lock().ok()?;
                 if asked.len() >= MOST_PRESSES {

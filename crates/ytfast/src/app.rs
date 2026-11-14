@@ -1078,6 +1078,13 @@ pub struct App {
     /// wanted loads (`page::stand_in`): its mood buttons light the one
     /// wanted, not their own.
     pub standing_in: std::cell::Cell<bool>,
+    /// Where the player bar drew the song's small cover this frame, and
+    /// how round its corners are: the player page's cover travels from
+    /// there as the page opens (`now_playing`, where the look moves).
+    pub bar_art: std::cell::Cell<Option<(egui::Rect, u8)>>,
+    /// How far below its place the player page is drawn this frame, as it
+    /// slides up or down.
+    pub page_slide: std::cell::Cell<f32>,
     /// The cover behind an album's or playlist's page: its address, its
     /// middle band shrunk to a few pixels (drawn stretched, a blur), and
     /// when it was made (it fades in).
@@ -1524,6 +1531,8 @@ impl App {
             page_backdrop: std::cell::Cell::new(false),
             backdrop_at_top: std::cell::Cell::new(0.0),
             standing_in: std::cell::Cell::new(false),
+            bar_art: std::cell::Cell::new(None),
+            page_slide: std::cell::Cell::new(0.0),
             page_cover: RefCell::new(None),
             listening_wash: RefCell::new(None),
             drop_slash: false,
@@ -11842,6 +11851,21 @@ mod tests {
                 queue,
             },
             Request::Details(id) => Event::SongVideo(id, Ok(None)),
+            // No more of a page, so nothing waits (and turns) at its end.
+            Request::MoreResults { route, load } if route.shelves().is_some() => {
+                Event::MoreSections {
+                    route,
+                    load,
+                    sections: Vec::new(),
+                    done: true,
+                }
+            }
+            Request::MoreResults { route, load } => Event::MoreResults {
+                route,
+                load,
+                items: Vec::new(),
+                done: true,
+            },
             _ => return None,
         })
     }
@@ -11902,6 +11926,11 @@ mod tests {
             source: None,
         });
         h.ready();
+        // As signing in does: Home (a window on Home asks for nothing more
+        // by going there, and showed only a spinner here until 1.16.0), and
+        // the Library, whose playlists the menu on the left lists.
+        h.app.load(Route::Home);
+        h.app.load(Route::Library);
         let route = match screen {
             "album" => album,
             "playlist" => Route::Browse {
@@ -11972,6 +12001,168 @@ mod tests {
         }
         crate::theme::set(crate::theme::Theme::YouTubeMusic);
         parts
+    }
+
+    /// Motion ends. In every look, after the pointer has rested on a card
+    /// and left it, the player page has opened and closed, and another
+    /// page has been asked for, the window asks for no more frames within
+    /// a second and a half (three as it opens: a new song's colours come
+    /// in over a second and a half in the looks that show them): whatever
+    /// moved has come to rest, and an idle window draws nothing. YouTube
+    /// Music's own look takes none of YTFast's own motion; every other
+    /// look does.
+    #[test]
+    fn motion_ends_and_an_idle_window_draws_nothing() {
+        use crate::theme::Theme;
+
+        /// A window drawn a frame at a time, a sixtieth of a second apart.
+        struct Stage {
+            h: Harness,
+            time: f64,
+            named: Vec<(String, egui::Rect)>,
+        }
+
+        impl Stage {
+            /// One frame with these events: whether it asked for another
+            /// within half a second.
+            fn frame(&mut self, events: Vec<egui::Event>) -> bool {
+                for request in self.h.requests() {
+                    if let Some(event) = demo_answer(request) {
+                        self.h.events.send(event).unwrap();
+                    }
+                }
+                self.h.frame();
+                self.time += 1.0 / 60.0;
+                let input = egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(1280.0, 820.0),
+                    )),
+                    time: Some(self.time),
+                    events,
+                    ..Default::default()
+                };
+                let app = &self.h.app;
+                let mut output = self.h.ctx.run_ui(input, |ui| {
+                    crate::theme::set(app.settings.theme);
+                    if crate::theme::dynamic() {
+                        crate::dynamic::paint(app, ui);
+                    }
+                    views::show(app, ui);
+                });
+                output.textures_delta.clear();
+                if let Some(update) = output.platform_output.accesskit_update {
+                    self.named = update
+                        .nodes
+                        .into_iter()
+                        .filter_map(|(_, node)| {
+                            let b = node.bounds()?;
+                            let rect = egui::Rect::from_min_max(
+                                egui::pos2(b.x0 as f32, b.y0 as f32),
+                                egui::pos2(b.x1 as f32, b.y1 as f32),
+                            );
+                            Some((node.label()?.to_string(), rect))
+                        })
+                        .collect();
+                }
+                self.h.app.apply_actions();
+                output
+                    .viewport_output
+                    .values()
+                    .any(|viewport| viewport.repaint_delay < Duration::from_millis(500))
+            }
+
+            /// Frames until the window asks for no more: how many (at
+            /// most 90, a second and a half).
+            fn rest(&mut self, what: &str) -> usize {
+                self.rest_within(90, what)
+            }
+
+            fn rest_within(&mut self, most: usize, what: &str) -> usize {
+                let mut frames = 0;
+                while self.frame(Vec::new()) {
+                    frames += 1;
+                    assert!(
+                        frames < most,
+                        "{:?}: still drawing {most} frames after {what}: {:?}",
+                        self.h.app.settings.theme,
+                        self.h.ctx.repaint_causes()
+                    );
+                }
+                frames
+            }
+        }
+
+        for look in Theme::ALL {
+            crate::theme::set(look);
+            assert_eq!(crate::motion::on(), look != Theme::YouTubeMusic, "{look:?}");
+
+            let mut h = Harness::new();
+            h.ctx.enable_accesskit();
+            h.app.settings.theme = look;
+            h.app.auth = Auth::SignedIn {
+                name: "Listener".into(),
+                handle: None,
+                photo: None,
+            };
+            let album = Route::Browse {
+                id: "demo-album-Postcards".into(),
+                params: None,
+            };
+            let tracks: Vec<Track> = crate::demo::page(&album, None)
+                .sections
+                .iter()
+                .flat_map(|s| &s.items)
+                .filter_map(|i| match i {
+                    Item::Track(t) => Some(t.clone()),
+                    _ => None,
+                })
+                .collect();
+            h.act(Action::PlayTracks {
+                tracks,
+                start: 0,
+                source: None,
+            });
+            h.ready();
+            // Paused, as the player would say it is (a song that sounds
+            // keeps some looks' backgrounds moving, by design).
+            h.act(Action::TogglePause);
+            h.app.audio.set_status(|status| status.paused = true);
+            // As signing in does: Home, and the Library for the menu.
+            h.app.load(Route::Home);
+            h.app.load(Route::Library);
+            let mut stage = Stage {
+                h,
+                time: 0.0,
+                named: Vec::new(),
+            };
+            stage.rest_within(180, "the window opened");
+
+            // The pointer on a card, then off it.
+            let card = stage
+                .named
+                .iter()
+                .filter(|(name, _)| name == "Night Ferries")
+                .map(|(_, rect)| *rect)
+                .max_by(|a, b| a.area().total_cmp(&b.area()))
+                .unwrap_or_else(|| panic!("{look:?}: no card on Home"));
+            stage.frame(vec![egui::Event::PointerMoved(card.center())]);
+            stage.rest("the pointer came on a card");
+            stage.frame(vec![egui::Event::PointerGone]);
+            stage.rest("the pointer left the card");
+
+            // The player page, open and closed.
+            stage.h.act(Action::ToggleNowPlaying);
+            let opening = stage.rest("the player page opened");
+            assert!(opening >= 10, "{look:?}: the page opens over time");
+            stage.h.act(Action::ToggleNowPlaying);
+            stage.rest("the player page closed");
+
+            // Another page.
+            stage.h.act(Action::Navigate(Route::Explore));
+            stage.rest("another page was asked for");
+        }
+        crate::theme::set(Theme::YouTubeMusic);
     }
 
     /// Whether a part of Settings is the line under the looks, which says

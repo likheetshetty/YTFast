@@ -39,6 +39,7 @@ pub fn show(app: &App, ui: &mut egui::Ui) {
     app.backdrop_slot.set(Some(album_slot));
     app.page_backdrop.set(false);
     app.backdrop_at_top.set(0.0);
+    app.bar_art.set(None);
     // Over everything: the edges that resize YTFast's own window frame
     // (none in full screen).
     if !app.fullscreen {
@@ -127,6 +128,7 @@ pub fn show(app: &App, ui: &mut egui::Ui) {
                 let area = ui.max_rect();
                 let down = area.height() * (1.0 - theme::bezier(0.2, 0.0, 0.6, 1.0, open));
                 let rect = area.translate(egui::vec2(0.0, down));
+                app.page_slide.set(down);
                 let mut player = ui.new_child(egui::UiBuilder::new().max_rect(rect));
                 player.set_clip_rect(area);
                 // Premium: the playing song's colours behind the whole

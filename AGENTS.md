@@ -105,8 +105,9 @@ crates/ytfast/        the app: an egui window on fastframe
   src/demo.rs         made-up music for `--demo`
   src/driver.rs       the demo's buttons pressed by name from outside
                       (`--press`), its own picture (`--shot`) and list
-                      of names (`--names`), and its made-up pointer
-                      (`--pointer`), when it is opened out of the way
+                      of names (`--names`), its made-up pointer
+                      (`--pointer`) and a film of itself (`--film`), when
+                      it is opened out of the way
   src/dynamic.rs      the Dynamic Background theme's background, glass
                       and buttons (its screens: views/dynamic.rs; see
                       docs/look/dynamic-background.md); Glassy Blur's
@@ -117,6 +118,8 @@ crates/ytfast/        the app: an egui window on fastframe
                       Darky's background made from the cover, glass and
                       floating bars (docs/look/better-lyrics-themes.md)
   src/theme.rs        colours, fonts, icons, drawing helpers
+  src/motion.rs       what moves: springs on egui's clock, drawn only
+                      while they move
   src/views/          what the window draws: backdrop, sidebar, top bar,
                       page, player bar, player page (now_playing), the
                       video mode's switch and picture (video), the
@@ -539,6 +542,26 @@ Paolino), as `audio.rs` does.
   Apple Music Refine floated its search box and player bar as pills on
   one middle line, and the two store looks had a player page of their
   own (another cover size, tabs as icons, a full screen of their own).
+- Motion (`motion.rs`, from 1.16.0, at the owner's word of 14 November
+  2026: the looks were "very monotonous", with "no cool UI animation").
+  In every look but YouTube Music's own, which stays the copy of YouTube
+  Music (`motion::on`), what the listener does is answered by movement.
+  The play button turns into pause: one icon shrinks and fades as the
+  other grows. A button's disc comes in under the pointer, and the button
+  gives a little while it is held down (`theme::lit`, `theme::held`: round
+  buttons, pills, chips, the player bar's). A like's thumb pops. A card's
+  cover lifts toward the pointer, a shadow under it, and gives under a
+  press. The menu's fill for the page showing glides from entry to entry
+  (`sidebar::paint_glide`). A page fades in when it is gone to. And the
+  player page's cover travels from the player bar's small cover to its
+  place as the page opens, and back into it as the page closes
+  (`now_playing::Flight`), while the page fades in as it rises. A spring
+  (`motion::spring`) is solved, not stepped: where it is after any time
+  comes from a damped spring's formula, so a long frame gives the same
+  place as many short ones. It asks for a frame only while it moves, so
+  an idle window still draws nothing. All of it is paint: no part's place
+  or size changes while something moves, so the looks' one layout, and
+  its tests, stand.
 - A picture keeps its shape (`Thumb::aspect`, from the height YouTube
   gives). A fan's video has no cover, only its video's 16:9 still: song
   rows, Up next and the player page show it whole in their square
@@ -1046,6 +1069,18 @@ Paolino), as `audio.rs` does.
   ("YouTube Music", "Premium", "Dynamic Background", "Apple Music
   Refine", "Glassy Blur") can be pressed by name, and `YTFAST_DEMO_LOOK`
   (a look's name, as Settings lists it) starts the demo in that look.
+  Whether something moves well shows only in a film (from 1.16.0):
+  `tools/look/demo.ps1 film -Name open -Frames 30 -Text "press Open the
+  player page"` (`ytfast --demo --film "30|folder|press Name"`,
+  `driver.rs`) saves so many frames one after another, each a sixtieth of
+  a second of the demo's own clock after the one before, however long
+  each took to draw and to keep, at half size, in
+  `target\look\film\<name>`; what starts it (a press, or a step of the
+  made-up pointer) is carried out in its first frame.
+  `tools/look/film_sheet.py` lays the frames out on one sheet (`--crop`
+  for a part of each, `--gif` for a moving picture). The frames are the
+  same on every run. What YTFast times by the real clock (a short
+  message) is not for a film.
   The demo is signed in at once, so the sign-in screen never shows in it;
   `YTFAST_DEMO_SIGNIN` keeps the demo on that screen in one state, on a
   made-up computer: `loading`, `windows`, `windows-no-firefox`,
@@ -2545,10 +2580,54 @@ screen's seven states at three window sizes standing in the same places
 in every look, inside the window), and the demo out of the way: each of
 the six states in each of the five looks at 1280 by 820, and the two
 failures and the loading screen at 960 by 600 (a card taller than the
-window scrolls, its buttons in sight). Not yet tested: a first start for
-real (the owner's copy remembers Firefox), a computer without Firefox,
-Sign out with the owner's account, and a Mac (where its browsers are
-looked for was read from their documents, never tried).
+window scrolls, its buttons in sight). Then, with the owner's leave for
+the day they were away, the installed copy was started with their
+account as a click starts it (through Explorer; pictures of its window
+every 0.2 s, kept on the laptop): the loading screen from the window's
+first frame until the sign-in was read (1.1 s to 6.5 s after the click),
+then Home at 8.2 s, the queue where it was, the log clean. Found with
+it: a YTFast that quits while its window is minimised saves the
+minimised window's place and size (158 by 26 at -32000), so the owner's
+maximised window was forgotten; put back by hand that time, not mended
+yet. Not yet tested: a first start for real (the owner's copy remembers
+Firefox), a computer without Firefox, Sign out with the owner's account,
+and a Mac (where its browsers are looked for was read from their
+documents, never tried).
+
+Then (14 November 2026, version 1.16.0), at the owner's word as they
+left for the day, still with GitHub suspended (committed on the laptop
+only): motion. The owner had asked for the looks to be done again from
+open-source themes. The themes for YouTube Music's page that carry an
+open licence (Catppuccin's four, Dracula's, Not Too Orange) only colour
+it, and of those the owner said: "very monotonous. There's no cool UI
+animation ... some themes can change a couple of components, maybe like
+the current playing bar ... Stuff which is brilliant and unique". So the
+looks of colours alone were stopped (what was made of them is kept
+outside the code, in `target\night\skins-wip`, and is not shipped), and
+YTFast moves instead (above, Motion): in every look but YouTube Music's
+own the play button turns into pause, buttons answer the pointer and a
+press, a like pops, a card's cover lifts, the menu's fill glides, a page
+fades in, and the player page's cover travels from the player bar's
+small one. To judge motion, the demo out of the way takes films of
+itself (`--film`; above, "Where things can be tested"). Found on the
+way: in the looks' layout tests Home was only a spinner (a window
+already on Home asks for nothing by going there) and the menu had no
+playlists; both are loaded there now as a sign-in loads them, and every
+look still stands where YouTube Music's does. Tested on the owner's
+Windows laptop: the unit tests (507, among them a spring coming to rest
+where it is wanted, one long frame giving the same place as many short
+ones, a spring asking for frames only while it moves, the cover's flight
+from the bar to its place, a film's frames a sixtieth of a second apart
+on the demo's own clock whatever the real time, and, in every look, the
+window asking for no more frames a second and a half after the pointer
+was on a card, the player page opened and closed, and another page was
+asked for); films of the demo out of the way in Apple Music Refine
+(pause turning into play in 0.15 s, the menu's fill gliding from Home to
+Library in 0.25 s, a card's cover lifting and coming back, the player
+page opening and closing with its cover in flight); and every screen of
+the five looks pictured at rest before and after: 110 pictures, 105 the same to the pixel, the other 5 differing only by a text cursor's blink (a box 2 wide, in the search box and in the playlist form's field). Not yet tested: by the owner's eye and hand (a film shows the
+frames, not how it feels under a real pointer), what it costs in the
+owner's own window with their account, and the Mac.
 
 Where the look still differs from YouTube Music's (the rest is in
 `docs/look/gaps.md`): YouTube Sans is not shipped (Roboto Bold stands in);

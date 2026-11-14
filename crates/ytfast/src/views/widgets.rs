@@ -213,6 +213,47 @@ pub fn big_picture(
     }
 }
 
+/// The playing song's picture in flight between the player bar and the
+/// player page (`now_playing::Flight`), drawn by `painter` in `rect`: the
+/// picture the page shows `large` across, once it has arrived; until then
+/// the small one a row shows (it is there already), which is asked for no
+/// other size on the way. Whether one was drawn.
+pub fn flying_picture(
+    app: &App,
+    painter: &egui::Painter,
+    rect: Rect,
+    thumb: Option<&Thumb>,
+    radius: CornerRadius,
+    large: f32,
+) -> bool {
+    let Some(thumb) = thumb else {
+        return false;
+    };
+    let sized = |points: f32| {
+        let pixels = (points * painter.ctx().pixels_per_point()).ceil() as u32;
+        let size = [60, 120, 226, 360, 544]
+            .into_iter()
+            .find(|s| *s >= pixels)
+            .unwrap_or(544);
+        thumb.sized(size)
+    };
+    let wanted = match thumb.whole_frame() {
+        Some(url) if !app.picture_failed(&url) => url,
+        _ => sized(large),
+    };
+    let Some(texture) = app.picture(&wanted).or_else(|| app.picture(&sized(40.0))) else {
+        return false;
+    };
+    let [width, height] = texture.size();
+    let aspect = width as f32 / height.max(1) as f32;
+    let whole = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+    painter.add(
+        egui::epaint::RectShape::filled(contain(rect, aspect), radius, Color32::WHITE)
+            .with_texture(texture.id(), whole),
+    );
+    true
+}
+
 /// Where a picture of `thumb`'s shape shows whole in `rect`, as YouTube
 /// said it is: for its placeholder, before it arrives.
 pub fn shape_in(rect: Rect, thumb: Option<&Thumb>) -> Rect {
@@ -1544,6 +1585,14 @@ fn plays_from(app: &App, card: &Card) -> bool {
     app.playback.entry.is_some() && app.queue.source.as_deref().map(bare) == Some(bare(list))
 }
 
+/// How a card's cover lifts toward the pointer where the look moves: it
+/// grows by this share of its size, on a spring with a little life.
+const LIFT_BY: f32 = 0.045;
+const LIFT: crate::motion::Spring = crate::motion::Spring {
+    response: 0.3,
+    damping: 0.72,
+};
+
 /// A card: its picture `size` across, its words 14 (16 from a window 1364
 /// wide, [`theme::responsive`]).
 pub fn card(app: &App, ui: &mut egui::Ui, card: &Card, size: f32) {
@@ -1594,11 +1643,45 @@ pub fn card_with_text(app: &App, ui: &mut egui::Ui, card: &Card, size: f32, text
     } else {
         CornerRadius::same(8)
     };
-    cover_filled(app, ui, art, card.thumbnail.as_ref(), radius);
     // Hovered by where the pointer is, not by which widget is on top: the
     // buttons over the cover must not make the card think the pointer
     // left (that made it flicker).
     let hovered = ui.rect_contains_pointer(rect);
+    // Where the look moves, the cover lifts toward the pointer (a little
+    // larger, a shadow under it) and gives under a press: paint only, the
+    // card and what is on it take the pointer where they always are.
+    let lift = if crate::motion::on() {
+        let to = if response.is_pointer_button_down_on() {
+            -0.5
+        } else if hovered {
+            1.0
+        } else {
+            0.0
+        };
+        crate::motion::spring(ui.ctx(), response.id.with("lift"), to, LIFT)
+    } else {
+        0.0
+    };
+    if lift == 0.0 {
+        cover_filled(app, ui, art, card.thumbnail.as_ref(), radius);
+    } else {
+        let lifted = crate::motion::scaled(art, 1.0 + LIFT_BY * lift);
+        // The few points it grows past its place are not cut off by the
+        // shelf it is in.
+        let clip = ui.clip_rect();
+        ui.set_clip_rect(clip.expand(size * LIFT_BY));
+        if lift > 0.0 {
+            let shadow = egui::Shadow {
+                offset: [0, (10.0 * lift) as i8],
+                blur: (28.0 * lift) as u8,
+                spread: 0,
+                color: Color32::from_black_alpha((110.0 * lift.min(1.0)) as u8),
+            };
+            ui.painter().add(shadow.as_shape(lifted, radius));
+        }
+        cover_filled(app, ui, lifted, card.thumbnail.as_ref(), radius);
+        ui.set_clip_rect(clip);
+    }
     if hovered
         && let Some(Target::Watch {
             video_id: Some(song),
