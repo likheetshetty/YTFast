@@ -63,6 +63,27 @@ pub fn show(app: &App, ui: &mut egui::Ui) {
     );
     ui.spacing_mut().item_spacing.y = 0.0;
     tabs(app, &mut ui, entry);
+    // Where the look moves, what a tab shows comes in over a moment when
+    // another tab is chosen (its words and pictures; nothing moves).
+    if crate::motion::on() {
+        let id = egui::Id::new("player-tab-coming-in");
+        let last: Option<NpTab> = ui.data(|data| data.get_temp(id));
+        if last != Some(app.np_tab) {
+            ui.data_mut(|data| data.insert_temp(id, app.np_tab));
+            if last.is_some() {
+                crate::motion::put(ui.ctx(), id.with("shown"), 0.0);
+            }
+        }
+        let shown = crate::motion::spring(
+            ui.ctx(),
+            id.with("shown"),
+            1.0,
+            crate::motion::Spring::SNAPPY,
+        );
+        if shown < 1.0 {
+            ui.multiply_opacity(shown.clamp(0.0, 1.0));
+        }
+    }
     match app.np_tab {
         NpTab::UpNext => queue_panel::list(app, &mut ui),
         NpTab::Lyrics => lyrics(app, &mut ui, entry),
@@ -237,6 +258,24 @@ fn picture(app: &App, ui: &egui::Ui, places: &Places, entry: &Entry) {
     // A fan's video's still shows whole in the square, its shadow under
     // the picture.
     let place = widgets::shape_in(art, thumb);
+    // Where the look moves, the cover breathes with the music: a little
+    // smaller while the song is paused, back to its size on a spring as it
+    // plays. Paint only: it takes the pointer where it always is.
+    let (art, place) = if crate::motion::on() {
+        let sounding = app.playback.state == PlayState::Playing && !app.audio_status.paused;
+        let size = crate::motion::spring(
+            ui.ctx(),
+            egui::Id::new("cover-breathes"),
+            if sounding { 1.0 } else { PAUSED_COVER },
+            BREATH,
+        );
+        (
+            crate::motion::scaled(art, size),
+            crate::motion::scaled(place, size),
+        )
+    } else {
+        (art, place)
+    };
     if let Some(flight) = Flight::now(app, ui, place) {
         // In flight between the player bar and here: drawn over
         // everything, and not here until it lands.
@@ -250,9 +289,18 @@ fn picture(app: &App, ui: &egui::Ui, places: &Places, entry: &Entry) {
         }
         framed(ui, place, corners);
     }
-    cover_click(app, ui, art);
-    video::note(app, ui, art);
+    cover_click(app, ui, cover_in(places.room, largest));
+    video::note(app, ui, cover_in(places.room, largest));
 }
+
+/// The cover's size while the song is paused, of its own, where the look
+/// moves, and the spring it comes back on as the song plays (it passes its
+/// size a little and settles).
+const PAUSED_COVER: f32 = 0.9;
+const BREATH: crate::motion::Spring = crate::motion::Spring {
+    response: 0.42,
+    damping: 0.7,
+};
 
 /// The cover on its way between the player bar's small cover and its place
 /// on the player page, while the page opens or closes, where the look

@@ -43,7 +43,16 @@ glass, edges and shadows.
 - The lyrics, in the same panel as every look's: larger (32 bold, 26 in
   less room; plain ones 18 on 27), sung lines a little brighter, fading
   out over the last 56 at the panel's top and foot.
-- Everything stays still, so an idle window costs nothing.
+- From 1.16.0 Premium moves when the listener does something (a button
+  under the pointer or pressed, play turning into pause, a card's cover
+  lifting, the player page's cover in flight: `motion.rs`), and rests
+  after, so an idle window still costs nothing.
+- From 1.17.0 its player bar floats as the dock (`views/dock.rs`;
+  AGENTS.md, "The dock") while Settings' "Floating player bar" is on: a
+  charcoal capsule (`#202024` at 95%) with one edge of light and a
+  shadow, which makes room while the page is scrolled down. It is the
+  one part a look may put elsewhere than YouTube Music does. With the
+  switch off, the bar is across the window's foot, as above.
 
 ## What it had until 1.15.0
 

@@ -121,7 +121,9 @@ crates/ytfast/        the app: an egui window on fastframe
   src/motion.rs       what moves: springs on egui's clock, drawn only
                       while they move
   src/views/          what the window draws: backdrop, sidebar, top bar,
-                      page, player bar, player page (now_playing), the
+                      page, player bar, the dock (the player bar as a
+                      capsule that floats, in the looks that have one),
+                      player page (now_playing), the
                       video mode's switch and picture (video), the
                       lyrics' words lit as sung and Translate
                       (lyric_lines), Up next, settings, the listener's
@@ -517,7 +519,9 @@ Paolino), as `audio.rs` does.
   Music's look puts it, at the same size, and changes only colours, what
   lies behind the window, the font, corners, glass, edges and shadows;
   the one thing more that is each look's is the lyrics' own type, inside
-  the same panel. The looks: YouTube Music's own (the default); Premium
+  the same panel. (From 1.17.0 one part is excepted, at the owner's word
+  of 14 November 2026: the player bar, which floats as the dock in the
+  looks that have one; above, "The dock".) The looks: YouTube Music's own (the default); Premium
   (charcoal, rounder, a warm accent, the playing song's colours washed
   behind the window; `docs/look/premium.md`); Dynamic Background (the
   playing song's colours behind everything, under glass, in Inter on
@@ -562,6 +566,38 @@ Paolino), as `audio.rs` does.
   an idle window still draws nothing. All of it is paint: no part's place
   or size changes while something moves, so the looks' one layout, and
   its tests, stand.
+- The dock (`views/dock.rs`, from 1.17.0): the player bar as a capsule
+  that floats over the window's foot, in Premium, Dynamic Background,
+  Apple Music Refine and Glassy Blur, while Settings' "Floating player
+  bar" is on (it is, unless turned off; YouTube Music's own look has
+  none). It is the one part a look may put elsewhere than YouTube Music
+  does, at the owner's word of 14 November 2026 ("some themes can change a
+  couple of components, maybe like the current playing bar, which would be
+  more like Apple's bottom task bar, which has some animation. When you
+  click on it, it expands into a full-sized task bar"). The bar's strip
+  keeps its height, so nothing above it moves. One capsule, 56 high,
+  centred under the page (right of the menu), 24 from the page's sides and
+  at most 1120 wide: the song at its left (cover, title, artists, like,
+  dislike, menu), previous, play and next round its middle, the time after
+  them, volume, repeat, shuffle and the player page's arrow at its right;
+  the song's line runs along its foot between its round ends. While the
+  page is scrolled down (72 in one go: `dock::Room`) it makes room: on a
+  spring it narrows round its middle to 272 (the cover, the three buttons,
+  the arrow), and what else it held fades out. Scrolled back up 24, at the
+  page's top, with the player page open, or with the pointer within 28 of
+  its strip, it is wide again, so a click always finds it wide. Play
+  stands on the capsule's middle all the while: the button under the
+  pointer never moves away as the dock changes. What it holds right of
+  next is told by the window's width alone (`dock::right_of_play`): the
+  time and volume, repeat and shuffle; in less room the three without the
+  time; in the least a "..." button, which opens the three (the volume's
+  slider shown) in a capsule of their own over the dock's end, as in the
+  dock they would lie over play and next (`dock::fewer`; their tooltips
+  open over that capsule, `theme::pane_over_bar`). The page dissolves into
+  what is behind it over its last 40 points, above the dock
+  (`dock::fade_above`), instead of being cut on a line. The capsule is the
+  look's: Apple Music Refine's glass, Dynamic Background's, Premium's
+  charcoal, each with one edge of light and a shadow.
 - A picture keeps its shape (`Thumb::aspect`, from the height YouTube
   gives). A fan's video has no cover, only its video's 16:9 still: song
   rows, Up next and the player page show it whole in their square
@@ -2628,6 +2664,58 @@ page opening and closing with its cover in flight); and every screen of
 the five looks pictured at rest before and after: 110 pictures, 105 the same to the pixel, the other 5 differing only by a text cursor's blink (a box 2 wide, in the search box and in the playlist form's field). Not yet tested: by the owner's eye and hand (a film shows the
 frames, not how it feels under a real pointer), what it costs in the
 owner's own window with their account, and the Mac.
+
+Then (14 November 2026, version 1.17.0), the same day and at the same
+word of the owner's ("some themes can change a couple of components,
+maybe like the current playing bar, which would be more like Apple's
+bottom task bar, which has some animation. When you click on it, it
+expands into a full-sized task bar"), still with GitHub suspended
+(committed on the laptop only): the dock (above, "The dock"), in Premium,
+Dynamic Background, Apple Music Refine and Glassy Blur, on unless
+Settings' new "Floating player bar" is turned off. And three more things
+move where the look moves: the player page's cover is a little smaller
+while the song is paused and comes back to its size on a spring as it
+plays; what a tab of the player page shows comes in when the tab is
+chosen; the song's line grows to the pointer. The rule that a look never
+moves a part has this one exception now, written where the rule is
+(CLAUDE.md), with tests of its own; the looks' layout tests run with the
+dock off. What the wide dock holds at its right is told by the window's
+width alone (the time and the three buttons from 1280 wide with the menu
+open, the buttons without the time below that, the "..." button in the
+narrowest): told by the time's own width, the buttons came and went as
+its digits changed. The "..." button's volume, repeat and shuffle open
+in a capsule over the dock's end; in the dock's first build they opened
+in the dock, as in the bar across the window's foot, and lay over half
+of play and all of next (seen in a picture at 1000 wide, before any
+commit). Tested on the owner's Windows laptop: the unit tests (514,
+among them the dock's places: on the content's middle line, inside the
+bar's strip, play on its middle at every size between wide and small;
+its making room after 72 scrolled down in one go and returning after 24
+back up; what its right end holds at seven window widths; in a window
+drawn in a test in each of its four looks, everything the bar holds
+inside the page's margins, then only the cover, the three buttons and
+the arrow once the page is scrolled, play where it was, wide again with
+the pointer near, and the bar where YouTube Music's is with the switch
+off and in YouTube Music's own look; in a window 1000 wide in each of
+the four, volume with its slider, repeat and shuffle opened over the
+dock, play and next where they were, the capsule left open by a click on
+shuffle and closed by its button; and where the tooltip of something in
+such a capsule opens); and the demo out of the way: pictures of the dock
+wide, small and under the open player page in its four looks at 1280 by
+820 with dark covers, in Apple Music Refine at the owner's window (1707
+by 1019) with pastel covers, and in Apple Music Refine and Dynamic
+Background with pale covers; in Apple Music Refine with the menu closed
+to icons (wide and making room), in full screen's layout and in the
+video mode; in windows 1100, 1000 and 960 wide (the capsule over the
+dock open in each of the four looks at 1000 and 960, a tooltip over it);
+films of it making room as the page is scrolled (0.3 s, play not
+moving), growing back under the pointer, the player page opening from it
+with the cover in flight, the cover growing as a paused song plays, and
+a tab's content coming in; frames counted in Apple Music Refine with a
+song paused (3 in 10 s, as in YouTube Music's own look: the count's own)
+and playing (4.8 a second; 4 before). Not yet tested: by the owner's eye
+and hand, with the owner's account (real covers, long names), and the
+Mac.
 
 Where the look still differs from YouTube Music's (the rest is in
 `docs/look/gaps.md`): YouTube Sans is not shipped (Roboto Bold stands in);

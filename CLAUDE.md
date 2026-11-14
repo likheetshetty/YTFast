@@ -90,7 +90,10 @@ there, not in `App::ui`.
   November 2026, Premium too): "themes just change the CSS". Every look
   puts every part where YouTube Music's look puts it, at the same size.
   A look may change colours (`PALETTE`), what lies behind the window,
-  the font, corners, glass, edges and shadows, and nothing else. The one
+  the font, corners, glass, edges and shadows, and nothing else. (One
+  part is excepted from 1.17.0, at the owner's later word: the player
+  bar, which may float as the dock; see "The dock is the one exception"
+  below.) The other
   exception, told to the owner: the lyrics' own type (its size, blur and
   how words light) is each look's, inside the same panel
   (`now_playing::lyrics`). So never write a `theme::premium()` (or
@@ -117,6 +120,27 @@ there, not in `App::ui`.
   put it back), Apple Music Refine floated its bars as pills, and the
   two store looks had a player page of their own; measured then, 74%, 37%
   and 12% of the parts stood somewhere else than in YouTube Music's look.
+- **The dock is the one exception to the looks' one layout**
+  (`views/dock.rs`; the owner's word, 14 November 2026: "some themes can
+  change a couple of components, maybe like the current playing bar").
+  In the looks that have one, with Settings' "Floating player bar" on,
+  the player bar's parts stand in a capsule and not where YouTube Music
+  has them. The bar's strip keeps `theme::PLAYER_BAR_HEIGHT`, so nothing
+  above it moves. The layout tests (`*_puts_things_where_youtube_music_
+  does`) run with the dock off (`parts_at` turns it off);
+  `the_dock_floats_under_the_page` (`app.rs`) and the tests in `dock.rs`
+  hold the dock: its parts inside the capsule, play on its middle whether
+  it is wide or small. Play, previous and next stand in the dock's
+  middle, so nothing may open over the middle: a narrow window's volume,
+  repeat and shuffle open in a capsule over the dock
+  (`the_narrow_docks_controls_open_over_it`; the bar across the foot
+  opens them over the song's words, which in the dock's first build hid
+  play). What the dock holds is told by the window's width, never by how
+  wide some words are just now (`dock::right_of_play`), or its buttons
+  come and go as the time's digits change. Look at a change to the dock
+  in windows 960, 1000 and 1100 wide too, and with the menu closed.
+  Another part that leaves YouTube Music's place needs the owner's word
+  first, and a test of its own.
 - **What each look keeps of its own.** Dynamic Background: the playing
   song's colours behind everything (`dynamic.rs`), glass, Inter on
   Roboto's line heights (`theme::on_robotos_lines`: without them each

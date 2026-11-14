@@ -53,6 +53,9 @@ pub struct Settings {
     /// The Dynamic Background theme's colours move while a song plays
     /// (off: they stay still).
     pub moving_background: bool,
+    /// The player bar floats as a dock, in the looks that have one
+    /// (`views::dock`).
+    pub floating_bar: bool,
     /// The Dynamic Background theme is worn. It is saved here, `theme`
     /// saying YouTube Music meanwhile, so that a build without that theme
     /// still reads these settings (it skips what it does not know) instead
@@ -136,6 +139,7 @@ impl Default for Settings {
             library_order: BTreeMap::new(),
             theme: crate::theme::Theme::default(),
             moving_background: true,
+            floating_bar: true,
             dynamic_background: false,
             store_look: None,
             auto_update: true,
@@ -397,6 +401,7 @@ pub enum Setting {
     Autoplay,
     EvenLoudness,
     MovingBackground,
+    FloatingBar,
     AutoUpdate,
     SkipDisliked,
     ConfirmClose,
@@ -4579,6 +4584,7 @@ impl App {
                     Setting::Autoplay => s.autoplay = !s.autoplay,
                     Setting::EvenLoudness => s.even_loudness = !s.even_loudness,
                     Setting::MovingBackground => s.moving_background = !s.moving_background,
+                    Setting::FloatingBar => s.floating_bar = !s.floating_bar,
                     Setting::SkipDisliked => s.skip_disliked = !s.skip_disliked,
                     Setting::ConfirmClose => s.confirm_close = !s.confirm_close,
                     Setting::TranslateLyrics => s.translate_lyrics = !s.translate_lyrics,
@@ -6272,12 +6278,15 @@ mod tests {
     }
 
     /// A window of the app with the pointer worked by hand: each frame is
-    /// drawn as the window would (1280 by 820, a tenth of a second apart),
-    /// its actions applied, and what screen readers see kept, so a test
-    /// can find a control by its name and press or drag it.
+    /// drawn as the window would (1280 by 820 unless `size` says another,
+    /// a tenth of a second apart), its actions applied, and what screen
+    /// readers see kept, so a test can find a control by its name and
+    /// press or drag it.
     struct Window {
         h: Harness,
         time: f64,
+        /// The window's size, in points.
+        size: egui::Vec2,
         named: Vec<(String, egui::Rect)>,
         /// Words on screen (egui's labels, which screen readers get as a
         /// value, not a name).
@@ -6303,6 +6312,7 @@ mod tests {
             Self {
                 h,
                 time: 0.0,
+                size: egui::vec2(1280.0, 820.0),
                 named: Vec::new(),
                 texts: Vec::new(),
                 commands: Vec::new(),
@@ -6314,10 +6324,7 @@ mod tests {
         fn frame(&mut self, events: Vec<egui::Event>) {
             self.time += 0.1;
             let input = egui::RawInput {
-                screen_rect: Some(egui::Rect::from_min_size(
-                    egui::Pos2::ZERO,
-                    egui::vec2(1280.0, 820.0),
-                )),
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, self.size)),
                 time: Some(self.time),
                 events,
                 ..Default::default()
@@ -11897,6 +11904,10 @@ mod tests {
         h.ctx.set_pixels_per_point(pixels_per_point);
         h.ctx.enable_accesskit();
         h.app.settings.theme = theme;
+        // The bar as YouTube Music has it: the dock, in the looks that
+        // have one, is the one part that is not where YouTube Music's is,
+        // on purpose (`the_dock_floats_under_the_page` holds it).
+        h.app.settings.floating_bar = false;
         h.app.script_fonts.set_face(if own_font {
             theme.face()
         } else {
@@ -12001,6 +12012,195 @@ mod tests {
         }
         crate::theme::set(crate::theme::Theme::YouTubeMusic);
         parts
+    }
+
+    /// The dock: in the looks that have one, with Settings' switch on, the
+    /// player bar's parts stand in one capsule under the page, inside the
+    /// bar's strip and the page's margins, play on the page's middle.
+    /// While the page is scrolled down it makes room: only the three
+    /// buttons and the arrow stay (and the cover), play where it was. The
+    /// pointer near it brings it back wide. With the switch off, and in
+    /// YouTube Music's own look whatever the switch says, the bar is where
+    /// YouTube Music's is.
+    #[test]
+    fn the_dock_floats_under_the_page() {
+        use crate::theme::Theme;
+        // A part of the player bar's strip, by its name.
+        let bar = |w: &Window, name: &str| -> Option<egui::Rect> {
+            w.named
+                .iter()
+                .find(|(n, rect)| n == name && rect.top() >= 748.0)
+                .map(|(_, rect)| *rect)
+        };
+        let started = |look: Theme| -> Window {
+            let mut w = Window::new(look);
+            long_home(&mut w);
+            w.h.play(&["a", "b"]);
+            w.h.app.audio.set_status(|status| status.paused = true);
+            w.h.frame();
+            w.settle();
+            w
+        };
+        // The content's middle line (the page keeps a scroll bar's room).
+        let middle = (240.0 + 1280.0 - crate::theme::SCROLL_BAR) / 2.0;
+        for look in [
+            Theme::Premium,
+            Theme::DynamicBackground,
+            Theme::AppleMusicRefine,
+            Theme::GlassyBlur,
+        ] {
+            let mut w = started(look);
+            assert!(w.h.app.settings.floating_bar, "on unless it is turned off");
+            // Wide: everything the bar holds.
+            for name in [
+                "Previous",
+                "Play",
+                "Next",
+                "Like",
+                "Dislike",
+                "More",
+                "Mute",
+                "Repeat is off",
+                "Shuffle is off",
+                "Open the player page",
+            ] {
+                let part = bar(&w, name).unwrap_or_else(|| panic!("{look:?}: no {name}"));
+                assert!(
+                    part.left() >= 240.0 + 24.0 && part.right() <= 1280.0 - 12.0 - 24.0,
+                    "{look:?}: {name} is inside the page's margins: {part:?}"
+                );
+                assert!(part.bottom() <= 820.0, "{look:?}: {name} is in the strip");
+            }
+            let play = bar(&w, "Play").expect("play");
+            assert!((play.center().x - middle).abs() < 0.5, "{look:?}: {play:?}");
+
+            // The page scrolled down: it makes room.
+            for _ in 0..4 {
+                w.wheel(egui::pos2(700.0, 400.0), -60.0);
+            }
+            w.frame(vec![egui::Event::PointerGone]);
+            w.settle();
+            assert!(w.h.app.page_scrolled.get(), "{look:?}: the page scrolled");
+            for name in ["Mute", "Like", "Dislike", "More", "Shuffle is off"] {
+                assert!(bar(&w, name).is_none(), "{look:?}: {name} has made room");
+            }
+            let play = bar(&w, "Play").expect("play stays");
+            assert!(
+                (play.center().x - middle).abs() < 0.5,
+                "{look:?}: play has not moved: {play:?}"
+            );
+            let arrow = bar(&w, "Open the player page").expect("the arrow stays");
+            assert!(
+                (arrow.right() - (middle + 136.0 - 8.0)).abs() < 0.5,
+                "{look:?}: the dock is small: {arrow:?}"
+            );
+            assert!(bar(&w, "Previous").is_some() && bar(&w, "Next").is_some());
+
+            // The pointer near it: wide again, everything back.
+            w.point(egui::pos2(middle, 790.0));
+            w.settle();
+            assert!(
+                bar(&w, "Mute").is_some(),
+                "{look:?}: wide under the pointer"
+            );
+            assert!(bar(&w, "Like").is_some());
+
+            // The switch off: the bar as YouTube Music has it.
+            w.h.app.settings.floating_bar = false;
+            w.frame(vec![egui::Event::PointerGone]);
+            w.settle();
+            let play = bar(&w, "Play").expect("play");
+            assert!((play.center().x - 80.0).abs() < 0.5, "{look:?}: {play:?}");
+        }
+        // YouTube Music's own look has no dock, whatever the switch says.
+        let w = started(Theme::YouTubeMusic);
+        assert!(w.h.app.settings.floating_bar);
+        let play = bar(&w, "Play").expect("play");
+        assert!((play.center().x - 80.0).abs() < 0.5, "{play:?}");
+        crate::theme::set(Theme::YouTubeMusic);
+    }
+
+    /// In a window too narrow for them, the dock's volume, repeat and
+    /// shuffle are behind its "…" button, and open in a capsule over the
+    /// dock's end, with the volume's slider: never over play and next,
+    /// which stand in the dock's middle (the bar across the window's foot
+    /// opens them over the song's words; in the dock's first build they
+    /// opened so too, over half of play and all of next). A click on one
+    /// of them leaves the capsule open; the button closes it.
+    #[test]
+    fn the_narrow_docks_controls_open_over_it() {
+        use crate::theme::Theme;
+        let (width, height) = (1000.0, 700.0);
+        // The dock's capsule is 56 high in the middle of the bar's 72.
+        let dock_top = height - 72.0 + 8.0;
+        let named = |w: &Window, name: &str| -> Option<egui::Rect> {
+            w.named
+                .iter()
+                .find(|(n, _)| n == name)
+                .map(|(_, rect)| *rect)
+        };
+        let in_bar = |w: &Window, name: &str| -> Option<egui::Rect> {
+            w.named
+                .iter()
+                .find(|(n, rect)| n == name && rect.top() >= height - 72.0)
+                .map(|(_, rect)| *rect)
+        };
+        for look in [
+            Theme::Premium,
+            Theme::DynamicBackground,
+            Theme::AppleMusicRefine,
+            Theme::GlassyBlur,
+        ] {
+            let mut w = Window::new(look);
+            w.size = egui::vec2(width, height);
+            long_home(&mut w);
+            w.h.play(&["a", "b"]);
+            w.h.app.audio.set_status(|status| status.paused = true);
+            w.h.frame();
+            w.settle();
+            for name in ["Mute", "Repeat is off", "Shuffle is off"] {
+                assert!(
+                    named(&w, name).is_none(),
+                    "{look:?}: {name} is behind the button"
+                );
+            }
+            let play = in_bar(&w, "Play").expect("play");
+            let next = in_bar(&w, "Next").expect("next");
+            let more = in_bar(&w, "Volume, repeat and shuffle")
+                .unwrap_or_else(|| panic!("{look:?}: no button for them"));
+            w.click(more.center());
+            w.settle();
+            for name in ["Volume", "Mute", "Repeat is off", "Shuffle is off"] {
+                let part = named(&w, name).unwrap_or_else(|| panic!("{look:?}: no {name}"));
+                assert!(
+                    part.bottom() <= dock_top - 8.0 && part.top() >= dock_top - 8.0 - 48.0,
+                    "{look:?}: {name} is in the capsule over the dock: {part:?}"
+                );
+                assert!(
+                    part.left() >= 240.0 && part.right() <= width,
+                    "{look:?}: {name} is over the page: {part:?}"
+                );
+            }
+            // Play and next are where they were, nothing over them.
+            assert_eq!(in_bar(&w, "Play"), Some(play), "{look:?}");
+            assert_eq!(in_bar(&w, "Next"), Some(next), "{look:?}");
+            // Shuffle turned on: the capsule stays open.
+            let shuffle = named(&w, "Shuffle is off").expect("shuffle");
+            w.click(shuffle.center());
+            w.settle();
+            assert!(w.h.app.settings.shuffle, "{look:?}: shuffle is on");
+            assert!(
+                named(&w, "Shuffle is on").is_some(),
+                "{look:?}: the capsule is still open"
+            );
+            // Its button closes it.
+            let close = in_bar(&w, "Close the volume, repeat and shuffle")
+                .unwrap_or_else(|| panic!("{look:?}: the button does not say it is open"));
+            w.click(close.center());
+            w.settle();
+            assert!(named(&w, "Mute").is_none(), "{look:?}: closed");
+        }
+        crate::theme::set(Theme::YouTubeMusic);
     }
 
     /// Motion ends. In every look, after the pointer has rested on a card
@@ -12348,6 +12548,9 @@ mod tests {
         let names = ["Play next", "Add to queue", "Start mix"];
         let entries = |theme| {
             let mut w = Window::new(theme);
+            // Opened from the bar where YouTube Music has it (the dock
+            // puts the bar's buttons elsewhere, and so the menu).
+            w.h.app.settings.floating_bar = false;
             w.h.play(&["a", "b", "c"]);
             w.settle();
             let next = w.find("Next", 0);

@@ -1533,11 +1533,10 @@ pub fn round_button(
 /// against the window's.
 pub fn tip(response: Response, words: impl Into<egui::WidgetText>) -> Response {
     let (window, bar) = (response.ctx.content_rect(), PLAYER_BAR_HEIGHT);
+    let pane = pane_over_bar_now(&response.ctx);
+    let (side, gap) = tip_place(response.rect, window, bar, pane);
     let mut tooltip = egui::Tooltip::for_enabled(&response);
-    tooltip.popup = tooltip
-        .popup
-        .align(tip_side(response.rect, window, bar))
-        .gap(tip_gap(response.rect, window, bar));
+    tooltip.popup = tooltip.popup.align(side).gap(gap);
     tooltip.show(|ui| {
         // As egui's own: the words wrap at a tooltip's width.
         ui.set_max_width(ui.spacing().tooltip_width);
@@ -1546,31 +1545,39 @@ pub fn tip(response: Response, words: impl Into<egui::WidgetText>) -> Response {
     response
 }
 
-/// Whether a widget at `rect` is in the player bar: the last `bar` points
-/// of `window`.
-fn in_player_bar(rect: Rect, window: Rect, bar: f32) -> bool {
-    rect.top() >= window.bottom() - bar
+/// Says that a pane floats over the player bar at `rect` in this frame
+/// (the narrow dock's volume, repeat and shuffle): the tooltips of what it
+/// holds open over it, clear of it, as the player bar's own do. Said each
+/// frame the pane is drawn.
+pub fn pane_over_bar(ctx: &egui::Context, rect: Rect) {
+    let now = ctx.input(|i| i.time);
+    ctx.data_mut(|data| data.insert_temp(egui::Id::new(PANE_OVER_BAR), (rect, now)));
 }
 
-/// Where the tooltip of a widget at `rect` opens: centred over something
-/// in the player bar, centred under anything else (egui puts it over what
-/// has no room under it).
-fn tip_side(rect: Rect, window: Rect, bar: f32) -> egui::RectAlign {
-    if in_player_bar(rect, window, bar) {
-        egui::RectAlign::TOP
-    } else {
-        egui::RectAlign::BOTTOM
-    }
+const PANE_OVER_BAR: &str = "pane-over-the-player-bar";
+
+/// The pane over the player bar, if one was drawn in the last moment.
+fn pane_over_bar_now(ctx: &egui::Context) -> Option<Rect> {
+    let now = ctx.input(|i| i.time);
+    let (rect, at): (Rect, f64) = ctx.data(|data| data.get_temp(egui::Id::new(PANE_OVER_BAR)))?;
+    (now - at < 0.5).then_some(rect)
 }
 
-/// How far from a widget at `rect` its tooltip opens: 4, as egui's; over
-/// something in the player bar, 4 clear of the bar's top, whose edge would
-/// else run under the tooltip.
-fn tip_gap(rect: Rect, window: Rect, bar: f32) -> f32 {
-    if in_player_bar(rect, window, bar) {
-        rect.top() - (window.bottom() - bar) + 4.0
+/// Where the tooltip of a widget at `rect` opens, and how far from it:
+/// centred under it, 4 from it, as egui's (egui puts it over what has no
+/// room under it). For something in the player bar (the last `bar` points
+/// of `window`): centred over it, 4 clear of the bar's top, whose edge
+/// would else run under the tooltip. For something in a `pane` that floats
+/// over the bar: over it too, 4 clear of the pane's top (under it, the
+/// tooltip lay on the pane's edge and on the bar).
+fn tip_place(rect: Rect, window: Rect, bar: f32, pane: Option<Rect>) -> (egui::RectAlign, f32) {
+    let bar_top = window.bottom() - bar;
+    if rect.top() >= bar_top {
+        (egui::RectAlign::TOP, rect.top() - bar_top + 4.0)
+    } else if let Some(pane) = pane.filter(|pane| pane.contains_rect(rect)) {
+        (egui::RectAlign::TOP, rect.top() - pane.top() + 4.0)
     } else {
-        4.0
+        (egui::RectAlign::BOTTOM, 4.0)
     }
 }
 
@@ -2258,7 +2265,7 @@ mod tests {
     fn a_tooltip_opens_over_the_player_bar() {
         let window = Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(1707.0, 1019.0));
         let at = |x: f32, y: f32| Rect::from_min_size(egui::pos2(x, y), Vec2::splat(36.0));
-        let side = |rect, bar| (tip_side(rect, window, bar), tip_gap(rect, window, bar));
+        let side = |rect, bar| tip_place(rect, window, bar, None);
         let (under, over) = (egui::RectAlign::BOTTOM, egui::RectAlign::TOP);
         // The top bar's Back, an album's Share (low on its page) and the
         // menu's last playlist: under them, as before.
@@ -2268,6 +2275,15 @@ mod tests {
         // The player bar's Like: the bar is 72 high, its buttons 18 down
         // it, in every look.
         assert_eq!(side(at(1127.0, 1019.0 - 54.0), 72.0), (over, 22.0));
+        // A pane over the bar (the narrow dock's volume, repeat and
+        // shuffle, 48 high, 8 over the dock): what it holds has its
+        // tooltip over the pane, 4 clear of it; what is beside the pane,
+        // under it as before.
+        let pane = Rect::from_min_size(egui::pos2(1300.0, 891.0), egui::vec2(252.0, 48.0));
+        let held = at(1508.0, 897.0);
+        assert_eq!(tip_place(held, window, 72.0, Some(pane)), (over, 10.0));
+        let beside = at(1200.0, 897.0);
+        assert_eq!(tip_place(beside, window, 72.0, Some(pane)), (under, 4.0));
     }
 
     /// The fill under the pointer of an entry in a menu without margins

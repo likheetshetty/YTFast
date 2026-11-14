@@ -68,7 +68,11 @@ it), **Dynamic Background** (the cover's colours, moving while it plays,
 with large lyrics), or two after themes from Better Lyrics' store,
 **Apple Music Refine** and **Glassy Blur** (Apple Music's lyrics). A look
 changes colours, the background, the font and the corners; every button
-stays where it is.
+of a page stays where it is. One part may differ: in every look but
+YouTube Music's own, the player bar floats as a capsule that makes room
+while you scroll down (the picture shows the looks with Settings'
+**Floating player bar** off). Those looks move, too: buttons, covers and
+the player page answer what you do.
 
 ## Get it
 

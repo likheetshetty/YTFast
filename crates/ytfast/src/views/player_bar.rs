@@ -36,7 +36,7 @@ const SOFT: Color32 = Color32::from_rgb(0xf1, 0xf1, 0xf1);
 
 /// Like, dislike and the menu's colour: `#f1f1f1` (Premium: its quieter
 /// grey, so play stands out).
-fn soft() -> Color32 {
+pub(super) fn soft() -> Color32 {
     if theme::premium() {
         PALETTE.secondary
     } else {
@@ -45,6 +45,10 @@ fn soft() -> Color32 {
 }
 
 pub fn show(app: &App, ui: &mut egui::Ui) {
+    // The looks with a dock, when it is on: a bar that floats (`dock`).
+    if super::dock::worn(app) {
+        return super::dock::show(app, ui);
+    }
     // Premium and Apple Music Refine: glass, what is behind showing through
     // ([`backing`]).
     let fill = if theme::premium() || theme::apple_refine() {
@@ -135,7 +139,7 @@ fn backing(app: &App, ui: &egui::Ui, bar: Rect) {
 
 /// A round button `size` across with its icon `icon_size` and no disc at
 /// rest; white at 20% under the pointer, `disc` across.
-fn bar_button(
+pub(super) fn bar_button(
     ui: &mut egui::Ui,
     rect: Rect,
     icon: Icon,
@@ -198,10 +202,18 @@ fn bar_button_with(
     theme::tip(response, name)
 }
 
-/// Previous (36, at 8), play or pause (a 40 spot at 60, its icon 40, a 52
-/// disc under the pointer), next (36, at 120), then the time 8 after it.
-/// Returns where the group ends (16 after the time).
+/// Previous, play or pause and next ([`transport`]), then the time 8
+/// after them ([`times`]). Returns where the group ends (16 after the
+/// time).
 fn left_group(app: &App, ui: &mut egui::Ui, bar: Rect) -> f32 {
+    let x = transport(app, ui, bar);
+    times(app, ui, x, bar.center().y)
+}
+
+/// Previous (36, at 8 from `bar`'s left), play or pause (a 40 spot at 60,
+/// its icon 40, a 52 disc under the pointer), next (36, at 120). Returns
+/// where what follows them starts (8 after next and its margin of 4).
+pub(super) fn transport(app: &App, ui: &mut egui::Ui, bar: Rect) -> f32 {
     let y = bar.center().y;
     let previous = Rect::from_min_size(pos2(bar.left() + 8.0, y - 18.0), Vec2::splat(36.0));
     if bar_button(
@@ -273,9 +285,14 @@ fn left_group(app: &App, ui: &mut egui::Ui, bar: Rect) -> f32 {
     {
         app.act(Action::Next);
     }
+    next.right() + 4.0 + 8.0
+}
 
-    // "0:00 / 4:38", 12/400 #aaa, 8 after next (and its margin of 4).
-    let mut x = next.right() + 4.0 + 8.0;
+/// "0:00 / 4:38", 12/400 #aaa, from `x` on the line `y`; after it YTFast's
+/// own "Demo" and what is wrong with the sound, when there is something.
+/// Returns where they end, and 16.
+pub(super) fn times(app: &App, ui: &mut egui::Ui, x: f32, y: f32) -> f32 {
+    let mut x = x;
     if app.shown_length() > 0.0 {
         let time = format!(
             "{} / {}",
@@ -440,7 +457,7 @@ fn middle_group(app: &App, ui: &mut egui::Ui, bar: Rect, from: f32, to: f32, ent
 /// The song's picture's width in the player bar, `height` high: as wide
 /// as high for a song's cover, 16:9 for a video's still (a fan's video has
 /// only that): YouTube Music's 71 by 40.
-fn art_width(thumb: Option<&ytfast_core::read::Thumb>, height: f32) -> f32 {
+pub(super) fn art_width(thumb: Option<&ytfast_core::read::Thumb>, height: f32) -> f32 {
     if thumb.is_some_and(|thumb| thumb.aspect() > 1.2) {
         (height * 16.0 / 9.0).floor()
     } else {
@@ -450,7 +467,7 @@ fn art_width(thumb: Option<&ytfast_core::read::Thumb>, height: f32) -> f32 {
 
 /// The byline's parts: the artists (a link to the artist) and the album
 /// (a link to it), as each is known.
-fn byline_parts(track: &ytfast_core::read::Track) -> Vec<(String, Option<Route>)> {
+pub(super) fn byline_parts(track: &ytfast_core::read::Track) -> Vec<(String, Option<Route>)> {
     let mut parts = Vec::new();
     if !track.artists.is_empty() {
         let to = track.artist_id.clone().map(|id| Route::browse(id, None));
@@ -465,7 +482,7 @@ fn byline_parts(track: &ytfast_core::read::Track) -> Vec<(String, Option<Route>)
 
 /// "Artist • Album", each name a link (underlined under the pointer), cut
 /// at `width`, in words `size` on a line 1.2 times as tall, in `color`.
-fn byline(
+pub(super) fn byline(
     app: &App,
     ui: &mut egui::Ui,
     at: egui::Pos2,
@@ -520,7 +537,13 @@ fn byline(
 
 /// Like, then dislike (2.5 apart), 36 each, their icons 24 `#f1f1f1`
 /// (filled when chosen). Moves `x` past them.
-fn likes(app: &App, ui: &mut egui::Ui, x: &mut f32, y: f32, track: &ytfast_core::read::Track) {
+pub(super) fn likes(
+    app: &App,
+    ui: &mut egui::Ui,
+    x: &mut f32,
+    y: f32,
+    track: &ytfast_core::read::Track,
+) {
     // As chosen, or as YouTube said, else as the row it was played from
     // said.
     let state = app.like_of(track);
@@ -608,13 +631,15 @@ fn right_group(app: &App, ui: &mut egui::Ui, bar: Rect, narrow: bool) -> Option<
     if narrow {
         return Some(next_to_arrow);
     }
-    controls(app, ui, next_to_arrow);
+    controls(app, ui, next_to_arrow, false);
     None
 }
 
 /// Shuffle in `shuffle`, then repeat and volume (with its slider) 48 and
-/// 96 before it.
-fn controls(app: &App, ui: &mut egui::Ui, shuffle: Rect) {
+/// 96 before it. The slider shows while the pointer is on it or on its
+/// button; with `slider_stays`, all the while (the dock's capsule over
+/// it, which holds nothing else).
+pub(super) fn controls(app: &App, ui: &mut egui::Ui, shuffle: Rect, slider_stays: bool) {
     let repeat = shuffle.translate(vec2(-48.0, 0.0));
     let volume_button = repeat.translate(vec2(-48.0, 0.0));
 
@@ -636,7 +661,7 @@ fn controls(app: &App, ui: &mut egui::Ui, shuffle: Rect) {
     if bar_button(ui, repeat, glyph, 24.0, 36.0, color, name).clicked() {
         app.act(Action::CycleRepeat);
     }
-    volume(app, ui, volume_button);
+    volume(app, ui, volume_button, slider_stays);
 }
 
 /// A narrow window's "…" button (YouTube Music's expand button, ⋮ turned
@@ -707,7 +732,7 @@ fn expanding_menu(app: &App, ui: &mut egui::Ui, bar: Rect, button: Rect) {
                 pos2(strip.right() - 8.0 - 36.0, bar.center().y - 18.0),
                 Vec2::splat(36.0),
             );
-            controls(app, ui, shuffle);
+            controls(app, ui, shuffle, false);
         }
     }
     ui.data_mut(|d| d.insert_temp(id, open));
@@ -715,7 +740,7 @@ fn expanding_menu(app: &App, ui: &mut egui::Ui, bar: Rect, button: Rect) {
 
 /// The triangle that opens the player page (pointing up) and closes it
 /// (pointing down), as YouTube Music draws it; it turns over 0.3 s.
-fn page_arrow(app: &App, ui: &mut egui::Ui, rect: Rect) {
+pub(super) fn page_arrow(app: &App, ui: &mut egui::Ui, rect: Rect) {
     let name = if app.now_playing {
         "Close the player page"
     } else {
@@ -754,10 +779,10 @@ fn page_arrow(app: &App, ui: &mut egui::Ui, rect: Rect) {
 
 /// The volume button (click to mute) and its slider: 100 wide to its left,
 /// its room always kept, shown (fading over 0.2 s) while the pointer is on
-/// either. The slider's rail is 68 by 2, `#909090`, white up to the
-/// volume, with a white knob 12 across. Scrolling over either turns the
-/// volume.
-fn volume(app: &App, ui: &mut egui::Ui, button: Rect) {
+/// either, or all the while (`stays`). The slider's rail is 68 by 2,
+/// `#909090`, white up to the volume, with a white knob 12 across.
+/// Scrolling over either turns the volume.
+fn volume(app: &App, ui: &mut egui::Ui, button: Rect, stays: bool) {
     let id = ui.id().with("volume");
     let slot = Rect::from_min_max(
         pos2(button.left() - 4.0 - 100.0, button.top()),
@@ -765,9 +790,12 @@ fn volume(app: &App, ui: &mut egui::Ui, button: Rect) {
     );
     let region = slot.union(button);
     let was_open: bool = ui.data(|d| d.get_temp(id)).unwrap_or(false);
-    let shown = ui
-        .ctx()
-        .animate_bool_with_time(id.with("open"), was_open, 0.2);
+    let shown = if stays {
+        1.0
+    } else {
+        ui.ctx()
+            .animate_bool_with_time(id.with("open"), was_open, 0.2)
+    };
 
     let mut volume = app.settings.volume;
     let muted = volume <= 0.001;
@@ -836,6 +864,48 @@ fn volume(app: &App, ui: &mut egui::Ui, button: Rect) {
 /// it. Click or drag (anywhere 15 above to 17 below its centre) to move in
 /// the song.
 fn progress_line(app: &App, ui: &mut egui::Ui, bar: Rect) {
+    // The line's centre is 1 below the bar's top; its pointer area runs 15
+    // above to 17 below, over the page's foot.
+    progress_on(
+        app,
+        ui,
+        Line {
+            left: bar.left(),
+            right: bar.right(),
+            centre: bar.top() + 1.0,
+            above: 15.0,
+            below: 17.0,
+            over: bar,
+        },
+    );
+}
+
+/// Where the song's line is drawn ([`progress_on`]).
+pub(super) struct Line {
+    /// Its ends.
+    pub left: f32,
+    pub right: f32,
+    /// Its middle, down the window.
+    pub centre: f32,
+    /// How far above and below its middle it takes the pointer.
+    pub above: f32,
+    pub below: f32,
+    /// Its knob shows while the pointer is anywhere in here (the bar).
+    pub over: Rect,
+}
+
+/// The song's line on `line`, as [`progress_line`] draws it along the
+/// bar's top edge.
+pub(super) fn progress_on(app: &App, ui: &mut egui::Ui, line: Line) {
+    let Line {
+        left,
+        right,
+        centre,
+        above,
+        below,
+        over,
+    } = line;
+    let width = (right - left).max(1.0);
     // The line's colours are the look's: YouTube Music's red turning pink;
     // the accent in Premium and Dynamic Background; white in Apple Music
     // Refine.
@@ -855,14 +925,7 @@ fn progress_line(app: &App, ui: &mut egui::Ui, bar: Rect) {
     } else {
         0.0
     };
-    // The line's centre is 1 below the bar's top; its pointer area runs 15
-    // above to 17 below, over the page's foot.
-    let centre = bar.top() + 1.0;
-    let (above, below) = (15.0, 17.0);
-    let area_rect = Rect::from_min_max(
-        pos2(bar.left(), centre - above),
-        pos2(bar.right(), centre + below),
-    );
+    let area_rect = Rect::from_min_max(pos2(left, centre - above), pos2(right, centre + below));
     let layer = egui::LayerId::new(egui::Order::Middle, ui.id().with("progress-line"));
     // An area of its own, so the part above the bar takes the pointer too.
     let area = egui::Area::new(ui.id().with("progress-area"))
@@ -881,15 +944,23 @@ fn progress_line(app: &App, ui: &mut egui::Ui, bar: Rect) {
     // While dragging, the line follows the pointer; the song moves when
     // the button is let go.
     let shown = match area.interact_pointer_pos() {
-        Some(pointer) if area.dragged() => ((pointer.x - bar.left()) / bar.width()).clamp(0.0, 1.0),
+        Some(pointer) if area.dragged() => ((pointer.x - left) / width).clamp(0.0, 1.0),
         _ => fraction,
     };
     let painter = ui.ctx().layer_painter(layer);
-    let half = if hovered { 2.0 } else { 1.0 };
-    let line = Rect::from_min_max(
-        pos2(bar.left(), centre - half),
-        pos2(bar.right(), centre + half),
-    );
+    // 2 high, 4 under the pointer (growing to it where the look moves).
+    let half = if motion::on() {
+        motion::mix(
+            1.0,
+            2.0,
+            motion::toward(ui.ctx(), area.id.with("thick"), hovered, Spring::SNAPPY),
+        )
+    } else if hovered {
+        2.0
+    } else {
+        1.0
+    };
+    let line = Rect::from_min_max(pos2(left, centre - half), pos2(right, centre + half));
     painter.rect_filled(line, 0.0, PALETTE.surface);
     let end = line.left() + line.width() * shown;
     if end > line.left() {
@@ -910,7 +981,7 @@ fn progress_line(app: &App, ui: &mut egui::Ui, bar: Rect) {
         mesh.add_triangle(0, 2, 3);
         painter.add(egui::Shape::mesh(mesh));
     }
-    let over_bar = ui.rect_contains_pointer(bar) || hovered;
+    let over_bar = ui.rect_contains_pointer(over) || hovered;
     if over_bar {
         let knob = if area.dragged() {
             21.0
@@ -926,7 +997,7 @@ fn progress_line(app: &App, ui: &mut egui::Ui, bar: Rect) {
         && length > 0.0
         && let Some(pointer) = ui.ctx().pointer_hover_pos()
     {
-        let at = ((pointer.x - bar.left()) / bar.width()).clamp(0.0, 1.0) as f64 * length;
+        let at = ((pointer.x - left) / width).clamp(0.0, 1.0) as f64 * length;
         let galley = painter.layout_no_wrap(theme::clock(at), theme::regular(12.0), PALETTE.text);
         let size = galley.size() + vec2(16.0, 8.0);
         let label =
@@ -947,7 +1018,7 @@ fn progress_line(app: &App, ui: &mut egui::Ui, bar: Rect) {
         && (area.clicked() || area.drag_stopped())
         && let Some(pointer) = area.interact_pointer_pos()
     {
-        let at = ((pointer.x - bar.left()) / bar.width()).clamp(0.0, 1.0) as f64 * length;
+        let at = ((pointer.x - left) / width).clamp(0.0, 1.0) as f64 * length;
         app.act(Action::Seek(at));
     }
 }
