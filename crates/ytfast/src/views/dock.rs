@@ -174,12 +174,7 @@ pub fn show(app: &App, ui: &mut egui::Ui) {
         .frame(Frame::new())
         .show(ui, |ui| {
             let strip = ui.max_rect();
-            // No menu beside it in full screen, nor before signing in.
-            let guide = if app.fullscreen || !matches!(app.auth, Auth::SignedIn { .. }) {
-                0.0
-            } else {
-                super::sidebar::width(app)
-            };
+            let guide = guide_beside(app);
             under(app, ui, strip, guide);
             let Some(entry) = &app.playback.entry else {
                 return;
@@ -252,6 +247,27 @@ pub fn show(app: &App, ui: &mut egui::Ui) {
                 },
             );
         });
+}
+
+/// How wide the menu is beside the dock: there is none in full screen,
+/// nor before signing in.
+fn guide_beside(app: &App) -> f32 {
+    if app.fullscreen || !matches!(app.auth, Auth::SignedIn { .. }) {
+        0.0
+    } else {
+        super::sidebar::width(app)
+    }
+}
+
+/// The dock's middle line in `window`: the middle of the page's content,
+/// right of the menu. What floats over the dock (the bar for ticked
+/// songs) stands on it too, so that the two are one over the other.
+pub(super) fn middle(app: &App, window: Rect) -> f32 {
+    let strip = Rect::from_min_max(
+        pos2(window.left(), window.bottom() - theme::PLAYER_BAR_HEIGHT),
+        window.max,
+    );
+    places(strip, guide_beside(app), 0.0).capsule.center().x
 }
 
 /// What the wide dock holds right of previous, play and next.

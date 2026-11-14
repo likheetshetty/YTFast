@@ -1052,6 +1052,10 @@ pub struct App {
     /// The latest loading of each page: its answers carry that number
     /// ([`Request::Page`]), and an older loading's are dropped.
     page_loads: HashMap<Route, u64>,
+    /// Until when Home is new ([`HOME_FRESH`] after it arrived, or was
+    /// asked for again): opened anew after that, it is loaded again
+    /// ([`App::renew_home`]).
+    home_new_until: Option<Instant>,
     /// Pages whose next part (a search of one kind's results, Home's
     /// shelves) is on its way (true) or has all arrived (false); one entry
     /// per such page shown.
@@ -1384,6 +1388,33 @@ impl App {
         if let Some(tray) = &mut self.tray {
             tray.attach();
         }
+        // A window opened on a Home loaded long ago (YTFast ran on without
+        // one, or was started with the computer): Home as it is now.
+        self.renew_home();
+    }
+
+    /// Home as YouTube has it now, when the one kept is [`HOME_FRESH`] old.
+    /// Home is kept for the whole run (`App::trim_pages`), so a YTFast that
+    /// runs for days (started with the computer, its window opened in the
+    /// evening) showed the Home of its first minute. Asked as Home is
+    /// opened anew, where it shows from its top: from another page
+    /// (`App::navigate`), or as a window opens on it (`App::attach`). Never
+    /// on the way back to it, which returns to where it was left, nor by
+    /// itself. What Home showed stays until the new one arrives; one
+    /// request, as YouTube Music's own makes each time Home is opened.
+    fn renew_home(&mut self) {
+        let old = self
+            .home_new_until
+            .is_some_and(|until| Instant::now() >= until);
+        if old
+            && self.route == Route::Home
+            && matches!(self.auth, Auth::SignedIn { .. })
+            && matches!(self.pages.get(&Route::Home), Some(Loadable::Ready(_)))
+        {
+            // Asked once: the answer, or half an hour, sets the next.
+            self.home_new_until = Some(Instant::now() + HOME_FRESH);
+            self.refresh(Route::Home);
+        }
     }
 
     /// The app around a backend and a player already started (stand-ins,
@@ -1536,6 +1567,7 @@ impl App {
             like_before: HashMap::new(),
             window_checked: false,
             page_loads: HashMap::new(),
+            home_new_until: None,
             more_results: HashMap::new(),
             loads: 0,
             suggesting: String::new(),
@@ -2232,6 +2264,9 @@ impl App {
                         }
                         Err(message) => Loadable::Failed(message),
                     };
+                    if route == Route::Home && matches!(loaded, Loadable::Ready(_)) {
+                        self.home_new_until = Some(Instant::now() + HOME_FRESH);
+                    }
                     if let Some(slot) = self.pages.get_mut(&route) {
                         *slot = loaded;
                     }
@@ -4175,6 +4210,7 @@ impl App {
         // where it was left).
         self.fresh_page.set(true);
         self.show_current();
+        self.renew_home();
     }
 
     /// The page shown before this one, if any.
@@ -5665,6 +5701,10 @@ fn add_rows(page: &mut Page, tracks: Vec<Track>) {
 /// The most pages kept in memory; one shown again after being let go
 /// loads again.
 const MAX_PAGES: usize = 24;
+
+/// How long Home stays as it was loaded: opened anew after that, it is
+/// loaded again ([`App::renew_home`]).
+const HOME_FRESH: Duration = Duration::from_secs(30 * 60);
 
 /// The most songs whose lyrics (and their translations) are kept.
 const MAX_LYRICS: usize = 30;
@@ -8522,6 +8562,120 @@ mod tests {
         });
         assert_eq!(h.entry().1, "n1");
         assert_eq!(h.app.queue.title.as_deref(), Some("Radar"));
+    }
+
+    /// Home is kept for the whole run, so a YTFast that runs for days
+    /// (started with the computer) showed the Home of its first minute.
+    /// Opened anew half an hour or more after it loaded (from another page,
+    /// or as a window opens on it), Home is asked for again, once, and what
+    /// it showed stays until the answer comes. Not while it is newer, not
+    /// on the way back to it (it keeps its place then), and never by
+    /// itself.
+    #[test]
+    fn an_old_home_is_loaded_again_when_it_is_opened() {
+        fn home_asks(requests: &[Request]) -> Vec<u64> {
+            requests
+                .iter()
+                .filter_map(|r| match r {
+                    Request::Page {
+                        route: Route::Home,
+                        load,
+                        ..
+                    } => Some(*load),
+                    _ => None,
+                })
+                .collect()
+        }
+        fn home(title: &str) -> Page {
+            Page {
+                sections: vec![Section {
+                    title: title.into(),
+                    ..Section::default()
+                }],
+                ..Page::default()
+            }
+        }
+        fn shows(h: &Harness) -> Option<String> {
+            match h.app.pages.get(&Route::Home) {
+                Some(Loadable::Ready(page)) => page.sections.first().map(|s| s.title.clone()),
+                _ => None,
+            }
+        }
+        // Home as if it had arrived half an hour ago (a clock cannot be
+        // set back: the time it stays new until is set to now).
+        let grown_old = || Some(Instant::now());
+        let mut h = Harness::new();
+        h.app.auth = Auth::SignedIn {
+            name: "Listener".into(),
+            handle: None,
+            photo: None,
+        };
+        h.app.load(Route::Home);
+        let first = home_asks(&h.requests());
+        assert_eq!(first.len(), 1);
+        h.answer(Event::Page(Route::Home, first[0], Ok(home("This morning"))));
+        assert!(
+            h.app
+                .home_new_until
+                .is_some_and(|until| until > Instant::now()),
+            "new for a while from when it arrived"
+        );
+
+        // Newer than half an hour: opened from another page, it is as kept.
+        h.act(Action::Navigate(Route::Explore));
+        h.requests();
+        h.act(Action::Navigate(Route::Home));
+        assert!(home_asks(&h.requests()).is_empty(), "still new");
+
+        // Half an hour on: opened from another page, it is asked for again,
+        // once, and shows what it showed until the answer comes.
+        h.app.home_new_until = grown_old();
+        h.act(Action::Navigate(Route::Explore));
+        h.requests();
+        h.act(Action::Navigate(Route::Home));
+        let again = home_asks(&h.requests());
+        assert_eq!(again.len(), 1, "asked for again");
+        assert_eq!(shows(&h).as_deref(), Some("This morning"), "kept meanwhile");
+        h.act(Action::Navigate(Route::Explore));
+        h.act(Action::Navigate(Route::Home));
+        assert!(home_asks(&h.requests()).is_empty(), "asked once");
+        h.answer(Event::Page(Route::Home, again[0], Ok(home("This evening"))));
+        assert_eq!(shows(&h).as_deref(), Some("This evening"));
+
+        // On the way back to it, it keeps its place: not asked for.
+        h.app.home_new_until = grown_old();
+        h.act(Action::Navigate(Route::Explore));
+        h.requests();
+        h.act(Action::Back);
+        assert_eq!(h.app.route, Route::Home);
+        assert!(home_asks(&h.requests()).is_empty(), "Back keeps the page");
+
+        // A window opened on it (YTFast ran on without one): asked for.
+        h.app.renew_home();
+        assert_eq!(home_asks(&h.requests()).len(), 1, "as a window opens");
+
+        // Old, but another page shows: nothing is asked for by itself.
+        h.app.home_new_until = grown_old();
+        h.act(Action::Navigate(Route::Explore));
+        h.requests();
+        h.app.renew_home();
+        h.frame();
+        assert!(home_asks(&h.requests()).is_empty());
+
+        // A refresh that fails keeps what was shown, and is not asked for
+        // again at once.
+        h.act(Action::Navigate(Route::Home));
+        let failed = home_asks(&h.requests());
+        assert_eq!(failed.len(), 1);
+        h.answer(Event::Page(
+            Route::Home,
+            failed[0],
+            Err("no network".into()),
+        ));
+        assert_eq!(shows(&h).as_deref(), Some("This evening"));
+        h.act(Action::Navigate(Route::Explore));
+        h.act(Action::Navigate(Route::Home));
+        assert!(home_asks(&h.requests()).is_empty());
     }
 
     /// A Radar takes some seconds to make. A song started meanwhile, or
@@ -12459,6 +12613,67 @@ mod tests {
             w.settle();
             assert!(named(&w, "Mute").is_none(), "{look:?}: closed");
         }
+        crate::theme::set(Theme::YouTubeMusic);
+    }
+
+    /// The bar for ticked songs stands in the window's middle, as YouTube
+    /// Music's. Where the player bar floats as the dock it stands on the
+    /// dock's middle line (the content's, right of the menu), with the
+    /// menu open and closed: the two are one over the other. (In the
+    /// dock's first build it stood in the window's middle, 114 left of the
+    /// dock's.)
+    #[test]
+    fn the_bar_for_ticked_songs_stands_over_the_dock() {
+        use crate::theme::Theme;
+        // The bar is 396 wide, and its × stands 20 from its left.
+        let middle_of_bar = |w: &Window| w.find("Clear the ticks", 0).left() - 20.0 + 198.0;
+        let in_bar = |w: &Window, name: &str| -> egui::Rect {
+            w.named
+                .iter()
+                .find(|(n, rect)| n == name && rect.top() >= 820.0 - 72.0)
+                .map(|(_, rect)| *rect)
+                .unwrap_or_else(|| panic!("no {name} in the player bar"))
+        };
+        let started = |look: Theme, floating: bool, mini: bool| -> Window {
+            let mut w = Window::new(look);
+            w.h.app.settings.floating_bar = floating;
+            w.h.app.settings.mini_guide = mini;
+            long_home(&mut w);
+            w.h.play(&["a", "b"]);
+            w.h.app.audio.set_status(|status| status.paused = true);
+            w.h.app.selected = vec![song("b")];
+            w.h.frame();
+            w.settle();
+            w
+        };
+        for look in [
+            Theme::Premium,
+            Theme::DynamicBackground,
+            Theme::AppleMusicRefine,
+            Theme::GlassyBlur,
+        ] {
+            for (mini, guide) in [(false, 240.0), (true, 72.0)] {
+                let w = started(look, true, mini);
+                // The content's middle (the page keeps a scroll bar's room).
+                let content = (guide + 1280.0 - crate::theme::SCROLL_BAR) / 2.0;
+                let bar = middle_of_bar(&w);
+                assert!(
+                    (bar - content).abs() < 0.5,
+                    "{look:?}, menu closed {mini}: the bar's middle is {bar}, the content's {content}"
+                );
+                let play = in_bar(&w, "Play");
+                assert!(
+                    (play.center().x - bar).abs() < 0.5,
+                    "{look:?}: over the dock's play button"
+                );
+            }
+            // The switch off: in the window's middle, as YouTube Music's.
+            let w = started(look, false, false);
+            assert!((middle_of_bar(&w) - 640.0).abs() < 0.5, "{look:?}");
+        }
+        // YouTube Music's own look: the window's middle, whatever the switch.
+        let w = started(Theme::YouTubeMusic, true, false);
+        assert!((middle_of_bar(&w) - 640.0).abs() < 0.5);
         crate::theme::set(Theme::YouTubeMusic);
     }
 

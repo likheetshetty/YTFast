@@ -597,7 +597,10 @@ Paolino), as `audio.rs` does.
   what is behind it over its last 40 points, above the dock
   (`dock::fade_above`), instead of being cut on a line. The capsule is the
   look's: Apple Music Refine's glass, Dynamic Background's, Premium's
-  charcoal, each with one edge of light and a shadow.
+  charcoal, each with one edge of light and a shadow. What floats over
+  the player bar stands on the dock's middle line too (`dock::middle`):
+  the bar for ticked songs, which is in the window's middle in YouTube
+  Music's look and with the dock off.
 - A picture keeps its shape (`Thumb::aspect`, from the height YouTube
   gives). A fan's video has no cover, only its video's 16:9 still: song
   rows, Up next and the player page show it whole in their square
@@ -665,6 +668,13 @@ Paolino), as `audio.rs` does.
   `backend::PictureFiles`), decoded again in milliseconds, not
   downloaded again: at 32 MB a long Home's covers were downloaded again
   on every pass, late, which the owner saw as fast scrolls lagging.
+  Home is kept for the whole run. Opened anew half an hour or more after
+  it loaded (from another page, or as a window opens on it), it is loaded
+  again, and what it showed stays until the new one arrives
+  (`App::renew_home`, `HOME_FRESH`): a YTFast that runs for days (started
+  with the computer) showed the Home of its first minute until 1.17.2.
+  Not on the way back to it (Back returns to where it was left), and
+  never by itself.
 - Every page is a header and sections of songs or cards (`read::Page`), so
   one view draws Home, Explore, search, albums, artists and playlists.
 - Radar (the left menu's fourth entry, under Library; G then R): YTFast's
@@ -909,6 +919,10 @@ Paolino), as `audio.rs` does.
     a screen and a half until 11 October 2026, which a fast scroll passed
     before the part came: the same requests, asked sooner), one request
     at a time (`Request::MoreResults`), never by themselves.
+  - Home is loaded again (one request) only as the listener opens it
+    anew, from another page or as a window opens on it, and only when the
+    one kept is half an hour old (`HOME_FRESH` in `app.rs`); never by
+    itself, and not on the way back to it.
   - When the fast way cannot get a player ready, it rests for 15 minutes
     (`REST_AFTER_FAILURE` in `direct.rs`) and yt-dlp finds songs
     meanwhile, rather than trying again for every song.
@@ -2769,6 +2783,35 @@ asked to quit, left its saved window as it was; why it did not save as
 the demo did is not known.) Not yet tested: a window minimised and the
 computer shut down; a real download that breaks off part way; a real Radar made while
 a song is started; the Mac (a minimised window keeps its place there).
+
+Then (14 November 2026, version 1.17.2), the same day, still with GitHub
+suspended (committed on the laptop only): two more things, found while
+every screen of 1.17.1 was looked at with the dock on. One, from the
+review of 13 November (a reader's finding, checked in the code that
+day): Home was loaded once in a run and never again, and the owner's
+copy now runs for days (it starts with the computer, without its
+window). Home is loaded again when it is opened anew half an hour or
+more after it loaded (above, Home; one request, in the list of limits).
+Two: the bar for ticked songs stood in the window's middle, 114 left of
+the dock's middle at 1280 wide; it stands on the dock's middle line now
+(`dock::middle`), with the menu open and closed, and in the window's
+middle as before with the dock off and in YouTube Music's look. Tested
+on the owner's Windows laptop: the unit tests (520, among them Home
+asked for again once when opened from another page after half an hour,
+what it showed kept until the answer, not while it is newer, not on the
+way back, not by itself, and not again at once after an answer that
+failed; and the bar for ticked songs over the dock's play button in each
+of the four looks with the menu open and closed, in the window's middle
+with the switch off and in YouTube Music's look); and the demo out of
+the way: every screen of the five looks pictured with 1.17.1 (22 screens
+each, dark covers) and looked at with the dock on, YouTube Music's own
+look compared with 1.16.0's pictures pixel by pixel (22 pictures: the
+same, but for the song's line a few pixels longer or shorter, as the
+song was paused a moment earlier or later, a text cursor's blink, and
+Settings' new switch), and the bar for ticked songs pictured over the
+dock in the four looks, the menu open and closed. Not yet tested: Home
+loaded again for real, with the owner's account (the demo's Home is the
+same each time); and the Mac.
 
 Where the look still differs from YouTube Music's (the rest is in
 `docs/look/gaps.md`): YouTube Sans is not shipped (Roboto Bold stands in);

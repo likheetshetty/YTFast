@@ -137,8 +137,11 @@ there, not in `App::ui`.
   opens them over the song's words, which in the dock's first build hid
   play). What the dock holds is told by the window's width, never by how
   wide some words are just now (`dock::right_of_play`), or its buttons
-  come and go as the time's digits change. Look at a change to the dock
-  in windows 960, 1000 and 1100 wide too, and with the menu closed.
+  come and go as the time's digits change. What floats over the player
+  bar (the bar for ticked songs) stands on the dock's middle line where
+  the dock is worn (`dock::middle`), or the two stand on two middles.
+  Look at a change to the dock in windows 960, 1000 and 1100 wide too,
+  with the menu closed, and with a song ticked.
   Another part that leaves YouTube Music's place needs the owner's word
   first, and a test of its own.
 - **What each look keeps of its own.** Dynamic Background: the playing
