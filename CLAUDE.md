@@ -197,8 +197,15 @@ there, not in `App::ui`.
   "Restart to update" opens YTFast again; a version put in as YTFast
   quits must not (`update::STAY_CLOSED`, handled in `main` before the
   claim and the log: a run with it never opens a window, claims the slot
-  or makes the log new). Whatever is added to `main` before that line
-  runs in that run too. Try a change to the updater with
+  or makes the log new), and one put in while YTFast runs without a
+  window brings it back without one (`--hidden`,
+  `App::update_while_hidden`). The demo comes back as the demo
+  (`App::relaunch_words`): whatever words the helper starts YTFast with
+  are all the new run knows. Whatever is added to `main` before the
+  `STAY_CLOSED` line runs in that run too. A version goes in by itself
+  only while nothing sounds, and at most three times (`CLOSING_TRIES`):
+  a way that tries again without a count would download and restart for
+  ever when a version cannot go in. Try a change to the updater with
   `tools/update/rehearse.ps1` (AGENTS.md, "Where things can be tested"):
   GitHub gives it nothing to find until a release carries the change.
 - **Give every new button a name** (`response.widget_info`). Screen

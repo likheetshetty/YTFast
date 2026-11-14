@@ -419,10 +419,34 @@ pub fn discard(staged: Staged) {
     }
 }
 
+/// What the helper does with YTFast once the new version is in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reopen {
+    /// Opens it, as "Restart to update" wants.
+    Shown,
+    /// Starts it without its window, as it ran when the version went in
+    /// (as a Mac's login item starts it: `open -g`, with `--hidden`).
+    Hidden,
+    /// Leaves it closed: it was quitting, and nobody asked for it open.
+    No,
+}
+
+impl Reopen {
+    /// The helper's last word for it (none to open YTFast, as every
+    /// helper before 1.15.1 did).
+    fn word(self) -> Option<&'static str> {
+        match self {
+            Self::Shown => None,
+            Self::Hidden => Some(crate::login::HIDDEN),
+            Self::No => Some(crate::update::STAY_CLOSED),
+        }
+    }
+}
+
 /// Starts the helper, which puts `staged` in this app's place once YTFast
-/// has closed (the window closes next) and opens it (`reopen`: not after
-/// an update put in as YTFast quit, when nobody asked for it open).
-pub fn hand_over(staged: &Staged, reopen: bool) -> Result<(), String> {
+/// has closed (the window closes next) and then leaves YTFast as `reopen`
+/// says.
+pub fn hand_over(staged: &Staged, reopen: Reopen) -> Result<(), String> {
     let target = bundle()?;
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let mut helper = Command::new(exe);
@@ -432,8 +456,8 @@ pub fn hand_over(staged: &Staged, reopen: bool) -> Result<(), String> {
         .arg(&target)
         .arg(&staged.app)
         .arg(&staged.version);
-    if !reopen {
-        helper.arg(crate::update::STAY_CLOSED);
+    if let Some(word) = reopen.word() {
+        helper.arg(word);
     }
     helper
         .spawn()
@@ -442,26 +466,30 @@ pub fn hand_over(staged: &Staged, reopen: bool) -> Result<(), String> {
 }
 
 /// What the helper was started with: YTFast's process, the app, the new
-/// app and its version, and whether YTFast stays closed afterwards (a last
-/// word, [`crate::update::STAY_CLOSED`]). `None` for anything else.
-fn finish_args(args: &[String]) -> Option<([&String; 4], bool)> {
-    let (args, stay_closed) = match args.split_last() {
-        Some((last, before)) if last == crate::update::STAY_CLOSED => (before, true),
-        _ => (args, false),
+/// app and its version, and what YTFast is to be afterwards (a last word,
+/// [`Reopen::word`]; none opens it). `None` for anything else.
+fn finish_args(args: &[String]) -> Option<([&String; 4], Reopen)> {
+    let (args, reopen) = match args.split_last() {
+        Some((last, before)) if Reopen::No.word() == Some(last.as_str()) => (before, Reopen::No),
+        Some((last, before)) if Reopen::Hidden.word() == Some(last.as_str()) => {
+            (before, Reopen::Hidden)
+        }
+        _ => (args, Reopen::Shown),
     };
     let [pid, target, staged, version] = args else {
         return None;
     };
-    Some(([pid, target, staged, version], stay_closed))
+    Some(([pid, target, staged, version], reopen))
 }
 
-/// `--finish-mac-update <pid> <app> <new app> <version> [--stay-closed]`:
-/// the helper's work. Waits for YTFast (`pid`) to close, puts the new app
-/// in the old one's place (the old one back if that fails), leaves the
-/// result for the next start, and opens YTFast, unless it is to stay
-/// closed. Its exit code says whether it worked.
+/// `--finish-mac-update <pid> <app> <new app> <version> [--stay-closed |
+/// --hidden]`: the helper's work. Waits for YTFast (`pid`) to close, puts
+/// the new app in the old one's place (the old one back if that fails),
+/// leaves the result for the next start, and opens YTFast: shown, without
+/// its window, or not at all ([`Reopen`]). Its exit code says whether it
+/// worked.
 pub fn finish(args: &[String]) -> i32 {
-    let Some(([pid, target, staged, version], stay_closed)) = finish_args(args) else {
+    let Some(([pid, target, staged, version], reopen)) = finish_args(args) else {
         return 2;
     };
     let (target, staged) = (PathBuf::from(target), PathBuf::from(staged));
@@ -484,10 +512,22 @@ pub fn finish(args: &[String]) -> i32 {
         let _ = fs::create_dir_all(&folder);
         let _ = fs::write(folder.join("result.txt"), &said);
     }
-    // The new version, or the old one again; not when YTFast was quitting
-    // (the next start says what happened).
-    if !stay_closed {
-        let _ = Command::new("/usr/bin/open").arg(&target).status();
+    // The new version, or the old one again, as YTFast was: open, running
+    // without its window, or closed (the next start says what happened).
+    match reopen {
+        Reopen::Shown => {
+            let _ = Command::new("/usr/bin/open").arg(&target).status();
+        }
+        Reopen::Hidden => {
+            let _ = Command::new("/usr/bin/open")
+                .arg("-g")
+                .arg("-a")
+                .arg(&target)
+                .arg("--args")
+                .arg(crate::login::HIDDEN)
+                .status();
+        }
+        Reopen::No => {}
     }
     i32::from(result.is_err())
 }
@@ -621,23 +661,30 @@ mod tests {
     }
 
     /// The helper's last word says that YTFast stays closed (an update put
-    /// in as YTFast quit); without it, YTFast opens again, as "Restart to
+    /// in as YTFast quit) or comes back without its window (one put in
+    /// while it ran so); without it, YTFast opens again, as "Restart to
     /// update" wants. Anything else is no helper's work.
     #[test]
     fn the_helper_hears_whether_ytfast_stays_closed() {
         let words = |list: &[&str]| -> Vec<String> { list.iter().map(|s| s.to_string()).collect() };
         let restart = words(&["41", "/Applications/YTFast.app", "/tmp/new.app", "1.16.0"]);
-        let (given, stay_closed) = finish_args(&restart).unwrap();
+        let (given, reopen) = finish_args(&restart).unwrap();
         assert_eq!(
             given.map(String::as_str),
             restart.iter().map(String::as_str).collect::<Vec<_>>()[..]
         );
-        assert!(!stay_closed);
-        let mut quitting = restart.clone();
-        quitting.push(crate::update::STAY_CLOSED.to_string());
-        let (given, stay_closed) = finish_args(&quitting).unwrap();
-        assert_eq!(given[3], "1.16.0");
-        assert!(stay_closed);
+        assert_eq!(reopen, Reopen::Shown);
+        // Each way's own word, as `hand_over` gives it to the helper.
+        for way in [Reopen::No, Reopen::Hidden] {
+            let mut with_word = restart.clone();
+            with_word.push(way.word().unwrap().to_string());
+            let (given, reopen) = finish_args(&with_word).unwrap();
+            assert_eq!(given[3], "1.16.0");
+            assert_eq!(reopen, way);
+        }
+        assert_eq!(Reopen::No.word(), Some(crate::update::STAY_CLOSED));
+        assert_eq!(Reopen::Hidden.word(), Some(crate::login::HIDDEN));
+        assert_eq!(Reopen::Shown.word(), None);
         assert!(finish_args(&restart[..3]).is_none());
         assert!(finish_args(&words(&["1", "2", "3", "4", "5"])).is_none());
         assert!(finish_args(&[]).is_none());

@@ -868,6 +868,14 @@ pub struct App {
     hide_intent: bool,
     /// A window is wanted (the icon, the Dock, another launch).
     wants_show: bool,
+    /// Since when YTFast has rested without a window (no song sounding):
+    /// a version that is ready goes in once that has lasted
+    /// ([`App::update_while_hidden`]).
+    rests_since: Option<Instant>,
+    /// A version was handed over while YTFast ran without a window: asked
+    /// once in a run (one tried too often stays ready, and is not asked
+    /// for again).
+    hidden_update_asked: bool,
     /// YTFast is quitting: the icon's Quit, the close question's Yes, an
     /// update, or with "Keep playing when closed" off, the window's close.
     quit_requested: bool,
@@ -1270,6 +1278,8 @@ impl App {
             window_open: true,
             hide_intent: false,
             wants_show: false,
+            rests_since: None,
+            hidden_update_asked: false,
             quit_requested: false,
             asked: std::sync::Arc::default(),
             store: None,
@@ -4418,7 +4428,7 @@ impl App {
             }
             Action::RestartToUpdate => {
                 if let Some(updates) = &self.updates {
-                    updates.restart();
+                    updates.restart(self.relaunch_words(false));
                 }
             }
             Action::ShowUpdate => {
@@ -5052,8 +5062,78 @@ impl App {
         self.fullscreen_wanted = None;
         *self.dialog.get_mut() = None;
         *self.pointed.get_mut() = None;
+        // Whoever closed the window may be back at once: the rest that
+        // lets an update in starts now.
+        self.rests_since = None;
         // eframe saved everything as the window closed.
         self.saved_headless = Some((Instant::now(), Vec::new()));
+    }
+
+    /// The words YTFast is started with again after an update, so that it
+    /// comes back as it was: the demo as the demo (without `--demo` the
+    /// helper would open the real YTFast in its place), and a YTFast
+    /// without a window without one.
+    fn relaunch_words(&self, hidden: bool) -> Vec<String> {
+        let mut words = Vec::new();
+        if self.demo {
+            words.push("--demo".to_string());
+        }
+        if hidden {
+            words.push(crate::login::HIDDEN.to_string());
+        }
+        words
+    }
+
+    /// Nothing sounds, and nothing is about to: no song, the one YTFast
+    /// was left on, one that failed, or one paused (kept at its second
+    /// through a restart, as through any quit: [`LeftOff`]).
+    fn rests(&self) -> bool {
+        match self.playback.state {
+            PlayState::Idle | PlayState::LeftOff | PlayState::Failed(_) => true,
+            PlayState::Playing => self.audio_status.paused,
+            PlayState::Preparing | PlayState::WaitingForMore => false,
+        }
+    }
+
+    /// YTFast runs without a window (started with the computer, or its
+    /// window closed with "Keep playing when closed" on). Such a copy
+    /// never quits, so a version downloaded would never go in as it quits.
+    /// Once it has rested for a while (`Updates::quiet`: no window, no
+    /// song sounding), the version is handed to the updater's helper;
+    /// YTFast ends when the helper watches, and the new version comes back
+    /// without a window, the queue where it was. Asked once in a run.
+    /// Returns how long until the version may go in, for the wait between
+    /// two looks without a window (`now`: the moment of this look).
+    fn update_while_hidden(&mut self, now: Instant) -> Option<Duration> {
+        use crate::update::State;
+        let state = self.updates.as_ref().map(crate::update::Updates::state)?;
+        // The helper watches: YTFast ends, for it to put the version in.
+        if state == State::Restarting {
+            if !self.restarting {
+                self.restarting = true;
+                self.quit_requested = true;
+            }
+            return None;
+        }
+        if self.window_open || self.wants_show || self.quit_requested || !self.rests() {
+            self.rests_since = None;
+            return None;
+        }
+        let since = *self.rests_since.get_or_insert(now);
+        if self.hidden_update_asked || !matches!(state, State::Ready { .. }) {
+            return None;
+        }
+        let quiet = self.updates.as_ref().map(crate::update::Updates::quiet)?;
+        let rested = now.saturating_duration_since(since);
+        if rested < quiet {
+            return Some(quiet - rested);
+        }
+        self.hidden_update_asked = true;
+        let words = self.relaunch_words(true);
+        if let Some(updates) = &self.updates {
+            updates.restart_hidden(words);
+        }
+        None
     }
 
     /// With no window open, eframe saves nothing: the settings and the
@@ -5560,6 +5640,9 @@ impl fastframe_shell::Resident for App {
         use fastframe_shell::Headless;
         self.background(ctx);
         self.save_headless(false);
+        // A version that is ready goes in while YTFast rests so; until it
+        // may, the wait ends when it may.
+        let update_in = self.update_while_hidden(Instant::now());
         if self.quit_requested {
             Headless::Quit
         } else if self.wants_show {
@@ -5567,7 +5650,7 @@ impl fastframe_shell::Resident for App {
         } else if self.playback.state == PlayState::Playing && !self.audio_status.paused {
             Headless::WaitFor(HEADLESS_PLAYING)
         } else {
-            Headless::WaitFor(Duration::MAX)
+            Headless::WaitFor(update_in.unwrap_or(Duration::MAX))
         }
     }
 
@@ -9245,7 +9328,162 @@ mod tests {
             h.app.updates = Some(updates);
             App::shutdown(&mut h.app);
             h.app.updates = None;
-            assert_eq!(answering.join().unwrap(), told, "{state:?}");
+            assert_eq!(
+                answering.join().unwrap(),
+                vec!["closing"; told],
+                "{state:?}"
+            );
+        }
+    }
+
+    /// A YTFast without a window never quits, so a version that is ready
+    /// would never go in as it quits: it goes in while YTFast rests, with
+    /// no window and no song sounding for the updater's quiet time. It is
+    /// asked for once, with the words that bring YTFast back without a
+    /// window (the demo's own too), and YTFast ends once the helper
+    /// watches. A paused song rests; a window open or wanted, a song
+    /// sounding or being got ready, do not, and the rest starts over.
+    #[test]
+    fn a_ytfast_without_a_window_updates_while_it_rests() {
+        use crate::update::{State, Updates};
+        let ready = || State::Ready {
+            version: "9.9.9".into(),
+        };
+        // Without a window, as after a start with the computer.
+        let hidden = |state: State| {
+            let mut h = Harness::new();
+            let (updates, answering) = Updates::for_tests(state);
+            h.app.updates = Some(updates);
+            App::window_gone(&mut h.app);
+            (h, answering)
+        };
+        let told = |mut h: Harness, answering: std::thread::JoinHandle<Vec<String>>| {
+            h.app.updates = None;
+            answering.join().unwrap()
+        };
+        let start = Instant::now();
+
+        let (mut h, answering) = hidden(ready());
+        let quiet = h.app.updates.as_ref().unwrap().quiet();
+        assert!(quiet >= Duration::from_secs(60), "a moment is not a rest");
+        // The rest starts at the first look, and the wait is what is left.
+        assert_eq!(h.app.update_while_hidden(start), Some(quiet));
+        assert_eq!(
+            h.app.update_while_hidden(start + quiet / 4),
+            Some(quiet - quiet / 4)
+        );
+        assert!(!h.app.hidden_update_asked);
+        // Rested long enough: handed over, once.
+        assert_eq!(h.app.update_while_hidden(start + quiet), None);
+        assert_eq!(h.app.update_while_hidden(start + quiet * 2), None);
+        assert!(!h.app.quit_requested, "not before the helper watches");
+        // The helper watches: YTFast ends.
+        let since = Instant::now();
+        while h.app.updates.as_ref().unwrap().state() != State::Restarting {
+            assert!(since.elapsed() < Duration::from_secs(5), "never restarting");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(h.app.update_while_hidden(start + quiet * 3), None);
+        assert!(h.app.quit_requested && h.app.restarting);
+        assert_eq!(told(h, answering), ["restart hidden --hidden"]);
+
+        // The demo comes back as the demo.
+        let (mut h, answering) = hidden(ready());
+        h.app.demo = true;
+        h.app.update_while_hidden(start);
+        h.app.update_while_hidden(start + quiet);
+        assert_eq!(told(h, answering), ["restart hidden --demo --hidden"]);
+
+        // A window open, or wanted: never, and the rest starts over when
+        // it has gone.
+        let (mut h, answering) = hidden(ready());
+        h.app.window_open = true;
+        assert_eq!(h.app.update_while_hidden(start), None);
+        assert_eq!(h.app.update_while_hidden(start + quiet * 2), None);
+        h.app.window_open = false;
+        h.app.wants_show = true;
+        assert_eq!(h.app.update_while_hidden(start + quiet * 4), None);
+        h.app.wants_show = false;
+        assert_eq!(h.app.update_while_hidden(start + quiet * 5), Some(quiet));
+        assert!(told(h, answering).is_empty());
+
+        // A song being got ready, then sounding: never. Paused, it rests
+        // from then on.
+        let (mut h, answering) = hidden(ready());
+        h.act(Action::PlayTracks {
+            tracks: vec![song("a"), song("b")],
+            start: 0,
+            source: None,
+        });
+        assert_eq!(h.app.playback.state, PlayState::Preparing);
+        assert_eq!(h.app.update_while_hidden(start), None);
+        h.ready();
+        assert_eq!(h.app.playback.state, PlayState::Playing);
+        assert_eq!(h.app.update_while_hidden(start + quiet * 2), None);
+        h.app.audio.set_status(|s| s.paused = true);
+        h.frame();
+        assert_eq!(h.app.update_while_hidden(start + quiet * 3), Some(quiet));
+        assert_eq!(h.app.update_while_hidden(start + quiet * 4), None);
+        assert_eq!(told(h, answering), ["restart hidden --hidden"]);
+
+        // Nothing is ready: the rest alone asks for nothing.
+        for state in [
+            State::UpToDate,
+            State::Downloading {
+                version: "9.9.9".into(),
+                received: 1,
+                total: 2,
+            },
+        ] {
+            let (mut h, answering) = hidden(state);
+            assert_eq!(h.app.update_while_hidden(start), None);
+            assert_eq!(h.app.update_while_hidden(start + quiet * 2), None);
+            assert!(told(h, answering).is_empty());
+        }
+    }
+
+    /// Between two looks without a window YTFast sleeps until something
+    /// wakes it; with a version ready it wakes when the version may go in.
+    /// And "Restart to update" starts the demo again as the demo.
+    #[test]
+    fn a_ytfast_without_a_window_wakes_when_the_update_may_go_in() {
+        use crate::update::{State, Updates};
+        use fastframe_shell::{Headless, Resident};
+        let mut h = Harness::new();
+        let (updates, answering) = Updates::for_tests(State::Ready {
+            version: "9.9.9".into(),
+        });
+        let quiet = updates.quiet();
+        h.app.updates = Some(updates);
+        App::window_gone(&mut h.app);
+        let ctx = h.ctx.clone();
+        match Resident::headless_frame(&mut h.app, &ctx) {
+            Headless::WaitFor(wait) => {
+                assert!(
+                    wait <= quiet && wait > quiet - Duration::from_secs(5),
+                    "{wait:?}"
+                );
+            }
+            _ => panic!("it should wait for the rest to last"),
+        }
+        // With nothing ready it sleeps until woken.
+        h.app.updates = None;
+        assert!(answering.join().unwrap().is_empty());
+        assert!(matches!(
+            Resident::headless_frame(&mut h.app, &ctx),
+            Headless::WaitFor(Duration::MAX)
+        ));
+
+        for (demo, words) in [(false, "restart"), (true, "restart --demo")] {
+            let mut h = Harness::new();
+            h.app.demo = demo;
+            let (updates, answering) = Updates::for_tests(State::Ready {
+                version: "9.9.9".into(),
+            });
+            h.app.updates = Some(updates);
+            h.act(Action::RestartToUpdate);
+            h.app.updates = None;
+            assert_eq!(answering.join().unwrap(), [words]);
         }
     }
 

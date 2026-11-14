@@ -717,14 +717,26 @@ Paolino), as `audio.rs` does.
   never to be renamed: two versions share it): that run tells the helper
   that it works and ends in `main`, before the claim and the log, with no
   window, as nobody asked for one; the old version, started again when
-  the new one could not go in, ends there too. One version is tried so
-  three times (`update-on-close.txt` in the cache folder counts them),
+  the new one could not go in, ends there too. A copy that never quits
+  (started with the computer, or its window closed with "Keep playing
+  when closed" on, until the computer is shut down) gets it while it
+  rests, from 1.15.2: with no window for ten minutes
+  (`update::HIDDEN_QUIET`) and no song sounding (one paused rests too;
+  one being got ready does not), it hands the version to the helper and
+  ends, and the helper starts the new version with `--hidden`: it comes
+  back without a window, its queue where it was, paused
+  (`App::update_while_hidden`, asked once in a run from
+  `Resident::headless_frame`, which wakes when the rest has lasted;
+  `Updates::restart_hidden`). YTFast is away for about a second then
+  (its icon by the clock, the media keys). A Mac's helper is told
+  `--hidden` and opens the app as its login item does (`open -g`). After
+  any update YTFast comes back as it was: the demo as the demo
+  (`App::relaunch_words`). One version is tried by itself three times in
+  all, both ways counted (`update-on-close.txt` in the cache folder),
   then only "Restart to update" installs it, which says what went wrong.
   The next start says once "YTFast was updated to ..." (held until the
   signed-in page shows, `App::say_at_start`: a notice is drawn only
-  there), or writes in the log that the version is not in. A copy that
-  never quits (kept by the clock until the computer is shut down) still
-  needs "Restart to update". A click on YTFast in the second or two
+  there), or writes in the log that the version is not in. A click on YTFast in the second or two
   after it quit, while a version goes in, opens nothing or the old
   version, whose running makes that try fail; the next quit tries again
   (not tried: read from the helper's and the installer's code).
@@ -1044,16 +1056,22 @@ Paolino), as `audio.rs` does.
   from a feed on the computer (`Updates::rehearsal`:
   `YTFAST_UPDATE_REHEARSAL` and `YTFAST_UPDATE_REHEARSAL_KEY`; a release
   build knows neither), made by `ytfast-release` and signed with a key
-  made for that run, never the release key. The script runs the demo out
-  of the way, lets it find, download and check the version, asks it to
-  quit, and says what happened: the program in the folder, the helper's
-  last word, that nothing of it still runs and that no window showed,
-  and that the next start runs the new version and says so. It rehearses
-  a portable copy only: an installed copy updates by the next release's
-  installer, which must not be run there (it would take the place of the
-  YTFast installed: the same `AppId`). Never press "Restart to update"
-  in such a demo: the helper would start the new version without
-  `--demo`, as the real YTFast, on the screen.
+  made for that run, never the release key. The script lets the demo
+  find, download and check the version, then has it go in one of three
+  ways (`-Way`): as the demo, out of the way, is asked to quit (`Quit`);
+  while the demo runs without a window and rests (`Hidden`, five seconds
+  there, not ten minutes); or by its "Restart to update" (`Restart`).
+  It says what happened: the program in the folder, the helper's last
+  word and the words it started the new version with, whether YTFast is
+  left as it should be (closed, running without a window, open out of
+  the way), and that no window was on a screen (one there ends the
+  rehearsal at once). `-TriesSpent` rehearses a version tried three
+  times already: nothing may go in by itself. It rehearses a portable
+  copy only: an installed copy updates by the next release's installer,
+  which must not be run there (it would take the place of the YTFast
+  installed: the same `AppId`). A build before 1.15.2 must never be
+  given "Restart to update" in such a demo: its helper starts the new
+  version without `--demo`, as the real YTFast, on the screen.
 - On the owner's Mac, build and install with
   `packaging/macos/install.sh`. It puts YTFast in Applications, signed
   with that Mac's own fixed signature ("YTFast Local Signing", kept in the
@@ -2438,6 +2456,38 @@ silently by the same helper: only a real release can show it, and
 GitHub gives none now); the Mac (its helper's new word is compiled and
 its reading tested, no more); a real download that fails under a song
 started partway.
+
+Then (14 November 2026, version 1.15.2), at the owner's word ("Yes,
+build it"), still with GitHub suspended (committed on the laptop only):
+a YTFast that never quits gets its updates too (above, Updates). The
+owner's copy is one: it starts with the computer, without its window
+(seen that morning: Windows up at 09:06, YTFast 1.15.1 running hidden
+from 09:09, by the Run list's `--hidden`), and on a day its window is
+never opened and closed it never quits. Such a copy hands a version that
+is ready to the helper once it has rested ten minutes with no window and
+no song sounding, ends, and comes back without a window. "Restart to
+update" now starts the demo again as the demo (it started the real
+YTFast in a demo's place, which no rehearsal could risk). Tested on the
+owner's Windows laptop: the unit tests (494, among them a YTFast without
+a window asking once after its rest, with the words that bring it back
+so, never with a window open or wanted, a song sounding or being got
+ready, or nothing ready, a paused song resting, the rest starting over,
+YTFast ending once the helper watches, the wait between two looks ending
+when the version may go in, and the Mac helper's three last words); and
+the updater rehearsed four ways with `tools/update/rehearse.ps1`, debug
+builds at 1.15.2 and a test version 1.15.99, as a portable copy, no
+window on a screen at any time: without a window (found, downloaded and
+checked, handed over after its rest, the helper watching 1.4 s later and
+the new version up 1.0 s after that, started with `--demo --hidden`,
+running again without a window, its log saying that it was updated);
+with its three tries used (nothing handed over, resting or quitting, the
+old program kept, the log saying why); as it quit (as in 1.15.1); and by
+"Restart to update" (started with `--demo`, its window open again out of
+the way). Not yet tested: an installed copy, which is what the owner has
+(only a real release can show it); a Mac (its helper's `open -g` is the
+login item's, never tried); a media key pressed in the second YTFast is
+away; a paused song played again by a media key after such an update
+(it is kept as the song YTFast was left on).
 
 Where the look still differs from YouTube Music's (the rest is in
 `docs/look/gaps.md`): YouTube Sans is not shipped (Roboto Bold stands in);

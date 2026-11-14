@@ -16,9 +16,13 @@
 //! As YTFast quits, a version that is ready is therefore handed to the
 //! helper too ([`Updates::closing`]), which starts the new version with
 //! [`STAY_CLOSED`]: that run tells the helper that it works and ends,
-//! with no window, as nobody asked for one. One version is tried that way
-//! at most [`CLOSING_TRIES`] times; after that only "Restart to update"
-//! installs it, which says what went wrong.
+//! with no window, as nobody asked for one. And a YTFast that never quits
+//! (it runs on without a window until the computer is shut down) gets it
+//! while it rests: no window for [`HIDDEN_QUIET`] and nothing sounding
+//! ([`Updates::restart_hidden`], asked by `App::update_while_hidden`); it
+//! comes back without a window, its queue where it was. One version is
+//! tried in these two ways at most [`CLOSING_TRIES`] times in all; after
+//! that only "Restart to update" installs it, which says what went wrong.
 //!
 //! On Windows any copy can update itself. One installed by the installer
 //! (`packaging/windows/ytfast.iss`, which puts `ytfast-installer.txt` beside
@@ -78,10 +82,18 @@ const GLANCE: Duration = Duration::from_secs(5 * 60);
 /// an update over and the version started with this word are two versions.
 pub const STAY_CLOSED: &str = "--stay-closed";
 
-/// How often one version is tried as YTFast quits. A try that fails says
-/// nothing to the listener (YTFast is closed), so after these only
-/// "Restart to update" installs that version, which says what went wrong.
+/// How often one version is tried by itself: as YTFast quits, or while
+/// it runs without a window. A try that fails says nothing to the listener
+/// (no window is open), and one made while YTFast runs on would be made
+/// again and again, each with its download; so after these only "Restart
+/// to update" installs that version, which says what went wrong.
 const CLOSING_TRIES: u32 = 3;
+
+/// How long YTFast must have run without a window, nothing sounding,
+/// before a version that is ready goes in by itself: whoever closed the
+/// window or paused a song a moment ago may be back at once, and for the
+/// few seconds it takes YTFast is not there (its icon, the media keys).
+const HIDDEN_QUIET: Duration = Duration::from_secs(10 * 60);
 
 /// How long YTFast waits, as it ends, for the helper to say that it
 /// watches: the helper is a copy of this program, made and started first
@@ -151,7 +163,12 @@ pub enum State {
 enum Command {
     Check,
     Install,
-    Restart,
+    /// "Restart to update": the helper starts the new version with these
+    /// words (the demo's, in the demo).
+    Restart(Vec<String>),
+    /// A version put in while YTFast runs without a window: the helper
+    /// starts the new version with these words, which keep it so.
+    RestartHidden(Vec<String>),
     /// YTFast is quitting: a version that is ready is handed to the
     /// helper, and the sender hears once the helper watches (or nothing
     /// was ready).
@@ -182,7 +199,8 @@ struct Feed {
     source: Source,
     /// The first look after starting.
     first_look: Duration,
-    /// The file that counts the tries as YTFast quits ([`note_closing_try`]).
+    /// The file that counts a version's tries by itself
+    /// ([`note_closing_try`]).
     tries: Option<PathBuf>,
 }
 
@@ -191,6 +209,19 @@ pub struct Updates {
     commands: Sender<Command>,
     state: Arc<Mutex<State>>,
     automatic: Arc<AtomicBool>,
+    /// How long YTFast rests without a window before a version that is
+    /// ready goes in ([`HIDDEN_QUIET`]; a rehearsal's is seconds).
+    quiet: Duration,
+}
+
+/// What YTFast is to be once the helper has put a version in.
+enum After {
+    /// Open, as "Restart to update" wants; started with these words.
+    Open(Vec<String>),
+    /// Running without a window, as it was; started with these words.
+    Hidden(Vec<String>),
+    /// Closed, as the listener left it.
+    Closed,
 }
 
 impl Updates {
@@ -204,7 +235,7 @@ impl Updates {
             first_look: FIRST_LOOK,
             tries: closing_tries_file(false),
         };
-        Self::start_with(feed, automatic, wake)
+        Self::start_with(feed, automatic, HIDDEN_QUIET, wake)
     }
 
     /// The updater rehearsed without GitHub, in a debug build's demo: with
@@ -212,8 +243,9 @@ impl Updates {
     /// (`http://127.0.0.1:<port>`, fastframe-update's local source) and
     /// `YTFAST_UPDATE_REHEARSAL_KEY` the public key its checksums are
     /// signed with, the demo looks there two seconds after it starts,
-    /// downloads, checks and installs as YTFast does. For trying the whole
-    /// path on one computer before a release carries it
+    /// downloads, checks and installs as YTFast does (without a window, it
+    /// rests five seconds before a version goes in, not ten minutes). For
+    /// trying the whole path on one computer before a release carries it
     /// (`tools/update/rehearse.ps1`). Never in a release build: these two
     /// words would let anyone who can set them choose what is installed.
     #[cfg(debug_assertions)]
@@ -238,10 +270,15 @@ impl Updates {
             first_look: Duration::from_secs(2),
             tries: closing_tries_file(true),
         };
-        Some(Self::start_with(feed, true, wake))
+        Some(Self::start_with(feed, true, Duration::from_secs(5), wake))
     }
 
-    fn start_with(feed: Feed, automatic: bool, wake: impl Fn() + Send + 'static) -> Self {
+    fn start_with(
+        feed: Feed,
+        automatic: bool,
+        quiet: Duration,
+        wake: impl Fn() + Send + 'static,
+    ) -> Self {
         let (commands, receiver) = mpsc::channel();
         let state = Arc::new(Mutex::new(State::Idle));
         let automatic = Arc::new(AtomicBool::new(automatic));
@@ -266,6 +303,7 @@ impl Updates {
             commands,
             state,
             automatic,
+            quiet,
         }
     }
 
@@ -278,6 +316,7 @@ impl Updates {
             commands,
             state: Arc::new(Mutex::new(state)),
             automatic: Arc::new(AtomicBool::new(true)),
+            quiet: HIDDEN_QUIET,
         }
     }
 
@@ -299,9 +338,26 @@ impl Updates {
     }
 
     /// Hands the downloaded version to the helper; the window then closes
-    /// (`State::Restarting`), and the new version opens.
-    pub fn restart(&self) {
-        let _ = self.commands.send(Command::Restart);
+    /// (`State::Restarting`), and the new version opens, started with
+    /// `words` (the demo's `--demo`: without it the helper would open the
+    /// real YTFast in the demo's place).
+    pub fn restart(&self, words: Vec<String>) {
+        let _ = self.commands.send(Command::Restart(words));
+    }
+
+    /// How long YTFast rests without a window before a version that is
+    /// ready goes in by itself.
+    pub fn quiet(&self) -> Duration {
+        self.quiet
+    }
+
+    /// YTFast runs without a window and rests: the downloaded version is
+    /// handed to the helper, YTFast then ends (`State::Restarting`), and
+    /// the new version is started with `words`, which keep it without a
+    /// window. Nothing happens once this version was tried
+    /// [`CLOSING_TRIES`] times: it stays ready for "Restart to update".
+    pub fn restart_hidden(&self, words: Vec<String>) {
+        let _ = self.commands.send(Command::RestartHidden(words));
     }
 
     /// YTFast is quitting: a version downloaded and checked is handed to
@@ -322,25 +378,57 @@ impl Updates {
     }
 
     /// An updater that shows `state` and answers as the thread would, for
-    /// the tests: the handle gives how many times it was told that YTFast
-    /// is quitting, once the updater is let go of.
+    /// the tests: the handle gives what it was told, in words ("closing",
+    /// "restart --demo", "restart hidden --hidden"), once the updater is
+    /// let go of. Told to restart, it says [`State::Restarting`], as the
+    /// thread does once the helper watches.
     #[cfg(test)]
-    pub fn for_tests(state: State) -> (Self, std::thread::JoinHandle<usize>) {
+    pub fn for_tests(state: State) -> (Self, std::thread::JoinHandle<Vec<String>>) {
         let (commands, receiver) = mpsc::channel();
+        let state = Arc::new(Mutex::new(state));
+        let shown = Arc::clone(&state);
         let answering = std::thread::spawn(move || {
-            let mut told = 0;
+            let mut told = Vec::new();
+            let restarting = || {
+                *shown.lock().unwrap_or_else(PoisonError::into_inner) = State::Restarting;
+            };
             while let Ok(command) = receiver.recv() {
-                if let Command::Closing(done) = command {
-                    told += 1;
-                    let _ = done.send(());
+                match command {
+                    Command::Check => told.push("check".to_string()),
+                    Command::Install => told.push("install".to_string()),
+                    Command::Restart(words) => {
+                        told.push(
+                            ["restart".to_string()]
+                                .into_iter()
+                                .chain(words)
+                                .collect::<Vec<_>>()
+                                .join(" "),
+                        );
+                        restarting();
+                    }
+                    Command::RestartHidden(words) => {
+                        told.push(
+                            ["restart hidden".to_string()]
+                                .into_iter()
+                                .chain(words)
+                                .collect::<Vec<_>>()
+                                .join(" "),
+                        );
+                        restarting();
+                    }
+                    Command::Closing(done) => {
+                        told.push("closing".to_string());
+                        let _ = done.send(());
+                    }
                 }
             }
             told
         });
         let updates = Self {
             commands,
-            state: Arc::new(Mutex::new(state)),
+            state,
             automatic: Arc::new(AtomicBool::new(true)),
+            quiet: HIDDEN_QUIET,
         };
         (updates, answering)
     }
@@ -459,16 +547,36 @@ fn run(
                     }
                 }
             }
-            Some(Command::Restart) => {
+            Some(Command::Restart(words)) => {
                 if let Some(ready) = prepared.take() {
-                    let handed = match ready {
-                        Pending::Library(ready) => updater
-                            .handoff(ready, Vec::new())
-                            .map_err(|e| format!("{e:#}")),
-                        Pending::Mac(staged) => crate::update_mac::hand_over(&staged, true),
-                    };
-                    match handed {
+                    match hand_over(&updater, ready, After::Open(words)) {
                         Ok(()) => set(State::Restarting),
+                        Err(e) => {
+                            log::warn!("updates: could not hand over: {e}");
+                            set(State::Failed(
+                                "The new version could not be installed. Try again later.".into(),
+                            ));
+                        }
+                    }
+                }
+            }
+            // YTFast runs without a window and rests: the version goes in
+            // now, and YTFast comes back as it was. Tried too often
+            // already, the version stays ready for "Restart to update".
+            Some(Command::RestartHidden(words)) => {
+                if let Some(ready) = prepared.take() {
+                    let version = ready.version();
+                    if !may_try_by_itself(feed.tries.as_deref(), &version) {
+                        prepared = Some(ready);
+                        continue;
+                    }
+                    match hand_over(&updater, ready, After::Hidden(words)) {
+                        Ok(()) => {
+                            log::warn!(
+                                "updates: YTFast {version} goes in while YTFast rests without a window"
+                            );
+                            set(State::Restarting);
+                        }
                         Err(e) => {
                             log::warn!("updates: could not hand over: {e}");
                             set(State::Failed(
@@ -498,29 +606,56 @@ fn run(
 /// ([`note_closing_try`]).
 fn install_as_closing(updater: &Updater, ready: Pending, tries: Option<&Path>) {
     let version = ready.version();
-    if let Some(file) = tries
-        && !note_closing_try(file, &version)
-    {
-        log::warn!(
-            "updates: YTFast {version} did not go in as YTFast quit, {CLOSING_TRIES} times: \
-             only Restart to update installs it now"
-        );
+    if !may_try_by_itself(tries, &version) {
         return;
     }
-    let handed = match ready {
-        Pending::Library(ready) => updater
-            .handoff(ready, vec![STAY_CLOSED.to_string()])
-            .map_err(|e| format!("{e:#}")),
-        Pending::Mac(staged) => crate::update_mac::hand_over(&staged, false),
-    };
-    match handed {
+    match hand_over(updater, ready, After::Closed) {
         Ok(()) => log::warn!("updates: YTFast {version} goes in now that YTFast quits"),
         Err(e) => log::warn!("updates: YTFast {version} could not be handed over: {e}"),
     }
 }
 
-/// The file that counts the tries as YTFast quits, in YtFast's cache
-/// folder; a rehearsal in the demo keeps one of its own.
+/// Whether `version` may be tried by itself once more (as YTFast quits, or
+/// while it runs without a window), noting the try (`tries`:
+/// [`note_closing_try`]); the log says so when it may not.
+fn may_try_by_itself(tries: Option<&Path>, version: &str) -> bool {
+    let may = tries.is_none_or(|file| note_closing_try(file, version));
+    if !may {
+        log::warn!(
+            "updates: YTFast {version} did not go in by itself, {CLOSING_TRIES} times: \
+             only Restart to update installs it now"
+        );
+    }
+    may
+}
+
+/// Hands a version that is ready to the helper, which puts it in once
+/// YTFast has ended and then leaves YTFast as `after` says.
+fn hand_over(updater: &Updater, ready: Pending, after: After) -> Result<(), String> {
+    match ready {
+        Pending::Library(ready) => {
+            let words = match after {
+                After::Open(words) | After::Hidden(words) => words,
+                After::Closed => vec![STAY_CLOSED.to_string()],
+            };
+            updater.handoff(ready, words).map_err(|e| format!("{e:#}"))
+        }
+        // A Mac's helper is told how to open the app, not with what.
+        Pending::Mac(staged) => {
+            let reopen = match after {
+                After::Open(_) => crate::update_mac::Reopen::Shown,
+                After::Hidden(_) => crate::update_mac::Reopen::Hidden,
+                After::Closed => crate::update_mac::Reopen::No,
+            };
+            crate::update_mac::hand_over(&staged, reopen)
+        }
+    }
+}
+
+/// The file that counts a version's tries by itself (as YTFast quits, or
+/// while it runs without a window), in YtFast's cache folder; a rehearsal
+/// in the demo keeps one of its own. Its name is from 1.15.1, when a
+/// version went in by itself only as YTFast quit.
 fn closing_tries_file(demo: bool) -> Option<PathBuf> {
     let name = if demo {
         "demo-update-on-close.txt"
@@ -530,16 +665,16 @@ fn closing_tries_file(demo: bool) -> Option<PathBuf> {
     directories::ProjectDirs::from("", "", "YtFast").map(|dirs| dirs.cache_dir().join(name))
 }
 
-/// What the file says: the version tried as YTFast quit, and how often.
+/// What the file says: the version tried by itself, and how often.
 fn closing_tries(file: &Path) -> Option<(String, u32)> {
     let text = std::fs::read_to_string(file).ok()?;
     let (version, count) = text.trim().split_once(' ')?;
     Some((version.to_string(), count.parse().ok()?))
 }
 
-/// Notes one more try of `version` as YTFast quits, when it may be tried:
-/// false once it was tried [`CLOSING_TRIES`] times. Another version starts
-/// its own count.
+/// Notes one more try of `version` by itself, when it may be tried: false
+/// once it was tried [`CLOSING_TRIES`] times. Another version starts its
+/// own count.
 fn note_closing_try(file: &Path, version: &str) -> bool {
     let tried = closing_tries(file)
         .filter(|(noted, _)| noted == version)
@@ -553,15 +688,15 @@ fn note_closing_try(file: &Path, version: &str) -> bool {
     true
 }
 
-/// As YTFast starts: when the version tried as YTFast quit is this one (or
-/// an older one), it is in, and the count goes. A newer one did not go in:
+/// As YTFast starts: when the version tried by itself is this one (or an
+/// older one), it is in, and the count goes. A newer one did not go in:
 /// the words for the log (its helper's own are in its folder beside the
 /// program, and go to the log when that folder is removed).
 fn closing_tries_at_start(file: &Path, current: &str) -> Option<String> {
     let (version, count) = closing_tries(file)?;
     if fastframe_update::is_newer(&version, current) {
         return Some(format!(
-            "YTFast {version} was handed over as YTFast quit and is not in \
+            "YTFast {version} was handed over by itself and is not in \
              ({count} of {CLOSING_TRIES} tries)"
         ));
     }
@@ -1019,7 +1154,8 @@ mod tests {
             updates.closing();
             assert!(since.elapsed() < CLOSING_WAIT / 2, "{state:?}");
             drop(updates);
-            assert_eq!(answering.join().unwrap(), told, "{state:?}");
+            let heard = answering.join().unwrap();
+            assert_eq!(heard, vec!["closing"; told], "{state:?}");
         }
         // The demo's updater, which only shows a state, has no thread:
         // quitting waits for nobody.
