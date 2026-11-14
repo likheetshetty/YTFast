@@ -12,6 +12,11 @@ use std::path::PathBuf;
 /// The name eframe keeps the real app's file under (the window's app id).
 pub const APP_ID: &str = "ytfast";
 
+/// The key eframe keeps a window's place and size under (its
+/// `WindowSettings`, as RON text), written each time before it asks the
+/// app to save.
+pub const WINDOW_KEY: &str = "window";
+
 /// The file the settings and the queue are kept in.
 pub struct Store {
     path: PathBuf,
@@ -65,6 +70,11 @@ impl Store {
             .ok()
     }
 
+    /// The text kept under `key`, as it is in the file.
+    pub fn text_of(&self, key: &str) -> Option<String> {
+        self.read().remove(key)
+    }
+
     /// Keeps `values` (each written by [`text`]) in the file, beside what
     /// it holds, the whole file replaced at once (never half written).
     pub fn set(&self, values: &[(&str, String)]) {
@@ -91,6 +101,38 @@ impl Store {
             .and_then(|text| ron::from_str(&text).ok())
             .unwrap_or_default()
     }
+}
+
+/// Whether what eframe kept of a window (`window`: the text under
+/// [`WINDOW_KEY`]) is a minimised window's. Windows keeps a minimised
+/// window far off every screen (at -32000, -32000), as small as its title,
+/// and eframe saves that place and size as they are: a YTFast that quit or
+/// closed so opened small the next time, its own size (and that it was
+/// maximised) forgotten. A Mac keeps a minimised window's place and size.
+pub fn minimised(window: &str) -> bool {
+    /// A point, as egui writes one.
+    #[derive(serde::Deserialize)]
+    struct At {
+        x: f32,
+        y: f32,
+    }
+    /// What is read of eframe's `WindowSettings` (the rest is left).
+    #[derive(serde::Deserialize, Default)]
+    #[serde(default)]
+    struct Saved {
+        inner_position_pixels: Option<At>,
+        outer_position_pixels: Option<At>,
+    }
+    /// No screen is here: Windows' own place for a minimised window is
+    /// -32000.
+    const OFF_EVERY_SCREEN: f32 = -30000.0;
+    let Ok(saved) = ron::from_str::<Saved>(window) else {
+        return false;
+    };
+    [saved.inner_position_pixels, saved.outer_position_pixels]
+        .into_iter()
+        .flatten()
+        .any(|at| at.x <= OFF_EVERY_SCREEN && at.y <= OFF_EVERY_SCREEN)
 }
 
 /// A value as `eframe::set_value` writes it.
@@ -140,6 +182,41 @@ mod tests {
         assert_eq!(store.get::<Option<u32>>("ytfast-queue"), Some(Some(7)));
         let settings: crate::app::Settings = store.get("ytfast").unwrap();
         assert!((settings.volume - 0.8).abs() < f32::EPSILON);
+    }
+
+    /// A minimised window's place is told from a window's on a screen, in
+    /// eframe's own words; what cannot be read is no minimised window's.
+    #[test]
+    fn a_minimised_windows_place_is_told() {
+        // As eframe wrote them on the owner's laptop: maximised (Windows
+        // puts a maximised window's frame 11 outside the screen), and
+        // minimised.
+        let maximised = "(inner_position_pixels:Some((x:0.0,y:0.0)),outer_position_pixels:Some((x:-11.0,y:-11.0)),fullscreen:false,maximized:true,inner_size_points:Some((x:1706.6666,y:1018.6667)),zoom_factor:Some(1.0))";
+        let minimised_one = "(inner_position_pixels:Some((x:-32000.0,y:-31999.0)),outer_position_pixels:Some((x:-32000.0,y:-32000.0)),fullscreen:false,maximized:false,inner_size_points:Some((x:158.0,y:26.0)),zoom_factor:Some(1.0))";
+        assert!(!minimised(maximised));
+        assert!(minimised(minimised_one));
+        // A window on a screen left of the main one, and one with no place
+        // kept (a Mac's first run), are not.
+        assert!(!minimised(
+            "(outer_position_pixels:Some((x:-2560.0,y:-300.0)),inner_size_points:Some((x:1280.0,y:820.0)))"
+        ));
+        assert!(!minimised("(inner_size_points:Some((x:1280.0,y:820.0)))"));
+        assert!(!minimised("()"));
+        assert!(!minimised("not a window"));
+
+        // The text is read from the file as it is.
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("app.ron");
+        let kept: HashMap<String, String> =
+            [(WINDOW_KEY.to_string(), maximised.to_string())].into();
+        std::fs::write(
+            &path,
+            ron::ser::to_string_pretty(&kept, ron::ser::PrettyConfig::default()).unwrap(),
+        )
+        .unwrap();
+        let store = Store::at(path);
+        assert_eq!(store.text_of(WINDOW_KEY).as_deref(), Some(maximised));
+        assert_eq!(store.text_of("missing"), None);
     }
 
     /// The demo's file is read but never written.

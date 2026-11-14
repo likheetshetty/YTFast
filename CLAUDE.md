@@ -329,6 +329,23 @@ there, not in `App::ui`.
   skips `ui` for a minimized window, closed from the taskbar). With no
   window eframe saves nothing: `store.rs` does, only then, never beside
   eframe's own saving.
+- **A minimised window's place is not the window's.** eframe writes the
+  window's place and size (the `window` entry of its file) just before it
+  asks the app to save, as Windows gives them: for a minimised window,
+  -32000 and 158 by 26. A YTFast closed from the taskbar or asked to quit
+  while minimised then opened small, in a corner, its maximised window
+  forgotten. `App::keep_window` (first in `eframe::App::save`) puts back
+  what the window had before; `store::minimised` tells the two apart.
+  Keep it first in `save`. To try it for real, the demo must be on the
+  screen (it keeps its window in `demo-window.ron`; out of the way it
+  keeps none): only with the owner's leave. Minimise it, close it from
+  the taskbar or with `--demo --quit`, and read that file's `window`.
+- **A song that cannot go on waits where it stopped.**
+  `PlayState::Failed` keeps the place in `Playback::start_at`
+  (`App::stopped_at`), as `PlayState::LeftOff` does: the player bar shows
+  it, Play starts there, a jump moves it (`App::waits_for_play`). The
+  player holds nothing of the song meanwhile, so never read
+  `audio_status` for a song in either state.
 - **One YTFast at a time.** A second launch hands its request to the
   first (`instance.rs`) and ends before its log, which would empty the
   first one's. Whatever must run beside YTFast (`--version`, the

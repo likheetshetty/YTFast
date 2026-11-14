@@ -2491,11 +2491,11 @@ and downloads it again at the next start, so it never updates by itself
 (`App::play_tracks`, `Event::MoreRows`); a held J or Shift+N asks for
 the next song at the keyboard's repeat rate, one `player` request each;
 a song started partway (the one left off, a switch to its video) waits
-silent for ever when its download fails (`pending_jump`). Not mended
-yet: Play Radar
-pressed before the first Radar comes replaces whatever was started
-meanwhile, without asking (`station_wanted`); Play after a failure
-starts the song at 0:00; LRCLIB's search result is taken with no check
+silent for ever when its download fails (`pending_jump`). Mended in
+1.17.1 (below): Play Radar pressed before the first Radar comes replaced
+whatever was started meanwhile, without asking (`station_wanted`); Play
+after a failure started the song at 0:00. Not mended yet: LRCLIB's
+search result is taken with no check
 of its title, is preferred to YouTube's own plain words, and then judges
 Musixmatch's, whose artist is never compared; the playlist form reads
 the privacy from YouTube's English words, else Private; uninstalling
@@ -2716,6 +2716,55 @@ song paused (3 in 10 s, as in YouTube Music's own look: the count's own)
 and playing (4.8 a second; 4 before). Not yet tested: by the owner's eye
 and hand, with the owner's account (real covers, long names), and the
 Mac.
+
+Then (14 November 2026, version 1.17.1), the same day, still with GitHub
+suspended (committed on the laptop only): three mends, each with a test
+that fails on the code before. One: a YTFast that quit or was closed
+while its window was minimised opened small the next time, its own size
+and that it was maximised forgotten (seen that day on the owner's copy:
+the maximised window saved as 158 by 26 at -32000; noted first on 8
+October). eframe saves a minimised window's place and size as Windows
+gives them, just before it asks the app to save: the app now keeps in
+their place what the window had before it was minimised
+(`App::keep_window`, `store::minimised`). Updates go in as YTFast quits
+since 1.15.1, and a listener who minimises YTFast and shuts the computer
+down quits it so: this mattered each day. Two, from the review of 13
+November: Play after a failure started the song at 0:00. A song that
+cannot go on (its download broke off, the network away) now waits where
+it stopped; the player bar shows that place with the song's length,
+Play gets the song ready again and starts it there, a jump before Play
+moves where it starts, and that place is what is kept for the next run
+(`App::stopped_at`, `App::waits_for_play`). Three, from the same review:
+Radar's button, pressed before a Radar is made, played the station when
+the Radar arrived whatever had been started meanwhile (a Radar takes
+some seconds to make). The station now plays only when the queue is the
+one it was at the press, with no more songs lined up by hand; else a
+short message says that Radar is ready (`App::station_still_wanted`).
+Tested on the owner's Windows laptop: the unit tests (518, among them
+a window's saved text told minimised or not in eframe's own words, as
+written on that laptop; the saved window kept through saves of a
+minimised one, a moved window's new place taken, and none kept by a run
+that knows only a minimised one; a song stopped 2:10 in shown there,
+started there by Play, again after it failed once more before playing,
+from another place after a jump, and kept for the next run there; and
+the station leaving alone a song started while Radar was made, and
+songs lined up meanwhile, and playing when nothing changed); and the
+window's mend for real, with the demo on the screen for some seconds at a
+time (the owner away, with their leave; the demo keeps its window in
+`demo-window.ron`): closed from the taskbar while minimised, and asked
+to quit while minimised, the build before saved the window as 158 by 26
+at -32000 each time, and its next start opened 1280 by 820 in the
+screen's corner; this build left the saved window as it was each time,
+and opened there. The same with a maximised window, as the owner keeps
+theirs: the build before forgot that it was maximised and opened 1280
+by 820; this build opened maximised again, after a close and after a
+quit while minimised. (Minimised for 40 s with nothing playing, the build
+before saved nothing: eframe saves only as frames are drawn, and as the
+window closes. The installed 1.15.3, minimised for two hours and then
+asked to quit, left its saved window as it was; why it did not save as
+the demo did is not known.) Not yet tested: a window minimised and the
+computer shut down; a real download that breaks off part way; a real Radar made while
+a song is started; the Mac (a minimised window keeps its place there).
 
 Where the look still differs from YouTube Music's (the rest is in
 `docs/look/gaps.md`): YouTube Sans is not shipped (Roboto Bold stands in);

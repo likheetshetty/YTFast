@@ -907,8 +907,10 @@ pub struct App {
     station: Option<StationRun>,
     stations: u64,
     /// Radar's button was pressed before a Radar was made: the station
-    /// plays once one is.
-    station_wanted: bool,
+    /// plays once one is, unless the listener started or lined up
+    /// something else meanwhile. Kept: the queue's generation at the
+    /// press, and how many songs were lined up by hand then.
+    station_wanted: Option<(u64, usize)>,
     /// Songs whose genre was asked for in this run (each once), and
     /// genres that came for songs not yet noted (the song playing).
     genres_asked: HashSet<String>,
@@ -940,6 +942,10 @@ pub struct App {
     /// Where the settings and the queue are saved while no window is open
     /// (eframe saves them while one is); none in the tests.
     store: Option<crate::store::Store>,
+    /// The window's place and size as eframe last saved them while it was
+    /// not minimised (the text under `store::WINDOW_KEY`): kept in the
+    /// place of a minimised window's (`App::keep_window`).
+    window_kept: Option<String>,
     /// What was saved while no window was open, last, and when.
     saved_headless: Option<(Instant, Vec<(&'static str, String)>)>,
     pub settings: Settings,
@@ -1239,6 +1245,11 @@ impl App {
         app.has_tray = tray.as_ref().is_some_and(fastframe_tray::Tray::is_shown);
         app.tray = tray;
         app.asked = asked;
+        // The window as the last run left it, unless that was minimised.
+        app.window_kept = store
+            .as_ref()
+            .and_then(|store| store.text_of(crate::store::WINDOW_KEY))
+            .filter(|window| !crate::store::minimised(window));
         app.store = store;
         app.updates = updates;
         app.receipt = startup.receipt;
@@ -1457,7 +1468,7 @@ impl App {
             stats_counted: RefCell::new(None),
             station: None,
             stations: 0,
-            station_wanted: false,
+            station_wanted: None,
             genres_asked: HashSet::new(),
             genres_waiting: HashMap::new(),
             has_tray: false,
@@ -1472,6 +1483,7 @@ impl App {
             quit_requested: false,
             asked: std::sync::Arc::default(),
             store: None,
+            window_kept: None,
             saved_headless: None,
             settings,
             auth,
@@ -1886,7 +1898,9 @@ impl App {
     /// Where the song playing is, for the seek line and the time: a jump
     /// asked for shows at once, before the player gets there.
     pub fn shown_position(&self) -> f64 {
-        if self.playback.state == PlayState::LeftOff {
+        // Waiting for Play (where YTFast was last closed, or a song that
+        // could not go on): where it will start.
+        if self.waits_for_play() {
             return self.playback.start_at;
         }
         match self.seeking {
@@ -1898,12 +1912,22 @@ impl App {
     /// The song's length for the player bar: the player's, or before it
     /// plays (where YTFast was last closed) its row's.
     pub fn shown_length(&self) -> f64 {
-        match (&self.playback.state, &self.playback.entry) {
-            (PlayState::LeftOff, Some(entry)) => {
+        match &self.playback.entry {
+            Some(entry) if self.waits_for_play() => {
                 entry.track.duration_seconds.map_or(0.0, f64::from)
             }
             _ => self.audio_status.length,
         }
+    }
+
+    /// A song waits for Play where it is to start (`Playback::start_at`):
+    /// the one YTFast was last closed on, or one that could not go on.
+    /// The player holds nothing of it meanwhile.
+    fn waits_for_play(&self) -> bool {
+        matches!(
+            self.playback.state,
+            PlayState::LeftOff | PlayState::Failed(_)
+        )
     }
 
     /// What to save of the queue ([`LeftOff`]): the songs around the one
@@ -2567,7 +2591,7 @@ impl App {
             .as_ref()
             .filter(|r| r.version == radar::RADAR_VERSION);
         let Some(made) = made else {
-            self.station_wanted = true;
+            self.station_wanted = Some((self.queue.generation(), self.queue.lined_up()));
             self.make_radar();
             self.notify("Radar is finding new songs for you\u{2026}");
             return;
@@ -3041,10 +3065,29 @@ impl App {
             message
         };
         self.skipped_in_a_row = 0;
+        // Play starts it again where it stopped (its download broke off
+        // part way), or where it was to start: until 1.17.1, at its start.
+        let stopped_at = self.stopped_at();
         self.finish_report();
         self.audio.send(Command::Stop);
         self.video = None;
+        self.playback.start_at = stopped_at;
         self.playback.state = PlayState::Failed(message);
+    }
+
+    /// Where the song that cannot go on was: the player's place in it while
+    /// it played, else where it was to start (it was still being got ready,
+    /// or waited to start partway).
+    fn stopped_at(&self) -> f64 {
+        let playing = self.playback.entry.as_ref().map(|entry| entry.id);
+        if self.playback.state == PlayState::Playing
+            && playing.is_some()
+            && self.audio_status.entry == playing
+        {
+            self.audio_status.position
+        } else {
+            self.playback.start_at
+        }
     }
 
     fn more_arrived(
@@ -3851,13 +3894,9 @@ impl App {
             PlayState::Preparing if self.playback.start_paused => {
                 self.playback.start_paused = false;
             }
-            PlayState::Failed(_) => {
-                if let Some(entry) = self.playback.entry.clone() {
-                    self.start(entry);
-                }
-            }
-            // The song from where YTFast was last closed: it starts there.
-            PlayState::LeftOff => {
+            // A song that could not go on, and the song from where YTFast
+            // was last closed: each starts where it was.
+            PlayState::Failed(_) | PlayState::LeftOff => {
                 if let Some(entry) = self.playback.entry.clone() {
                     let at = self.playback.start_at;
                     self.start_from(entry, at);
@@ -4060,12 +4099,12 @@ impl App {
                         .extend(missing.iter().map(|t| t.video_id.clone()));
                     self.backend.send(Request::Genres(missing));
                 }
-                if std::mem::take(&mut self.station_wanted) {
+                if self.station_still_wanted() {
                     self.play_radar();
                 }
             }
             Err(message) if self.radar.is_none() => {
-                self.station_wanted = false;
+                self.station_wanted = None;
                 if self.pages.contains_key(&Route::Radar) {
                     self.pages.insert(Route::Radar, Loadable::Failed(message));
                 }
@@ -4073,11 +4112,29 @@ impl App {
             Err(message) => {
                 log::info!("Radar: a new one could not be made: {message}");
                 // The one kept plays.
-                if std::mem::take(&mut self.station_wanted) {
+                if self.station_still_wanted() {
                     self.play_radar_kept();
                 }
             }
         }
+    }
+
+    /// Whether Radar's station, asked for before a Radar was made, plays
+    /// now that one is here (the wish is taken: asked once). Not when the
+    /// listener started another queue meanwhile, or lined more songs up by
+    /// hand: the station would take their place with no question, where
+    /// the button itself asks first (`asks_first`). Radar is said to be
+    /// ready instead. (Until 1.17.1 the station took their place: a Radar
+    /// takes some seconds to make, time enough to start a song.)
+    fn station_still_wanted(&mut self) -> bool {
+        let Some((queue, lined_up)) = self.station_wanted.take() else {
+            return false;
+        };
+        if self.queue.generation() == queue && self.queue.lined_up() <= lined_up {
+            return true;
+        }
+        self.notify("Radar is ready. Press its Play button to start it.");
+        false
     }
 
     /// Radar's station from the Radar kept, whatever made it (a new one
@@ -4272,7 +4329,8 @@ impl App {
             Action::PlayRadar => self.play_radar(),
             Action::StatsPeriod(period) => self.stats_period = period,
             Action::Previous => self.previous(),
-            Action::Seek(to) if self.playback.state == PlayState::LeftOff => {
+            // A jump before Play moves where the song starts.
+            Action::Seek(to) if self.waits_for_play() => {
                 self.playback.start_at = to.max(0.0);
             }
             Action::Seek(to) => {
@@ -5805,6 +5863,7 @@ impl eframe::App for App {
     }
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
+        self.keep_window(storage);
         // What is changed in the demo is not kept: it is for trying things.
         if !self.demo {
             eframe::set_value(storage, "ytfast", self.settings.for_saving());
@@ -5812,6 +5871,30 @@ impl eframe::App for App {
             // (before signing in) is kept as it was.
             let left_off = self.left_off.clone().or_else(|| self.left_off());
             eframe::set_value(storage, LEFT_OFF_KEY, &left_off);
+        }
+    }
+}
+
+impl App {
+    /// eframe has just written the window's place and size (it does before
+    /// it asks the app to save). A minimised window's are Windows' own for
+    /// it, far off every screen and as small as its title: a YTFast that
+    /// quit or was closed while minimised (from the taskbar, by an update,
+    /// as the computer shut down) opened small the next time, its size and
+    /// that it was maximised forgotten. In their place stays what the
+    /// window had before it was minimised; with nothing of the kind known,
+    /// nothing, and the next window opens as a first one does.
+    fn keep_window(&mut self, storage: &mut dyn eframe::Storage) {
+        let key = crate::store::WINDOW_KEY;
+        let Some(saved) = storage.get_string(key) else {
+            return;
+        };
+        if !crate::store::minimised(&saved) {
+            self.window_kept = Some(saved);
+        } else if let Some(kept) = &self.window_kept {
+            storage.set_string(key, kept.clone());
+        } else {
+            storage.remove_string(key);
         }
     }
 }
@@ -7590,6 +7673,50 @@ mod tests {
         fn flush(&mut self) {}
     }
 
+    /// eframe saves a minimised window's place and size as Windows gives
+    /// them: far off every screen, as small as its title. A YTFast that
+    /// quit or was closed so opened small the next time, its own size (and
+    /// that it was maximised) forgotten. What the window had before it was
+    /// minimised stays in their place; a run that knows nothing of the
+    /// kind keeps none, and the next window opens as a first one does.
+    #[test]
+    fn a_minimised_windows_place_is_not_saved() {
+        const MAXIMISED: &str = "(inner_position_pixels:Some((x:0.0,y:0.0)),outer_position_pixels:Some((x:-11.0,y:-11.0)),fullscreen:false,maximized:true,inner_size_points:Some((x:1706.6666,y:1018.6667)),zoom_factor:Some(1.0))";
+        const MOVED: &str = "(inner_position_pixels:Some((x:200.0,y:150.0)),outer_position_pixels:Some((x:189.0,y:139.0)),fullscreen:false,maximized:false,inner_size_points:Some((x:1280.0,y:820.0)),zoom_factor:Some(1.0))";
+        const MINIMISED: &str = "(inner_position_pixels:Some((x:-32000.0,y:-31999.0)),outer_position_pixels:Some((x:-32000.0,y:-32000.0)),fullscreen:false,maximized:false,inner_size_points:Some((x:158.0,y:26.0)),zoom_factor:Some(1.0))";
+        // As eframe saves: the window's place first, then the app's own.
+        fn save(h: &mut Harness, stored: &mut Stored, window: &str) -> Option<String> {
+            eframe::Storage::set_string(stored, crate::store::WINDOW_KEY, window.to_string());
+            eframe::App::save(&mut h.app, stored);
+            stored.0.get(crate::store::WINDOW_KEY).cloned()
+        }
+        let mut h = Harness::new();
+        let mut stored = Stored::default();
+        assert_eq!(
+            save(&mut h, &mut stored, MAXIMISED).as_deref(),
+            Some(MAXIMISED)
+        );
+        assert_eq!(
+            save(&mut h, &mut stored, MINIMISED).as_deref(),
+            Some(MAXIMISED),
+            "the window as it was before it was minimised"
+        );
+        // Taken out of the taskbar again, moved, and minimised once more:
+        // its new place is the one kept.
+        assert_eq!(save(&mut h, &mut stored, MOVED).as_deref(), Some(MOVED));
+        assert_eq!(save(&mut h, &mut stored, MINIMISED).as_deref(), Some(MOVED));
+        assert_eq!(save(&mut h, &mut stored, MINIMISED).as_deref(), Some(MOVED));
+
+        // A run that knows no place of the window but a minimised one's
+        // keeps none.
+        let mut h = Harness::new();
+        let mut stored = Stored::default();
+        assert_eq!(save(&mut h, &mut stored, MINIMISED), None);
+        // With no window (eframe wrote nothing), nothing is touched.
+        eframe::App::save(&mut h.app, &mut stored);
+        assert_eq!(stored.0.get(crate::store::WINDOW_KEY), None);
+    }
+
     /// The queue is saved beside the settings and read back as it was; one
     /// saved but not yet taken up (before signing in) is saved again as it
     /// was; the demo saves none.
@@ -7661,6 +7788,85 @@ mod tests {
                 .iter()
                 .any(|r| matches!(r, Request::Prepare { play: true, .. }))
         );
+    }
+
+    /// A song that could not go on (its download broke off, the network
+    /// away) waits for Play where it stopped: the player bar shows that
+    /// place, and Play gets the song ready again and starts it there.
+    /// Until 1.17.1 Play started it at 0:00. A song that fails before it
+    /// plays again waits at the same place, and a jump before Play moves
+    /// where it starts.
+    #[test]
+    fn play_after_a_failure_starts_where_the_song_was() {
+        let mut h = Harness::new();
+        h.play(&["a", "b"]);
+        let (entry, _) = h.entry();
+        // 2:10 into the song its download breaks off.
+        at(&mut h, 130.0);
+        h.app.audio.set_status(|s| {
+            s.failed = Some(crate::audio_thread::PlayFailure {
+                entry,
+                message: "The song stopped: its download broke off.".into(),
+                song_only: false,
+            });
+        });
+        h.frame();
+        assert!(matches!(h.app.playback.state, PlayState::Failed(_)));
+        assert_eq!(h.entry().1, "a", "the queue stays where it is");
+        assert_eq!(h.app.shown_position(), 130.0, "shown where it stopped");
+        assert_eq!(h.app.shown_length(), 200.0, "with the song's length");
+        h.requests();
+        h.act(Action::TogglePause);
+        assert_eq!(prepares(&h.requests(), true), ["a"]);
+
+        // The network is still away: the song cannot be got ready. It
+        // waits where it was.
+        let (entry, _) = h.entry();
+        h.answer(Event::Prepared {
+            entry,
+            result: failed(false),
+        });
+        assert!(matches!(h.app.playback.state, PlayState::Failed(_)));
+        assert_eq!(h.app.shown_position(), 130.0);
+        h.commands();
+        h.act(Action::TogglePause);
+        h.ready();
+        assert_eq!(started_from(&h.commands()), Some(130.0));
+
+        // A jump before Play moves where it starts.
+        let mut h = Harness::new();
+        h.play(&["a", "b"]);
+        let (entry, _) = h.entry();
+        at(&mut h, 130.0);
+        h.app.audio.set_status(|s| {
+            s.failed = Some(crate::audio_thread::PlayFailure {
+                entry,
+                message: "The song stopped.".into(),
+                song_only: false,
+            });
+        });
+        h.frame();
+        h.act(Action::Seek(60.0));
+        assert_eq!(h.app.shown_position(), 60.0);
+        h.commands();
+        h.act(Action::TogglePause);
+        h.ready();
+        assert_eq!(started_from(&h.commands()), Some(60.0));
+
+        // What is kept for the next run is that place too.
+        let mut h = Harness::new();
+        h.play(&["a", "b"]);
+        let (entry, _) = h.entry();
+        at(&mut h, 130.0);
+        h.app.audio.set_status(|s| {
+            s.failed = Some(crate::audio_thread::PlayFailure {
+                entry,
+                message: "The song stopped.".into(),
+                song_only: false,
+            });
+        });
+        h.frame();
+        assert_eq!(h.app.left_off().map(|kept| kept.at), Some(130.0));
     }
 
     #[test]
@@ -8310,6 +8516,59 @@ mod tests {
         let asked = radar_asks(&h.requests());
         assert_eq!(asked.len(), 1);
         assert!(h.app.playback.entry.is_none());
+        h.answer(Event::Radar {
+            build: asked[0],
+            result: Ok(made_radar(&["n1", "n2"])),
+        });
+        assert_eq!(h.entry().1, "n1");
+        assert_eq!(h.app.queue.title.as_deref(), Some("Radar"));
+    }
+
+    /// A Radar takes some seconds to make. A song started meanwhile, or
+    /// songs lined up by hand meanwhile, are not replaced by the station
+    /// when the Radar arrives: Radar says it is ready, and its button
+    /// plays it. (Until 1.17.1 the station took their place, with no
+    /// question.)
+    #[test]
+    fn radars_station_does_not_replace_what_was_started_meanwhile() {
+        // Another song started while Radar was made.
+        let mut h = Harness::new();
+        h.act(Action::PlayRadar);
+        let asked = radar_asks(&h.requests());
+        h.play(&["a", "b"]);
+        h.answer(Event::Radar {
+            build: asked[0],
+            result: Ok(made_radar(&["n1", "n2"])),
+        });
+        assert_eq!(h.entry().1, "a", "the song started meanwhile plays on");
+        assert_ne!(h.app.queue.title.as_deref(), Some("Radar"));
+        assert!(h.app.station.is_none());
+        // Its button plays it now, at once (the Radar is made).
+        h.act(Action::PlayRadar);
+        assert_eq!(h.entry().1, "n1");
+        assert_eq!(h.app.queue.title.as_deref(), Some("Radar"));
+
+        // Songs lined up by hand while Radar was made (the same queue).
+        let mut h = Harness::new();
+        h.play(&["a", "b"]);
+        h.act(Action::PlayRadar);
+        let asked = radar_asks(&h.requests());
+        h.act(Action::PlayNext(song("x")));
+        h.act(Action::PlayNext(song("y")));
+        assert_eq!(h.app.queue.lined_up(), 2);
+        h.answer(Event::Radar {
+            build: asked[0],
+            result: Ok(made_radar(&["n1", "n2"])),
+        });
+        assert_eq!(h.entry().1, "a", "the queue with the songs lined up stays");
+        assert_eq!(h.app.queue.lined_up(), 2);
+
+        // Nothing changed meanwhile: the station plays in the queue's
+        // place, as before.
+        let mut h = Harness::new();
+        h.play(&["a", "b"]);
+        h.act(Action::PlayRadar);
+        let asked = radar_asks(&h.requests());
         h.answer(Event::Radar {
             build: asked[0],
             result: Ok(made_radar(&["n1", "n2"])),
