@@ -2758,7 +2758,11 @@ screen's corner; this build left the saved window as it was each time,
 and opened there. The same with a maximised window, as the owner keeps
 theirs: the build before forgot that it was maximised and opened 1280
 by 820; this build opened maximised again, after a close and after a
-quit while minimised. (Minimised for 40 s with nothing playing, the build
+quit while minimised. And on the owner's installed copy, with their
+leave: 1.17.0, minimised for 20 minutes and asked to quit, saved 158 by
+26 at -32000 (the script that installs put the window back); 1.17.1,
+the same way, left the saved window as it was, and opened maximised.
+(Minimised for 40 s with nothing playing, the build
 before saved nothing: eframe saves only as frames are drawn, and as the
 window closes. The installed 1.15.3, minimised for two hours and then
 asked to quit, left its saved window as it was; why it did not save as
