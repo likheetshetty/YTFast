@@ -29,6 +29,10 @@ use crate::views;
 pub struct Settings {
     /// The browser whose YouTube sign-in YtFast uses (its name).
     pub browser: Option<String>,
+    /// The listener signed out, and has not signed in since: the next
+    /// start waits for them at the sign-in screen, and does not sign in
+    /// by itself (`App::sign_in_alone`).
+    pub signed_out: bool,
     pub volume: f32,
     pub repeat: Repeat,
     /// When the queue ends, carry on with songs like the last one.
@@ -122,6 +126,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             browser: None,
+            signed_out: false,
             volume: 0.8,
             repeat: Repeat::Off,
             autoplay: true,
@@ -155,6 +160,45 @@ pub const MOST_CROSSFADE: u8 = 12;
 pub struct Startup {
     pub update_error: Option<String>,
     pub receipt: Option<fastframe_update::Receipt>,
+}
+
+/// What the sign-in screen goes by, beside the sign-in's own state: the
+/// kind of computer, and the browsers found on it whose sign-in can be
+/// read there. Made up in the tests and for the demo's pictures of the
+/// screen (`YTFAST_DEMO_SIGNIN`), so each kind can be drawn on any computer.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Machine {
+    /// Only Firefox's sign-in can be read (Windows: the other browsers
+    /// lock theirs). Elsewhere any browser's can.
+    pub only_firefox: bool,
+    /// The browsers found on the computer, of those that can be read.
+    pub found: Vec<Browser>,
+}
+
+impl Machine {
+    /// This computer.
+    pub fn here() -> Self {
+        Self {
+            only_firefox: cfg!(windows),
+            found: Browser::ALL
+                .into_iter()
+                .filter(|browser| browser.problem_here().is_none() && browser.found_here())
+                .collect(),
+        }
+    }
+
+    /// The browsers the sign-in screen offers first: those found, or, with
+    /// none found, every one that can be read (Firefox alone where only
+    /// Firefox can).
+    pub fn offered(&self) -> Vec<Browser> {
+        if !self.found.is_empty() {
+            self.found.clone()
+        } else if self.only_firefox {
+            vec![Browser::Firefox]
+        } else {
+            Browser::ALL.to_vec()
+        }
+    }
 }
 
 pub enum Auth {
@@ -606,6 +650,11 @@ pub enum Action {
     OpenLogFolder,
     /// Open System Settings at Full Disk Access (on a Mac).
     OpenFullDiskAccess,
+    /// The sign-in card's helps where only Firefox can give the sign-in:
+    /// Firefox's own page (to get it), and music.youtube.com opened in
+    /// Firefox (to sign in there).
+    GetFirefox,
+    OpenInFirefox,
     /// Open the newest release's page in the browser, where a Mac copy
     /// gets a new version (it cannot install one itself).
     OpenDownloadPage,
@@ -861,6 +910,8 @@ pub struct App {
     genres_waiting: HashMap<String, Option<String>>,
     /// The icon is shown, so a window closed can leave YTFast running.
     pub has_tray: bool,
+    /// The kind of computer and its browsers, for the sign-in screen.
+    pub machine: Machine,
     /// A window is open; none while YTFast runs on, closed (or started
     /// with the computer).
     pub window_open: bool,
@@ -1058,6 +1109,11 @@ fn default_browser() -> Browser {
     }
 }
 
+/// The demo's word for its pictures of the sign-in screen: `loading`,
+/// `windows`, `windows-no-firefox`, `windows-failed`, `mac` or
+/// `mac-failed` (`App::sign_in_for_pictures`).
+const DEMO_SIGN_IN: &str = "YTFAST_DEMO_SIGNIN";
+
 impl App {
     /// The app, before any window: it may run without one from the start
     /// (with the computer). Its settings and queue come from `store`, as
@@ -1144,6 +1200,27 @@ impl App {
         if !demo && crate::update_mac::from_disk_image() {
             *app.dialog.get_mut() = Some(Dialog::MoveToApplications);
         }
+        // The browsers on this computer; where one alone can give the
+        // sign-in and it is there, a first start uses it with no question.
+        if demo {
+            if let Ok(state) = std::env::var(DEMO_SIGN_IN) {
+                app.sign_in_for_pictures(&state);
+            }
+            // The demo saves no settings, so it starts in YouTube Music's
+            // look; `YTFAST_DEMO_LOOK` names another, as Settings does
+            // ("Premium", "Glassy Blur"...), for pictures of what shows
+            // before Settings can be reached.
+            if let Ok(name) = std::env::var("YTFAST_DEMO_LOOK")
+                && let Some(look) = crate::theme::Theme::ALL
+                    .into_iter()
+                    .find(|look| look.words().0.eq_ignore_ascii_case(name.trim()))
+            {
+                app.settings.theme = look;
+            }
+        } else {
+            app.machine = Machine::here();
+            app.sign_in_alone();
+        }
         app.away = away;
         app.driver = away.then(crate::driver::Shared::default);
         app.waker = waker.clone();
@@ -1155,6 +1232,99 @@ impl App {
         app.receipt = startup.receipt;
         app.start_notice = startup.update_error;
         app
+    }
+
+    /// A first start (no browser remembered) on a computer where one
+    /// browser alone can give the sign-in, and it is there: Firefox on
+    /// Windows. YTFast uses it at once, with no question to answer; the
+    /// screen shows the sign-in's progress, not a list of browsers that
+    /// cannot work. Elsewhere the browser shown chosen is one that is
+    /// there. Not after Sign out (`Settings::signed_out`): the listener
+    /// asked YTFast to let the sign-in go, so the next start waits for
+    /// their Continue.
+    fn sign_in_alone(&mut self) {
+        let Auth::Choosing { browser } = &mut self.auth else {
+            return;
+        };
+        let offered = self.machine.offered();
+        if !offered.contains(browser) {
+            *browser = offered[0];
+        }
+        if self.demo
+            || self.settings.signed_out
+            || !self.machine.only_firefox
+            || !self.machine.found.contains(&Browser::Firefox)
+        {
+            return;
+        }
+        self.backend.send(Request::SignIn(Browser::Firefox));
+        self.auth = Auth::Working {
+            browser: Browser::Firefox,
+            progress: "Looking for your sign-in in Firefox...".into(),
+        };
+    }
+
+    /// The demo's pictures of the sign-in screen (`YTFAST_DEMO_SIGNIN`):
+    /// one of its states on a made-up computer, kept until the demo ends
+    /// (no sign-in is asked for).
+    fn sign_in_for_pictures(&mut self, state: &str) {
+        let windows = |found: &[Browser]| Machine {
+            only_firefox: true,
+            found: found.to_vec(),
+        };
+        let mac = || Machine {
+            only_firefox: false,
+            found: vec![Browser::Chrome, Browser::Firefox, Browser::Safari],
+        };
+        let (machine, auth) = match state {
+            "windows" => (
+                windows(&[Browser::Firefox]),
+                Auth::Choosing {
+                    browser: Browser::Firefox,
+                },
+            ),
+            "windows-no-firefox" => (
+                windows(&[]),
+                Auth::Choosing {
+                    browser: Browser::Firefox,
+                },
+            ),
+            "windows-failed" => (
+                windows(&[Browser::Firefox]),
+                Auth::Failed {
+                    browser: Browser::Firefox,
+                    message: "Firefox has YouTube data but is not signed in. Open \
+                              music.youtube.com there, sign in, then try again."
+                        .into(),
+                },
+            ),
+            "mac" => (
+                mac(),
+                Auth::Choosing {
+                    browser: Browser::Chrome,
+                },
+            ),
+            "mac-failed" => (
+                mac(),
+                Auth::Failed {
+                    browser: Browser::Safari,
+                    message: "Full Disk Access is not given, so YTFast cannot read Safari's \
+                              sign-in. In System Settings, Privacy & Security, Full Disk \
+                              Access, turn on YTFast (if it is not in the list, click + and \
+                              choose it in Applications), then let your Mac reopen it."
+                        .into(),
+                },
+            ),
+            _ => (
+                windows(&[Browser::Firefox]),
+                Auth::Working {
+                    browser: Browser::Firefox,
+                    progress: "Reading your sign-in from Firefox...".into(),
+                },
+            ),
+        };
+        self.machine = machine;
+        self.auth = auth;
     }
 
     /// A window opened (the first, or one asked for after YTFast ran on
@@ -1209,6 +1379,11 @@ impl App {
 
         let remembered = settings.browser.as_deref().and_then(Browser::parse);
         let auth = match (demo, remembered) {
+            // The demo's pictures of the sign-in screen: it stays there
+            // (`App::sign_in_for_pictures` sets the state asked for).
+            (true, _) if std::env::var_os(DEMO_SIGN_IN).is_some() => Auth::Choosing {
+                browser: default_browser(),
+            },
             (true, _) => {
                 backend.send(Request::SignIn(Browser::Firefox));
                 Auth::Working {
@@ -1274,6 +1449,8 @@ impl App {
             genres_asked: HashSet::new(),
             genres_waiting: HashMap::new(),
             has_tray: false,
+            // Nothing found, any browser readable: the tests' computer.
+            machine: Machine::default(),
             // The tests' window; from the first window on, the shell's.
             window_open: true,
             hide_intent: false,
@@ -1953,6 +2130,7 @@ impl App {
                         && !self.demo
                     {
                         self.settings.browser = Some(browser.label().to_string());
+                        self.settings.signed_out = false;
                     }
                     self.auth = Auth::SignedIn {
                         name,
@@ -4539,6 +4717,10 @@ impl App {
                 }
             }
             Action::OpenFullDiskAccess => open_full_disk_access(),
+            // Never from the demo or a test: they open nothing outside.
+            Action::GetFirefox if !self.demo && !cfg!(test) => open_link(FIREFOX_PAGE),
+            Action::OpenInFirefox if !self.demo && !cfg!(test) => open_in_firefox(MUSIC_PAGE),
+            Action::GetFirefox | Action::OpenInFirefox => {}
             Action::OpenDownloadPage => open_link(crate::update::DOWNLOAD_PAGE),
             Action::ShuffleQueue => {
                 self.settings.shuffle = !self.settings.shuffle;
@@ -4607,9 +4789,12 @@ impl App {
                 self.edits_in_flight.clear();
                 self.like_before.clear();
                 self.settings.browser = None;
+                // The next start waits at the sign-in screen: signing in
+                // again by itself would undo this.
+                self.settings.signed_out = true;
                 self.backend.send(Request::SignOut { last_report });
                 self.auth = Auth::Choosing {
-                    browser: default_browser(),
+                    browser: self.machine.offered()[0],
                 };
             }
             Action::Confirmed(action) => self.apply(*action),
@@ -5736,6 +5921,54 @@ fn open_link(url: &str) {
     if let Err(e) = command.arg(url).spawn() {
         log::warn!("could not open the page: {e}");
     }
+}
+
+/// Where Firefox is offered, and where the sign-in YTFast borrows is made.
+const FIREFOX_PAGE: &str = "https://www.mozilla.org/firefox/new/";
+const MUSIC_PAGE: &str = "https://music.youtube.com/";
+
+/// Opens `url` in Firefox, whatever the computer's own browser is: the
+/// sign-in must be made in the browser YTFast reads. Firefox's program
+/// where its installer puts it, else by its name (the Microsoft Store's
+/// copy answers to it), else the computer's own browser.
+fn open_in_firefox(url: &str) {
+    if cfg!(windows) {
+        let folders = ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"];
+        let program = folders
+            .iter()
+            .filter_map(std::env::var_os)
+            .map(|folder| {
+                std::path::PathBuf::from(folder)
+                    .join("Mozilla Firefox")
+                    .join("firefox.exe")
+            })
+            .find(|program| program.exists());
+        if let Some(program) = program {
+            if let Err(e) = std::process::Command::new(program).arg(url).spawn() {
+                log::warn!("could not open Firefox: {e}");
+            }
+            return;
+        }
+        let mut by_name = std::process::Command::new("cmd");
+        by_name.args(["/C", "start", "", "firefox", url]);
+        #[cfg(windows)]
+        {
+            // No console window flashes up for the command.
+            use std::os::windows::process::CommandExt;
+            by_name.creation_flags(0x0800_0000);
+        }
+        if by_name.spawn().is_ok() {
+            return;
+        }
+    } else if cfg!(target_os = "macos") {
+        let opened = std::process::Command::new("open")
+            .args(["-a", "Firefox", url])
+            .status();
+        if opened.is_ok_and(|status| status.success()) {
+            return;
+        }
+    }
+    open_link(url);
 }
 
 /// Opens System Settings at Full Disk Access. A Mac has no question an app
@@ -10734,6 +10967,488 @@ mod tests {
             assert!(!w.h.app.settings.confirm_close, "{theme:?}");
         }
         crate::theme::set(Theme::YouTubeMusic);
+    }
+
+    /// The states of the sign-in screen, as the demo's pictures show them:
+    /// the kind of computer, its browsers, and the sign-in's state.
+    fn sign_in_states() -> Vec<(&'static str, Machine, Auth)> {
+        let windows = |found: &[Browser]| Machine {
+            only_firefox: true,
+            found: found.to_vec(),
+        };
+        let mac = || Machine {
+            only_firefox: false,
+            found: vec![Browser::Chrome, Browser::Firefox, Browser::Safari],
+        };
+        let choosing = |browser| Auth::Choosing { browser };
+        let failed = |browser, message: &str| Auth::Failed {
+            browser,
+            message: message.into(),
+        };
+        vec![
+            (
+                "loading",
+                windows(&[Browser::Firefox]),
+                Auth::Working {
+                    browser: Browser::Firefox,
+                    progress: "Reading your sign-in from Firefox...".into(),
+                },
+            ),
+            (
+                "windows",
+                windows(&[Browser::Firefox]),
+                choosing(Browser::Firefox),
+            ),
+            (
+                "windows, no Firefox",
+                windows(&[]),
+                choosing(Browser::Firefox),
+            ),
+            (
+                "windows, failed",
+                windows(&[Browser::Firefox]),
+                failed(
+                    Browser::Firefox,
+                    "Firefox has YouTube data but is not signed in. Open music.youtube.com \
+                     there, sign in, then try again.",
+                ),
+            ),
+            ("mac", mac(), choosing(Browser::Chrome)),
+            (
+                "mac, failed",
+                mac(),
+                failed(
+                    Browser::Safari,
+                    "Full Disk Access is not given, so YTFast cannot read Safari's sign-in. \
+                     In System Settings, Privacy & Security, Full Disk Access, turn on YTFast \
+                     (if it is not in the list, click + and choose it in Applications), then \
+                     let your Mac reopen it.",
+                ),
+            ),
+            // No browser found where any can be read: every one is offered.
+            (
+                "every browser",
+                Machine::default(),
+                choosing(Browser::Chrome),
+            ),
+        ]
+    }
+
+    /// The sign-in screen's named parts and its words, drawn in `theme` at
+    /// `size` (in Roboto, as the looks' places are compared).
+    fn sign_in_parts(
+        theme: crate::theme::Theme,
+        size: egui::Vec2,
+        machine: &Machine,
+        auth: Auth,
+    ) -> (Vec<(String, egui::Rect)>, Vec<String>) {
+        let mut h = Harness::new();
+        h.ctx.enable_accesskit();
+        h.app.settings.theme = theme;
+        h.app.machine = machine.clone();
+        h.app.auth = auth;
+        let mut named = Vec::new();
+        let mut texts = Vec::new();
+        for frame in 0..3 {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                time: Some(f64::from(frame) * 0.1),
+                ..Default::default()
+            };
+            let app = &h.app;
+            let mut output = h.ctx.run_ui(input, |ui| {
+                crate::theme::set(app.settings.theme);
+                views::show(app, ui);
+            });
+            output.textures_delta.clear();
+            let Some(update) = output.platform_output.accesskit_update else {
+                continue;
+            };
+            texts = update
+                .nodes
+                .iter()
+                .filter_map(|(_, node)| node.value().map(str::to_string))
+                .collect();
+            named = update
+                .nodes
+                .into_iter()
+                .filter_map(|(_, node)| {
+                    let b = node.bounds()?;
+                    let rect = egui::Rect::from_min_max(
+                        egui::pos2(b.x0 as f32, b.y0 as f32),
+                        egui::pos2(b.x1 as f32, b.y1 as f32),
+                    );
+                    Some((node.label()?.to_string(), rect))
+                })
+                .collect();
+        }
+        crate::theme::set(crate::theme::Theme::YouTubeMusic);
+        (named, texts)
+    }
+
+    /// The sign-in screen is YTFast's own, and laid out once: every state
+    /// (a sign-in under way, Windows with and without Firefox, a Mac's
+    /// browsers, a failure) puts its parts in the same places in every
+    /// look, at three window sizes, with nothing outside the window. Each
+    /// state offers what it should and nothing that cannot work: no list
+    /// of browsers on Windows, no form while a sign-in is read.
+    #[test]
+    fn the_sign_in_screen_stands_in_the_same_places_in_every_look() {
+        use crate::theme::Theme;
+        let offers: &[(&str, &[&str], &[&str])] = &[
+            (
+                "loading",
+                &[],
+                &["Continue", "Try again", "Firefox", "Open it"],
+            ),
+            (
+                "windows",
+                &["Open it", "Continue"],
+                &["Get Firefox", "Google Chrome", "Safari"],
+            ),
+            (
+                "windows, no Firefox",
+                &["Get Firefox", "Continue"],
+                &["Open it", "Google Chrome"],
+            ),
+            ("windows, failed", &["Open it", "Try again"], &["Continue"]),
+            (
+                "mac",
+                &[
+                    "Google Chrome",
+                    "Firefox",
+                    "Safari",
+                    "Other browsers",
+                    "Continue",
+                ],
+                &["Microsoft Edge", "Brave", "Get Firefox", "Open it"],
+            ),
+            (
+                "mac, failed",
+                &["Safari", "Open Full Disk Access", "Try again"],
+                &["Continue"],
+            ),
+            (
+                "every browser",
+                &[
+                    "Google Chrome",
+                    "Firefox",
+                    "Safari",
+                    "Microsoft Edge",
+                    "Brave",
+                    "Continue",
+                ],
+                &["Other browsers"],
+            ),
+        ];
+        for size in [
+            egui::vec2(1280.0, 820.0),
+            egui::vec2(960.0, 600.0),
+            egui::vec2(1707.0, 1019.0),
+        ] {
+            let window = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
+            for (state, machine, auth) in sign_in_states() {
+                let again = |auth: &Auth| match auth {
+                    Auth::Choosing { browser } => Auth::Choosing { browser: *browser },
+                    Auth::Working { browser, progress } => Auth::Working {
+                        browser: *browser,
+                        progress: progress.clone(),
+                    },
+                    Auth::Failed { browser, message } => Auth::Failed {
+                        browser: *browser,
+                        message: message.clone(),
+                    },
+                    Auth::SignedIn { .. } => unreachable!(),
+                };
+                let (youtube, texts) =
+                    sign_in_parts(Theme::YouTubeMusic, size, &machine, again(&auth));
+                let (_, wanted, unwanted) = offers
+                    .iter()
+                    .find(|(name, _, _)| *name == state)
+                    .expect("every state is listed");
+                for name in *wanted {
+                    assert!(
+                        youtube.iter().any(|(n, _)| n == name),
+                        "{state} at {size:?}: no {name}"
+                    );
+                }
+                for name in *unwanted {
+                    assert!(
+                        !youtube.iter().any(|(n, _)| n == name),
+                        "{state} at {size:?}: {name} should not be there"
+                    );
+                }
+                if state == "loading" {
+                    assert!(
+                        texts
+                            .iter()
+                            .any(|t| t == "Reading your sign-in from Firefox..."),
+                        "{texts:?}"
+                    );
+                }
+                // (The window's own buttons answer the pointer up to its
+                // very corner, two points past its top edge.)
+                for (name, rect) in &youtube {
+                    assert!(
+                        window.expand(2.5).contains_rect(*rect),
+                        "{state} at {size:?}: {name} is outside the window ({rect:?})"
+                    );
+                }
+                for look in Theme::ALL {
+                    let (here, _) = sign_in_parts(look, size, &machine, again(&auth));
+                    assert_eq!(here.len(), youtube.len(), "{look:?}, {state} at {size:?}");
+                    for ((name, a), (other, b)) in youtube.iter().zip(&here) {
+                        let fits = name == other
+                            && (a.left() - b.left()).abs() <= 1.0
+                            && (a.top() - b.top()).abs() <= 1.0
+                            && (a.width() - b.width()).abs() <= 1.0
+                            && (a.height() - b.height()).abs() <= 1.0;
+                        assert!(
+                            fits,
+                            "{look:?}, {state} at {size:?}: {name} at {a:?} in YouTube Music, \
+                             {other} at {b:?} here"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    /// A first start where one browser alone can give the sign-in, and it
+    /// is on the computer (Firefox on Windows): YTFast signs in with it at
+    /// once, with no question. Without it, the card with the steps waits.
+    /// Where any browser can be read, YTFast asks, with a browser that is
+    /// there shown chosen. A browser remembered, and the demo, start as
+    /// before.
+    #[test]
+    fn a_first_start_signs_in_alone_where_only_firefox_can() {
+        let signs_in = |h: &mut Harness| -> Vec<Browser> {
+            h.requests()
+                .into_iter()
+                .filter_map(|request| match request {
+                    Request::SignIn(browser) => Some(browser),
+                    _ => None,
+                })
+                .collect()
+        };
+        // Windows, Firefox there.
+        let mut h = Harness::new();
+        assert!(matches!(h.app.auth, Auth::Choosing { .. }));
+        h.app.machine = Machine {
+            only_firefox: true,
+            found: vec![Browser::Firefox],
+        };
+        h.app.sign_in_alone();
+        assert_eq!(signs_in(&mut h), [Browser::Firefox]);
+        assert!(matches!(
+            h.app.auth,
+            Auth::Working {
+                browser: Browser::Firefox,
+                ..
+            }
+        ));
+        // It is asked once.
+        h.app.sign_in_alone();
+        assert!(signs_in(&mut h).is_empty());
+
+        // Windows, no Firefox: the steps, Firefox the one to use.
+        let mut h = Harness::new();
+        h.app.machine = Machine {
+            only_firefox: true,
+            found: Vec::new(),
+        };
+        h.app.sign_in_alone();
+        assert!(signs_in(&mut h).is_empty());
+        assert!(matches!(
+            h.app.auth,
+            Auth::Choosing {
+                browser: Browser::Firefox
+            }
+        ));
+
+        // A Mac: a question, with a browser that is there shown chosen.
+        let mut h = Harness::new();
+        h.app.auth = Auth::Choosing {
+            browser: Browser::Chrome,
+        };
+        h.app.machine = Machine {
+            only_firefox: false,
+            found: vec![Browser::Firefox, Browser::Safari],
+        };
+        h.app.sign_in_alone();
+        assert!(signs_in(&mut h).is_empty());
+        assert!(matches!(
+            h.app.auth,
+            Auth::Choosing {
+                browser: Browser::Firefox
+            }
+        ));
+
+        // Signed in already, or signing in: nothing changes.
+        let mut h = Harness::new();
+        h.app.machine = Machine {
+            only_firefox: true,
+            found: vec![Browser::Firefox],
+        };
+        h.app.auth = Auth::SignedIn {
+            name: "Listener".into(),
+            handle: None,
+            photo: None,
+        };
+        h.app.sign_in_alone();
+        assert!(signs_in(&mut h).is_empty());
+        assert!(matches!(h.app.auth, Auth::SignedIn { .. }));
+
+        // After Sign out, the next start waits for the listener.
+        let mut h = Harness::new();
+        h.app.machine = Machine {
+            only_firefox: true,
+            found: vec![Browser::Firefox],
+        };
+        h.app.settings.signed_out = true;
+        h.app.sign_in_alone();
+        assert!(signs_in(&mut h).is_empty());
+        assert!(matches!(
+            h.app.auth,
+            Auth::Choosing {
+                browser: Browser::Firefox
+            }
+        ));
+    }
+
+    /// Sign out is remembered until the listener signs in again, so a
+    /// start in between does not sign in by itself (it would undo what
+    /// they asked for); settings saved before 1.15.3 read as not signed
+    /// out.
+    #[test]
+    fn a_sign_out_is_remembered_until_the_next_sign_in() {
+        let mut h = Harness::new();
+        h.app.machine = Machine {
+            only_firefox: true,
+            found: vec![Browser::Firefox],
+        };
+        assert!(!h.app.settings.signed_out);
+        h.app.auth = Auth::Choosing {
+            browser: Browser::Firefox,
+        };
+        h.app.apply(Action::SignIn);
+        h.answer(Event::SignedIn {
+            name: "Listener".into(),
+            handle: None,
+            photo: None,
+        });
+        assert_eq!(h.app.settings.browser.as_deref(), Some("Firefox"));
+        assert!(!h.app.settings.signed_out);
+
+        h.app.apply(Action::SignOut);
+        assert!(h.app.settings.signed_out);
+        assert!(h.app.settings.browser.is_none());
+        assert!(matches!(
+            h.app.auth,
+            Auth::Choosing {
+                browser: Browser::Firefox
+            }
+        ));
+        // Kept with the settings, and read back.
+        let saved = ron::to_string(&h.app.settings).expect("settings are saved");
+        let read: Settings = ron::from_str(&saved).expect("and read");
+        assert!(read.signed_out);
+        let before: Settings = ron::from_str("(volume: 0.5)").expect("older settings");
+        assert!(!before.signed_out);
+
+        // Continue signs in, and the sign-out is forgotten.
+        h.requests();
+        h.app.apply(Action::SignIn);
+        h.answer(Event::SignedIn {
+            name: "Listener".into(),
+            handle: None,
+            photo: None,
+        });
+        assert!(!h.app.settings.signed_out);
+        assert_eq!(h.app.settings.browser.as_deref(), Some("Firefox"));
+    }
+
+    /// The Mac's card: a tile chooses its browser, "Other browsers" shows
+    /// the ones not found, and Continue signs in with the one chosen. The
+    /// Windows card's Continue signs in with Firefox, and its helps (get
+    /// Firefox, open YouTube Music in it) ask YouTube for nothing.
+    #[test]
+    fn the_sign_in_cards_buttons_work() {
+        use crate::theme::Theme;
+        let signs_in = |w: &mut Window| -> Vec<Browser> {
+            w.h.requests()
+                .into_iter()
+                .filter_map(|request| match request {
+                    Request::SignIn(browser) => Some(browser),
+                    _ => None,
+                })
+                .collect()
+        };
+        let mut w = Window::new(Theme::YouTubeMusic);
+        w.h.app.machine = Machine {
+            only_firefox: false,
+            found: vec![Browser::Chrome, Browser::Firefox, Browser::Safari],
+        };
+        w.h.app.auth = Auth::Choosing {
+            browser: Browser::Chrome,
+        };
+        w.settle();
+        assert!(!w.shows("Brave"));
+        let firefox = w.find("Firefox", 0);
+        w.click(firefox.center());
+        w.settle();
+        assert!(matches!(
+            w.h.app.auth,
+            Auth::Choosing {
+                browser: Browser::Firefox
+            }
+        ));
+        let others = w.find("Other browsers", 0);
+        w.click(others.center());
+        w.settle();
+        assert!(w.shows("Brave") && w.shows("Microsoft Edge"));
+        assert!(!w.shows("Other browsers"));
+        let brave = w.find("Brave", 0);
+        w.click(brave.center());
+        w.settle();
+        let go = w.find("Continue", 0);
+        w.click(go.center());
+        w.settle();
+        assert_eq!(signs_in(&mut w), [Browser::Brave]);
+        assert!(matches!(
+            w.h.app.auth,
+            Auth::Working {
+                browser: Browser::Brave,
+                ..
+            }
+        ));
+        // A failure: Try again, with the same browser.
+        w.h.answer(Event::SignInFailed("Brave is not signed in.".into()));
+        w.settle();
+        assert!(w.says("Brave is not signed in."));
+        let again = w.find("Try again", 0);
+        w.click(again.center());
+        w.settle();
+        assert_eq!(signs_in(&mut w), [Browser::Brave]);
+
+        // Windows: the helps, then Continue.
+        let mut w = Window::new(Theme::YouTubeMusic);
+        w.h.app.machine = Machine {
+            only_firefox: true,
+            found: vec![Browser::Firefox],
+        };
+        w.h.app.auth = Auth::Choosing {
+            browser: Browser::Firefox,
+        };
+        w.settle();
+        let open = w.find("Open it", 0);
+        w.click(open.center());
+        w.settle();
+        assert!(signs_in(&mut w).is_empty());
+        let go = w.find("Continue", 0);
+        w.click(go.center());
+        w.settle();
+        assert_eq!(signs_in(&mut w), [Browser::Firefox]);
     }
 
     /// A Mac's Move to Applications question shows at once, before

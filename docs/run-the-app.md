@@ -48,7 +48,9 @@ the licences of the work YTFast is built with.)
    paid certificate. It asks once for each new copy you download.
 3. Click **Install**. No administrator password is needed: YTFast goes in
    your own Programs folder. When it is done, YTFast opens.
-4. Choose **Firefox** and click **Continue**.
+4. YTFast finds your sign-in in Firefox by itself and opens. If Firefox
+   is not on the computer, or not signed in to music.youtube.com, YTFast
+   shows the steps: get Firefox, sign in there, click **Continue**.
 
 YTFast is now an app like any other: in the Start menu (type "YTFast"),
 with a shortcut on the desktop (untick **Put a shortcut on the desktop**
@@ -90,7 +92,8 @@ small file it keeps beside it, `ytfast-portable.txt`.
    or Touch ID, then click **Open**. You do this once for each new copy you
    download: YTFast is not checked by Apple, because that needs a paid
    Apple developer account.
-4. Choose your browser and click **Continue**.
+4. Choose your browser (YTFast shows the ones on your Mac; **Other
+   browsers** shows the rest) and click **Continue**.
    - **Chrome, Edge or Brave:** your Mac asks whether to allow access to
      "Chrome Safe Storage" (or the browser's own). Type your Mac password and
      click **Always Allow**. This is how YTFast reads your YouTube sign-in.

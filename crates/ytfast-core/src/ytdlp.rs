@@ -75,6 +75,89 @@ impl Browser {
             _ => None,
         }
     }
+
+    /// Whether this browser has been used on this computer: the folder it
+    /// keeps its data in is there (where yt-dlp reads its sign-in), or, on
+    /// a Mac, its app. Only whether folders are there is looked at; nothing
+    /// in them is read. For the sign-in screen, which offers the browsers
+    /// that are there.
+    pub fn found_here(self) -> bool {
+        let home = std::env::var_os("HOME")
+            .or_else(|| std::env::var_os("USERPROFILE"))
+            .map(PathBuf::from);
+        let roaming = std::env::var_os("APPDATA").map(PathBuf::from);
+        let local = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
+        self.traces(home.as_deref(), roaming.as_deref(), local.as_deref())
+            .iter()
+            .any(|trace| has_something(trace))
+    }
+
+    /// Where this browser leaves a trace on this kind of computer, under
+    /// the folders given (the home folder; on Windows its two app-data
+    /// folders): a folder that holds one profile at least, or a Mac's app.
+    fn traces(
+        self,
+        home: Option<&Path>,
+        roaming: Option<&Path>,
+        local: Option<&Path>,
+    ) -> Vec<PathBuf> {
+        let mut traces = Vec::new();
+        if cfg!(windows) {
+            // Only Firefox can be read there (`problem_here`): its own
+            // profiles, and the Microsoft Store copy's.
+            if self == Self::Firefox {
+                traces.extend(roaming.map(|r| r.join("Mozilla").join("Firefox").join("Profiles")));
+                if let Some(packages) = local.map(|l| l.join("Packages"))
+                    && let Ok(entries) = std::fs::read_dir(packages)
+                {
+                    traces.extend(
+                        entries
+                            .flatten()
+                            .filter(|e| {
+                                e.file_name()
+                                    .to_string_lossy()
+                                    .starts_with("Mozilla.Firefox")
+                            })
+                            .map(|e| {
+                                e.path()
+                                    .join("LocalCache")
+                                    .join("Roaming")
+                                    .join("Mozilla")
+                                    .join("Firefox")
+                                    .join("Profiles")
+                            }),
+                    );
+                }
+            }
+        } else if cfg!(target_os = "macos") {
+            let (app, data) = match self {
+                Self::Chrome => ("Google Chrome.app", "Google/Chrome"),
+                Self::Firefox => ("Firefox.app", "Firefox/Profiles"),
+                Self::Safari => ("Safari.app", "Safari"),
+                Self::Edge => ("Microsoft Edge.app", "Microsoft Edge"),
+                Self::Brave => ("Brave Browser.app", "BraveSoftware/Brave-Browser"),
+            };
+            traces.push(Path::new("/Applications").join(app));
+            if let Some(home) = home {
+                traces.push(home.join("Applications").join(app));
+                traces.push(home.join("Library/Application Support").join(data));
+            }
+        } else if let Some(home) = home {
+            traces.push(home.join(match self {
+                Self::Chrome => ".config/google-chrome",
+                Self::Firefox => ".mozilla/firefox",
+                Self::Safari => return traces,
+                Self::Edge => ".config/microsoft-edge",
+                Self::Brave => ".config/BraveSoftware/Brave-Browser",
+            }));
+        }
+        traces
+    }
+}
+
+/// A folder that is there and not empty.
+fn has_something(folder: &Path) -> bool {
+    std::fs::read_dir(folder).is_ok_and(|mut entries| entries.next().is_some())
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -552,6 +635,64 @@ fn failure(default: &str, stderr: &[u8]) -> YtDlpError {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// A browser is found by the folder it keeps its profiles in (or a
+    /// Mac's app), once something is in it; an empty folder, or none, is no
+    /// browser. Under made-up folders, so the computer's own do not count.
+    #[test]
+    fn a_browser_is_found_by_its_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let (home, roaming, local) = (
+            dir.path().join("home"),
+            dir.path().join("roaming"),
+            dir.path().join("local"),
+        );
+        for folder in [&home, &roaming, &local] {
+            std::fs::create_dir_all(folder).unwrap();
+        }
+        let found = |browser: Browser| {
+            browser
+                .traces(Some(&home), Some(&roaming), Some(&local))
+                .iter()
+                .any(|trace| trace.starts_with(dir.path()) && has_something(trace))
+        };
+        assert!(!found(Browser::Firefox), "nothing is there yet");
+        let traces = Browser::Firefox.traces(Some(&home), Some(&roaming), Some(&local));
+        let own = traces
+            .iter()
+            .find(|trace| trace.starts_with(dir.path()))
+            .expect("Firefox keeps its profiles under the user's folders");
+        // The folder alone is not a browser that was used.
+        std::fs::create_dir_all(own).unwrap();
+        assert!(!found(Browser::Firefox));
+        std::fs::create_dir_all(own.join("abcd1234.default-release")).unwrap();
+        assert!(found(Browser::Firefox));
+        // On Windows the Microsoft Store's Firefox counts too.
+        if cfg!(windows) {
+            let store = local
+                .join("Packages")
+                .join("Mozilla.Firefox_n80bbvh6b1yt2")
+                .join("LocalCache/Roaming/Mozilla/Firefox/Profiles/x.default");
+            std::fs::remove_dir_all(own).unwrap();
+            assert!(!found(Browser::Firefox));
+            std::fs::create_dir_all(store).unwrap();
+            assert!(found(Browser::Firefox));
+            // The browsers whose sign-in cannot be read there leave no
+            // trace YTFast looks for.
+            assert!(
+                Browser::Chrome
+                    .traces(Some(&home), Some(&roaming), Some(&local))
+                    .is_empty()
+            );
+        }
+        // With no folders known, nothing is found, and nothing fails.
+        assert!(
+            Browser::Firefox
+                .traces(None, None, None)
+                .iter()
+                .all(|trace| !trace.starts_with(dir.path()))
+        );
+    }
 
     fn info() -> Value {
         json!({

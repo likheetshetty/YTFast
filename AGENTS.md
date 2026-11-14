@@ -251,6 +251,29 @@ Paolino), as `audio.rs` does.
   gets a copy of the cookie file of its own for each song (it writes its
   cookies back), and a refusal still there after reading the browser again
   shows the sign-in screen (`Event::SignedOut`).
+- Before the app shows, the window shows the sign-in (`views/signin.rs`,
+  YTFast's own screen: YouTube Music has none; laid out once, the same in
+  every look). While a sign-in is read, which is every start for a
+  moment: the logo, the name, a line with a light moving along it, and
+  what is being done, in the window's middle; nothing to answer, so no
+  form (until 1.15.3 every start showed the whole form, greyed out, with
+  a spinner in it). A first start, or after Sign out, says where the
+  sign-in comes from. On Windows only Firefox's can be read, so there is
+  nothing to choose: when Firefox is on the computer
+  (`Browser::found_here`: its profiles' folder is there; nothing in it is
+  read), a first start signs in with it at once (`App::sign_in_alone`;
+  not after Sign out, which is remembered until the next sign-in,
+  `Settings::signed_out`: that start waits for Continue, or signing out
+  would last only until YTFast is opened again),
+  and the card, when it shows, says the three steps and what is done
+  ("Firefox is on this computer", Open it, Get Firefox). Where any
+  browser can be read (a Mac), the browsers found stand as tiles, the
+  rest behind "Other browsers". A failure shows in the same card, set
+  apart, with Try again (and a Mac's Open Full Disk Access). Which card it
+  is comes from `App.machine` (`Machine`: the kind of computer and its
+  browsers), never from `cfg!`, so each can be drawn anywhere. In a short
+  window the logo and name take less room, and a card taller than the
+  window scrolls.
 - The window is laid out as YouTube Music's own page: a bar across the
   top, the menu on the left (which closes to icons), the page, and the
   player bar across the bottom. Sizes and colours are YouTube Music's,
@@ -1021,7 +1044,12 @@ Paolino), as `audio.rs` does.
   by 1440 one, at 953 by 536 a 1920 by 1080 one), smaller. The demo starts
   in YouTube Music's look (it saves no settings); Settings' look buttons
   ("YouTube Music", "Premium", "Dynamic Background", "Apple Music
-  Refine", "Glassy Blur") can be pressed by name.
+  Refine", "Glassy Blur") can be pressed by name, and `YTFAST_DEMO_LOOK`
+  (a look's name, as Settings lists it) starts the demo in that look.
+  The demo is signed in at once, so the sign-in screen never shows in it;
+  `YTFAST_DEMO_SIGNIN` keeps the demo on that screen in one state, on a
+  made-up computer: `loading`, `windows`, `windows-no-firefox`,
+  `windows-failed`, `mac` or `mac-failed` (`App::sign_in_for_pictures`).
 - The owner's own YTFast can be looked at without touching it:
   `tools/look/window.ps1` saves a picture of the installed copy's window
   as it is (`PrintWindow`: no press, no key, no focus), in
@@ -2488,6 +2516,39 @@ the way). Not yet tested: an installed copy, which is what the owner has
 login item's, never tried); a media key pressed in the second YTFast is
 away; a paused song played again by a media key after such an update
 (it is kept as the song YTFast was left on).
+
+Then (14 November 2026, version 1.15.3), at the owner's word before a
+day away ("making the loading screen a little bit nicer because it looks
+pretty ugly right now"; a screen of its own for a computer that has
+Firefox, another for a Mac), still with GitHub suspended (committed on
+the laptop only): the sign-in screen done again (above, "Before the app
+shows"). Until now every start showed the whole sign-in form for a
+moment, greyed out, with a spinner in it: five browsers, four of them
+marked "does not work on Windows". Now a start shows the logo, the name,
+a line with a light moving along it, and what is being done. A first
+start on Windows with Firefox on the computer signs in by itself. The
+card, when it shows (Firefox not there, or not signed in to YouTube
+Music, or after Sign out), is three steps with what is done ticked, and
+buttons that get Firefox or open YouTube Music in it. A Mac's card shows
+the browsers found on it as tiles, the rest behind "Other browsers". A
+failure stands in a box of its own in the card, its words in the text's
+colour beside a red edge (it was a red paragraph). Sign out is
+remembered, so the next start does not sign in again by itself. For
+pictures, the demo can stay on this screen in any state and start in any
+look (`YTFAST_DEMO_SIGNIN`, `YTFAST_DEMO_LOOK`). Tested on the owner's
+Windows laptop: the unit tests (499, among them a browser found by its
+folder on Windows and on a Mac, a first start signing in alone only
+where Firefox alone can be read and is there, and never after Sign out,
+a sign-out remembered until the next sign-in and read back from saved
+settings, the cards' buttons in a window drawn in a test, and the
+screen's seven states at three window sizes standing in the same places
+in every look, inside the window), and the demo out of the way: each of
+the six states in each of the five looks at 1280 by 820, and the two
+failures and the loading screen at 960 by 600 (a card taller than the
+window scrolls, its buttons in sight). Not yet tested: a first start for
+real (the owner's copy remembers Firefox), a computer without Firefox,
+Sign out with the owner's account, and a Mac (where its browsers are
+looked for was read from their documents, never tried).
 
 Where the look still differs from YouTube Music's (the rest is in
 `docs/look/gaps.md`): YouTube Sans is not shipped (Roboto Bold stands in);
