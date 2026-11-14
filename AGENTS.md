@@ -132,8 +132,9 @@ crates/ytfast/        the app: an egui window on fastframe
                       the store looks' lyrics (glassy: Glassy Blur's and
                       Apple Music Refine's)
   assets/             icons (YouTube Music's own, from its web page, for
-                      the owner's use: not open; Radar's is Material
-                      Symbols'), the Roboto and Noto Emoji fonts (OFL)
+                      the owner's use: not open; Radar's and the
+                      queue button's are Material Symbols'), the Roboto
+                      and Noto Emoji fonts (OFL)
                       and the app's own mark
   build.rs            the icon and name in the Windows program
 crates/ytfast-check/  step 0: the guided check program
@@ -579,7 +580,8 @@ Paolino), as `audio.rs` does.
   centred under the page (right of the menu), 24 from the page's sides and
   at most 1120 wide: the song at its left (cover, title, artists, like,
   dislike, menu), previous, play and next round its middle, the time after
-  them, volume, repeat, shuffle and the player page's arrow at its right;
+  them, volume, repeat, shuffle, the queue's button and the player page's
+  arrow at its right;
   the song's line runs along its foot between its round ends. While the
   page is scrolled down (72 in one go: `dock::Room`) it makes room: on a
   spring it narrows round its middle to 272 (the cover, the three buttons,
@@ -600,7 +602,23 @@ Paolino), as `audio.rs` does.
   charcoal, each with one edge of light and a shadow. What floats over
   the player bar stands on the dock's middle line too (`dock::middle`):
   the bar for ticked songs, which is in the window's middle in YouTube
-  Music's look and with the dock off.
+  Music's look and with the dock off. The dock's queue button (from
+  1.18.0, at the owner's word of 15 November 2026; Material Symbols'
+  queue_music, as YouTube Music's page has no button for the queue) opens
+  Up next in a panel that rises out of the dock's end, without the player
+  page (`dock::queue`): the player page's own list as it is
+  (`queue_panel::list`: what it plays from, a radio's chips, every song,
+  rows dragged to a new place, Save, the Autoplay switch), at most 420 by
+  560, its right end on the dock's, 8 over it, under the top bar. Its
+  button, Escape, a press on the page, the menu or the top bar, and the
+  player page opening close it; a press on the dock does not (its buttons
+  are part of listening to a queue), nor one in a menu a row opened.
+  While it is open the dock stays wide. It rises on a spring from behind
+  the dock and is drawn again only while it moves. In the dock the time
+  and the volume's slider share one place (`player_bar::Slider::Shared`):
+  the slider comes while the pointer is on the volume and the time gives
+  way to it; with room kept for both, the time went from a window 1280
+  wide once the queue's button came.
 - A picture keeps its shape (`Thumb::aspect`, from the height YouTube
   gives). A fan's video has no cover, only its video's 16:9 still: song
   rows, Up next and the player page show it whole in their square
@@ -625,8 +643,8 @@ Paolino), as `audio.rs` does.
   at 18 and under where it has one (menus: `Icon::small`, chosen in
   `theme::paint_icon`). As on YouTube Music, the menu on the left fills
   the icon of the page showing, shuffle and repeat fill while on, and a
-  pinned list's badge is the filled pin. Radar's icon is Material
-  Symbols', the spinner Lucide's.
+  pinned list's badge is the filled pin. Radar's icon and the dock's
+  queue button are Material Symbols', the spinner Lucide's.
 - Up next's header has "Save" at its right (the queue, greyed-out songs
   left out, to Save to playlist), and a radio's chips under it, as
   YouTube Music's ("All", "Popular", "Discover", "Deep cuts", "2010s",
@@ -2813,6 +2831,43 @@ dock in the four looks, the menu open and closed. Not yet tested: Home
 loaded again for real, with the owner's account (the demo's Home is the
 same each time); and the Mac.
 
+Then (15 November 2026, version 1.18.0), at the owner's word, still with
+GitHub suspended (committed on the laptop only). Back from their day
+away, the owner saw the dock in two moving pictures and a sheet of its
+four looks, and to "Is the floating player bar what you meant?" answered
+"Yes, keep it". They had asked for "a couple of components", so a second
+was proposed, and they said "Yes, build it": the dock's queue panel
+(above, "The dock"). A queue button on the dock, before the arrow, opens
+Up next in a panel that rises out of the dock's end, without the player
+page; it is the player page's own list, so it does all that Up next
+does. To make room for the button without losing the time at 1280 wide,
+the time and the volume's slider share one place in the dock. Tested on
+the owner's Windows laptop: the unit tests (522, among them the queue
+button 8 before the arrow at every size of the dock; the panel's place
+at four window sizes, the whole 420 by 560 at the owner's; what the
+dock's right end holds at ten window widths, with room for the "..."
+button, the queue's and the arrow in the narrowest; and, in a window
+drawn in a test in each of the dock's four looks, the button opening the
+panel with the queue's songs, Save and the Autoplay switch inside the
+window, over the dock's end and under the top bar, play where it was, a
+song clicked in it playing and leaving it open, a press on the dock
+leaving it open, Escape, its button, a press elsewhere and the player
+page each closing it, and no button and nothing to open with the dock
+off and in YouTube Music's own look; the window asking for no more
+frames after the panel opened and after it closed, in every look); and
+the demo out of the way: the panel open, the pointer on one of its rows,
+and the volume's slider in the time's place, in each of the four looks
+at 1280 by 820 with dark covers; in Apple Music Refine at the owner's
+window (1707 by 1019), at 960 by 600 (the "..." button, the queue's and
+the arrow) and with the menu closed; in Premium at 1000 by 700; in
+Dynamic Background with pale covers; and films of the panel rising
+(0.25 s, from behind the dock) and going, and of the slider taking the
+time's place. Not installed: the owner's copy runs, and it is theirs to
+stop. Not yet tested: by the owner's eye and hand; a row dragged in the
+panel, a row's menu and Save opened from it (they are the player page's
+own, tested there); with the owner's account (a long queue, a radio's
+chips); and the Mac.
+
 Where the look still differs from YouTube Music's (the rest is in
 `docs/look/gaps.md`): YouTube Sans is not shipped (Roboto Bold stands in);
 a playlist's rows have no votes (YouTube Music's newer rows do);
@@ -2834,7 +2889,9 @@ or more songs lined up by hand asks first; the menu on the left has
 YTFast's own Radar under Library (G then R), with its station's Play
 button, whose cards' menus offer "Not interested"; its playlists open
 their menu on a right-click; the account's menu has only History,
-Settings and Sign out (YouTube Music's other entries open web pages).
+Settings and Sign out (YouTube Music's other entries open web pages); in
+the looks whose player bar floats, a queue button on it opens Up next in
+a panel over the bar (YouTube Music has Up next on its player page only).
 
 Tested earlier, in a cloud session: unit tests (cookie handling, request
 signature, page config, reading real saved replies, play reports, yt-dlp

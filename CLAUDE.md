@@ -141,7 +141,17 @@ there, not in `App::ui`.
   bar (the bar for ticked songs) stands on the dock's middle line where
   the dock is worn (`dock::middle`), or the two stand on two middles.
   Look at a change to the dock in windows 960, 1000 and 1100 wide too,
-  with the menu closed, and with a song ticked.
+  with the menu closed, with a song ticked, and with its queue open.
+  Whatever rises from the dock (the narrow window's capsule, the queue's
+  panel: `dock::queue`) is drawn in a layer of its own over the page
+  (`egui::Popup`, `egui::Area`): the dock's own panel is clipped to its
+  strip, and takes no pointer outside it. The queue's panel hosts
+  `queue_panel::list` as it is, so a change to Up next shows in both
+  places; it closes itself when it cannot show (the player page open, no
+  dock), and the dock stays wide while it is open. The dock has no room
+  to spare: a new button there moves `dock::right_of_play`'s widths, so
+  look at what goes (the time went at 1280 until the time and the
+  volume's slider shared one place, `player_bar::Slider::Shared`).
   Another part that leaves YouTube Music's place needs the owner's word
   first, and a test of its own.
 - **What each look keeps of its own.** Dynamic Background: the playing
@@ -185,7 +195,8 @@ there, not in `App::ui`.
   picture. After a new animation
   `motion_ends_and_an_idle_window_draws_nothing` (`app.rs`) must pass: it
   moves the pointer over a card, opens and closes the player page and
-  changes page in every look, and fails if the window still asks for
+  the dock's queue, and changes page in every look, and fails if the
+  window still asks for
   frames a second and a half on. `theme::repaint_in` is
   `#[track_caller]`, so `ctx.repaint_causes()` names whoever asked for a
   frame (the test prints it).

@@ -672,6 +672,9 @@ pub enum Action {
     ToggleGuide,
     /// Open or close the player page.
     ToggleNowPlaying,
+    /// Open or close the dock's queue panel (Up next over the floating
+    /// player bar).
+    QueuePanel(bool),
     /// The window to the whole screen with the player page, larger (F),
     /// or back.
     ToggleFullscreen,
@@ -978,6 +981,9 @@ pub struct App {
     /// The player page is open, and on which tab.
     pub now_playing: bool,
     pub np_tab: NpTab,
+    /// The dock's queue panel is open: Up next over the floating player
+    /// bar, without the player page (`views/dock.rs`).
+    pub queue_panel: bool,
     /// The video mode: the queue's songs play as their music videos, shown
     /// on the player page. A song started anywhere but the queue turns it
     /// off (see [`App::play_tracks`]).
@@ -1535,6 +1541,7 @@ impl App {
             pointed: RefCell::new(None),
             now_playing: false,
             np_tab: NpTab::UpNext,
+            queue_panel: false,
             video_mode: false,
             video: None,
             song_videos: HashMap::new(),
@@ -4505,7 +4512,14 @@ impl App {
                 self.prepare_next();
             }
             Action::ToggleGuide => self.settings.mini_guide = !self.settings.mini_guide,
-            Action::ToggleNowPlaying => self.now_playing = !self.now_playing,
+            Action::ToggleNowPlaying => {
+                self.now_playing = !self.now_playing;
+                // The player page has Up next itself.
+                if self.now_playing {
+                    self.queue_panel = false;
+                }
+            }
+            Action::QueuePanel(open) => self.queue_panel = open,
             Action::CloseNowPlaying => self.now_playing = false,
             Action::NowPlayingTab(tab) => self.np_tab = tab,
             Action::Rate(video_id, like) => {
@@ -4937,6 +4951,17 @@ impl App {
         {
             self.act(Action::CloseNowPlaying);
         }
+        // And the dock's queue panel. (A row carried in it takes its own
+        // Escape: it goes back to its place.)
+        if self.queue_panel
+            && !self.now_playing
+            && !typing
+            && self.dialog.get_mut().is_none()
+            && ctx.dragged_id().is_none()
+            && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+        {
+            self.act(Action::QueuePanel(false));
+        }
         // Back and Forward as in a browser: the mouse's side buttons, and
         // Alt+Left/Right (Cmd+[ and Cmd+] on a Mac).
         let (back, forward) = ctx.input_mut(|i| {
@@ -5339,6 +5364,7 @@ impl App {
         self.window_open = false;
         self.hide_intent = false;
         self.wants_show = false;
+        self.queue_panel = false;
         *self.images.get_mut() = Images::default();
         *self.page_cover.get_mut() = None;
         *self.listening_wash.get_mut() = None;
@@ -12475,6 +12501,7 @@ mod tests {
                 "Mute",
                 "Repeat is off",
                 "Shuffle is off",
+                "Open the queue",
                 "Open the player page",
             ] {
                 let part = bar(&w, name).unwrap_or_else(|| panic!("{look:?}: no {name}"));
@@ -12494,7 +12521,14 @@ mod tests {
             w.frame(vec![egui::Event::PointerGone]);
             w.settle();
             assert!(w.h.app.page_scrolled.get(), "{look:?}: the page scrolled");
-            for name in ["Mute", "Like", "Dislike", "More", "Shuffle is off"] {
+            for name in [
+                "Mute",
+                "Like",
+                "Dislike",
+                "More",
+                "Shuffle is off",
+                "Open the queue",
+            ] {
                 assert!(bar(&w, name).is_none(), "{look:?}: {name} has made room");
             }
             let play = bar(&w, "Play").expect("play stays");
@@ -12612,6 +12646,141 @@ mod tests {
             w.click(close.center());
             w.settle();
             assert!(named(&w, "Mute").is_none(), "{look:?}: closed");
+        }
+        crate::theme::set(Theme::YouTubeMusic);
+    }
+
+    /// The dock's queue button opens Up next in a panel over the dock's
+    /// end, without the player page: the queue's songs, its Save button
+    /// and the Autoplay switch, inside the window, right of the menu and
+    /// over the dock, while play stays where it is. A song clicked in it
+    /// plays and leaves it open, and so does a press on the dock. Its
+    /// button, Escape, a press elsewhere and the player page close it.
+    /// With the dock off, and in YouTube Music's own look, there is no
+    /// such button, and nothing opens.
+    #[test]
+    fn the_queue_rises_over_the_dock() {
+        use crate::theme::Theme;
+        fn named(w: &Window, name: &str) -> Option<egui::Rect> {
+            w.named
+                .iter()
+                .find(|(n, _)| n == name)
+                .map(|(_, rect)| *rect)
+        }
+        fn in_bar(w: &Window, name: &str) -> Option<egui::Rect> {
+            w.named
+                .iter()
+                .find(|(n, rect)| n == name && rect.top() >= 820.0 - 72.0)
+                .map(|(_, rect)| *rect)
+        }
+        fn started(look: Theme, floating: bool) -> Window {
+            let mut w = Window::new(look);
+            w.h.app.settings.floating_bar = floating;
+            long_home(&mut w);
+            w.h.play(&["a", "b", "c"]);
+            w.h.app.audio.set_status(|status| status.paused = true);
+            w.h.frame();
+            w.settle();
+            w
+        }
+        /// Presses the dock's queue button and lets the panel come or go.
+        fn press_queue(w: &mut Window, name: &str) {
+            let button =
+                in_bar(w, name).unwrap_or_else(|| panic!("no button named {name} in the dock"));
+            w.click(button.center());
+            w.settle();
+            w.settle();
+        }
+        // The dock's capsule is 56 high in the bar's 72; its right end is
+        // 24 and a scroll bar's room from the window's.
+        let dock_top = 820.0 - 72.0 + 8.0;
+        let dock_right = 1280.0 - crate::theme::SCROLL_BAR - 24.0;
+        for look in [
+            Theme::Premium,
+            Theme::DynamicBackground,
+            Theme::AppleMusicRefine,
+            Theme::GlassyBlur,
+        ] {
+            let mut w = started(look, true);
+            assert!(named(&w, "Autoplay").is_none(), "{look:?}: no queue yet");
+            let play = in_bar(&w, "Play").expect("play");
+            press_queue(&mut w, "Open the queue");
+            assert!(w.h.app.queue_panel, "{look:?}: open");
+            assert!(
+                in_bar(&w, "Close the queue").is_some(),
+                "{look:?}: its button says that it is open"
+            );
+            for name in ["A", "B", "C", "Save", "Autoplay"] {
+                let part =
+                    named(&w, name).unwrap_or_else(|| panic!("{look:?}: no {name} in the panel"));
+                assert!(
+                    part.bottom() <= dock_top - 8.0 + 0.5 && part.top() >= 64.0 + 8.0,
+                    "{look:?}: {name} is over the dock, under the top bar: {part:?}"
+                );
+                assert!(
+                    part.left() >= dock_right - 420.0 && part.right() <= dock_right,
+                    "{look:?}: {name} is over the dock's end: {part:?}"
+                );
+            }
+            assert_eq!(
+                in_bar(&w, "Play"),
+                Some(play),
+                "{look:?}: play has not moved"
+            );
+            assert!(!w.h.app.now_playing, "{look:?}: without the player page");
+
+            // A song clicked in it plays, and the panel stays.
+            let b = named(&w, "B").expect("the second song");
+            w.click(b.center());
+            w.settle();
+            assert_eq!(w.h.entry().1, "b", "{look:?}: the song clicked plays");
+            assert!(w.h.app.queue_panel, "{look:?}: still open");
+            // A press on the dock leaves it open too.
+            let next = in_bar(&w, "Next").expect("next");
+            w.click(next.center());
+            w.settle();
+            assert_eq!(w.h.entry().1, "c", "{look:?}: next");
+            assert!(w.h.app.queue_panel, "{look:?}: the dock's buttons keep it");
+
+            // Escape closes it, and it goes.
+            w.press(egui::Key::Escape);
+            assert!(!w.h.app.queue_panel, "{look:?}: Escape closes it");
+            w.settle();
+            w.settle();
+            assert!(named(&w, "Autoplay").is_none(), "{look:?}: gone");
+
+            // Its button closes it too.
+            press_queue(&mut w, "Open the queue");
+            assert!(w.h.app.queue_panel);
+            press_queue(&mut w, "Close the queue");
+            assert!(!w.h.app.queue_panel, "{look:?}: its button closes it");
+
+            // And a press elsewhere (the menu's empty foot).
+            press_queue(&mut w, "Open the queue");
+            w.click(egui::pos2(120.0, 720.0));
+            assert!(
+                !w.h.app.queue_panel,
+                "{look:?}: a press elsewhere closes it"
+            );
+
+            // The player page has Up next itself: opening it closes the
+            // panel.
+            w.settle();
+            press_queue(&mut w, "Open the queue");
+            let arrow = in_bar(&w, "Open the player page").expect("the arrow");
+            w.click(arrow.center());
+            w.settle();
+            assert!(w.h.app.now_playing, "{look:?}: the player page");
+            assert!(!w.h.app.queue_panel, "{look:?}: the player page closes it");
+        }
+        // No dock: no queue button, and nothing to open.
+        for (look, floating) in [(Theme::Premium, false), (Theme::YouTubeMusic, true)] {
+            let mut w = started(look, floating);
+            assert!(named(&w, "Open the queue").is_none(), "{look:?}");
+            w.h.act(Action::QueuePanel(true));
+            w.settle();
+            assert!(!w.h.app.queue_panel, "{look:?}: nothing opens");
+            assert!(named(&w, "Autoplay").is_none(), "{look:?}");
         }
         crate::theme::set(Theme::YouTubeMusic);
     }
@@ -12831,6 +13000,18 @@ mod tests {
             assert!(opening >= 10, "{look:?}: the page opens over time");
             stage.h.act(Action::ToggleNowPlaying);
             stage.rest("the player page closed");
+
+            // The dock's queue panel, open and closed (in a look
+            // without a dock nothing opens).
+            stage.h.act(Action::QueuePanel(true));
+            stage.rest("the queue's panel opened");
+            assert_eq!(
+                stage.h.app.queue_panel,
+                !matches!(look, Theme::YouTubeMusic | Theme::Darky),
+                "{look:?}: only over a dock"
+            );
+            stage.h.act(Action::QueuePanel(false));
+            stage.rest("the queue's panel closed");
 
             // Another page.
             stage.h.act(Action::Navigate(Route::Explore));

@@ -482,8 +482,8 @@ fastframe_icons::icons! {
     /// icons, from fonts.gstatic.com, each named after the icon YouTube
     /// names for that place: TAB_HOME, MIX, QUEUE_PLAY_NEXT...), drawn at
     /// 24, with the 18 design YouTube draws in menus where it has one
-    /// ([`Icon::small`]). Radar's is Material Symbols', the spinner
-    /// Lucide's.
+    /// ([`Icon::small`]). Radar's and the dock's queue button's are
+    /// Material Symbols', the spinner Lucide's.
     pub enum Icon {
         prefix: "ytfast-icon-",
         directory: "../assets/icons/",
@@ -497,6 +497,9 @@ fastframe_icons::icons! {
         Library => "bookmark",
         /// YTFast's own fourth: Radar's.
         Radar => "radar",
+        /// YTFast's own: the dock's queue button (Material Symbols'
+        /// queue_music: YouTube Music's page has no button for the queue).
+        Queue => "queue",
         Search => "search",
         Close => "close",
         /// The top bar's back and forward.

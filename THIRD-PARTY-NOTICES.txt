@@ -35,7 +35,8 @@ Most of YTFast's icons are YouTube Music's own, copied from its web page
 owner's own use. They are Google's, Copyright Google LLC, and come under
 no open licence: they are not shared here for any other use.
 
-Radar's icon is Google's Material Symbols (https://fonts.google.com/icons),
+Radar's icon and the queue button's are Google's Material Symbols
+(https://fonts.google.com/icons),
 Copyright Google LLC, under the Apache License 2.0, whose text is in
 section 5.
 

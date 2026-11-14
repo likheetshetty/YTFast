@@ -70,8 +70,9 @@ with large lyrics), or two after themes from Better Lyrics' store,
 changes colours, the background, the font and the corners; every button
 of a page stays where it is. One part may differ: in every look but
 YouTube Music's own, the player bar floats as a capsule that makes room
-while you scroll down (the picture shows the looks with Settings'
-**Floating player bar** off). Those looks move, too: buttons, covers and
+while you scroll down, with the queue one click away in a panel over it
+(the picture shows the looks with Settings' **Floating player bar**
+off). Those looks move, too: buttons, covers and
 the player page answer what you do.
 
 ## Get it

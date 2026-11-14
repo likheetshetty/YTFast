@@ -23,13 +23,20 @@
 //! click always finds it wide. Play stays where it is all the while (the
 //! capsule's middle), so the button under the pointer never moves away
 //! from it.
+//!
+//! Its queue button opens Up next in a panel that rises out of the dock's
+//! end ([`queue`]), so the songs to come are one click away without the
+//! player page.
 
-use egui::{Color32, CornerRadius, Frame, Rect, Sense, Stroke, UiBuilder, Vec2, pos2, vec2};
+use egui::{
+    Align2, Color32, CornerRadius, Frame, Rect, Sense, Stroke, UiBuilder, Vec2, pos2, vec2,
+};
 
 use crate::app::{Action, App, Auth, PlayState};
 use crate::motion::{self, Spring};
 use crate::queue::Entry;
 use crate::theme::{self, Icon, PALETTE};
+use crate::views::player_bar::Slider;
 use crate::views::{player_bar, widgets};
 
 /// The capsule's height in the bar's strip, and how far it keeps from the
@@ -73,6 +80,8 @@ pub(super) struct Places {
     pub transport: Rect,
     /// The player page's arrow.
     pub arrow: Rect,
+    /// The queue's button, 8 before the arrow (the wide dock's alone).
+    pub queue: Rect,
     /// How much of what only the wide dock holds is seen: all of it wide,
     /// none from halfway to small.
     pub extras: f32,
@@ -93,14 +102,16 @@ pub(super) fn places(strip: Rect, guide: f32, small: f32) -> Places {
     let capsule =
         Rect::from_center_size(pos2(page.center().x, strip.center().y), vec2(width, HEIGHT));
     let y = capsule.center().y;
+    let arrow = Rect::from_min_size(
+        pos2(capsule.right() - 8.0 - 36.0, y - 18.0),
+        Vec2::splat(36.0),
+    );
     Places {
         capsule,
         cover: Rect::from_min_size(pos2(capsule.left() + 8.0, y - 20.0), Vec2::splat(40.0)),
         transport: Rect::from_min_max(pos2(capsule.center().x - 80.0, capsule.top()), capsule.max),
-        arrow: Rect::from_min_size(
-            pos2(capsule.right() - 8.0 - 36.0, y - 18.0),
-            Vec2::splat(36.0),
-        ),
+        arrow,
+        queue: arrow.translate(vec2(-(36.0 + 8.0), 0.0)),
         extras: (1.0 - 2.0 * small).clamp(0.0, 1.0),
     }
 }
@@ -151,13 +162,14 @@ fn smallness(app: &App, ui: &egui::Ui, strip: Rect, guide: f32) -> f32 {
     let scrolled = app.page_scrolled.get() && !app.now_playing && !app.fullscreen;
     room.scrolled(scrolled.then(|| app.page_offset.get()));
     ui.data_mut(|data| data.insert_temp(id, room));
-    // The pointer near it, a menu of its own open, or something of it
-    // held: it stays wide.
+    // The pointer near it, a menu of its own open, its queue's panel
+    // open, or something of it held: it stays wide.
     let near = ui
         .ctx()
         .pointer_hover_pos()
         .is_some_and(|at| at.y >= strip.top() - NEAR && at.x >= strip.left() + guide);
-    let busy = egui::Popup::is_any_open(ui.ctx()) || ui.ctx().dragged_id().is_some();
+    let busy =
+        app.queue_panel || egui::Popup::is_any_open(ui.ctx()) || ui.ctx().dragged_id().is_some();
     let was: bool = ui
         .data(|data| data.get_temp(id.with("was")))
         .unwrap_or(false);
@@ -216,16 +228,26 @@ pub fn show(app: &App, ui: &mut egui::Ui) {
                 extras.set_opacity(places.extras);
                 let words_end = places.transport.left() + 8.0 - 16.0;
                 song(app, &mut extras, entry, art.right() + 12.0, words_end, y);
-                let shuffle = Rect::from_min_size(
-                    pos2(places.arrow.left() - 8.0 - 36.0, y - 18.0),
-                    Vec2::splat(36.0),
-                );
+                queue_button(app, &mut extras, places.queue);
+                // Shuffle, 12 before the queue's button.
+                let shuffle = places.queue.translate(vec2(-(36.0 + 12.0), 0.0));
                 match right_of_play(self::places(strip, guide, 0.0)) {
                     Right::TimeAndButtons => {
-                        player_bar::times(app, &mut extras, after, y);
-                        player_bar::controls(app, &mut extras, shuffle, false);
+                        // The time and the volume's slider share one place:
+                        // the time gives way while the slider shows.
+                        let slider = player_bar::slider_shown(&extras);
+                        if slider < 1.0 {
+                            let mut time =
+                                extras.new_child(UiBuilder::new().max_rect(places.capsule));
+                            time.set_clip_rect(extras.clip_rect());
+                            time.multiply_opacity(1.0 - slider);
+                            player_bar::times(app, &mut time, after, y);
+                        }
+                        player_bar::controls(app, &mut extras, shuffle, Slider::Shared);
                     }
-                    Right::Buttons => player_bar::controls(app, &mut extras, shuffle, false),
+                    Right::Buttons => {
+                        player_bar::controls(app, &mut extras, shuffle, Slider::Beside);
+                    }
                     Right::Fewer => fewer(app, &mut extras, shuffle),
                 }
             }
@@ -270,13 +292,17 @@ pub(super) fn middle(app: &App, window: Rect) -> f32 {
     places(strip, guide_beside(app), 0.0).capsule.center().x
 }
 
-/// What the wide dock holds right of previous, play and next.
+/// What the wide dock holds right of previous, play and next, before the
+/// queue's button and the arrow.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Right {
-    /// The time, and volume, repeat and shuffle before the arrow.
+    /// The time, and volume, repeat and shuffle. The volume's slider
+    /// shows in the time's place while the pointer is on the volume
+    /// ([`Slider::Shared`]): with room kept for both, the time went from
+    /// a window 1280 wide once the queue's button came.
     TimeAndButtons,
-    /// The three buttons without the time: the dock is too narrow for
-    /// both.
+    /// The three buttons without the time, the slider in its own room:
+    /// the dock is too narrow for the time.
     Buttons,
     /// A "…" button that opens the three in a capsule over the dock: too
     /// narrow for them too.
@@ -294,15 +320,146 @@ const TIME_ROOM: f32 = 110.0;
 fn right_of_play(wide: Places) -> Right {
     // After next (and its margin): where the time starts.
     let after = wide.transport.left() + 120.0 + 36.0 + 12.0;
-    // Shuffle, repeat and the volume (36 each, 12 apart) with its slider
-    // (100, 4 before it), 8 before the arrow.
-    let buttons = wide.arrow.left() - 8.0 - (36.0 * 3.0 + 12.0 * 2.0 + 4.0 + 100.0);
-    if buttons >= after + TIME_ROOM {
+    // The volume's button: before repeat, shuffle and the queue's button
+    // (36 each, 12 apart).
+    let volume = wide.queue.left() - 3.0 * (12.0 + 36.0);
+    if volume - 12.0 >= after + TIME_ROOM {
         Right::TimeAndButtons
-    } else if buttons >= after {
+    } else if volume - (4.0 + 100.0) >= after {
+        // The slider's own room (100, 4 before the button).
         Right::Buttons
     } else {
         Right::Fewer
+    }
+}
+
+/// The queue's button, before the arrow: it opens Up next in a panel over
+/// the dock ([`queue`]), and closes it. White while the panel is open.
+fn queue_button(app: &App, ui: &mut egui::Ui, rect: Rect) {
+    let open = app.queue_panel;
+    let (name, color) = if open {
+        ("Close the queue", PALETTE.text)
+    } else {
+        ("Open the queue", PALETTE.quiet)
+    };
+    if player_bar::bar_button(ui, rect, Icon::Queue, 24.0, 36.0, color, name).clicked() {
+        app.act(Action::QueuePanel(!open));
+    }
+}
+
+/// The queue's panel is at most this wide and this high, with these
+/// corners; it starts this far under its place as it rises.
+const QUEUE_WIDTH: f32 = 420.0;
+const QUEUE_HEIGHT: f32 = 560.0;
+const QUEUE_CORNERS: u8 = 20;
+const QUEUE_RISE: f32 = 28.0;
+
+/// Where the queue's panel stands in `window`, over the wide dock's
+/// `capsule`: its right end on the capsule's, [`OVER_GAP`] over it and
+/// under the top bar.
+fn queue_place(window: Rect, capsule: Rect) -> Rect {
+    let bottom = capsule.top() - OVER_GAP;
+    let ceiling = window.top() + theme::TOP_BAR_HEIGHT + OVER_GAP;
+    let height = QUEUE_HEIGHT.min(bottom - ceiling).max(0.0);
+    let width = QUEUE_WIDTH.min(capsule.width());
+    Rect::from_min_max(
+        pos2(capsule.right() - width, bottom - height),
+        pos2(capsule.right(), bottom),
+    )
+}
+
+/// Whether the queue's panel can show: over a dock that shows, with no
+/// player page over the window (that page has Up next itself).
+fn queue_can_show(app: &App) -> bool {
+    worn(app)
+        && app.playback.entry.is_some()
+        && !app.now_playing
+        && !app.fullscreen
+        && matches!(app.auth, Auth::SignedIn { .. })
+}
+
+/// The queue's panel: Up next as the player page lists it (what it plays
+/// from, a radio's chips, every song, moved by dragging its row, and the
+/// Autoplay switch: `queue_panel::list`), in a panel that rises out of the
+/// dock's end. The dock's queue button opens and closes it. So does a
+/// press on the page, the menu or the top bar (not one on the dock: its
+/// buttons are part of listening to a queue), Escape (`App::shortcuts`),
+/// and the player page opening. It rises on a spring from behind the
+/// dock, and is drawn again only while it moves.
+pub fn queue(app: &App, ui: &egui::Ui) {
+    let can = queue_can_show(app);
+    if app.queue_panel && !can {
+        app.act(Action::QueuePanel(false));
+    }
+    let open = app.queue_panel && can;
+    let id = egui::Id::new("dock-queue");
+    let shown = if motion::on() {
+        motion::toward(ui.ctx(), id.with("shown"), open, Spring::SMOOTH)
+    } else if open {
+        1.0
+    } else {
+        0.0
+    };
+    if shown <= 0.01 {
+        return;
+    }
+    let window = ui.ctx().content_rect();
+    let strip = Rect::from_min_max(
+        pos2(window.left(), window.bottom() - theme::PLAYER_BAR_HEIGHT),
+        window.max,
+    );
+    let dock = places(strip, guide_beside(app), 0.0);
+    let place = queue_place(window, dock.capsule);
+    // It rises: from a little under its place, clearer as it comes.
+    let lifted = place.translate(vec2(0.0, QUEUE_RISE * (1.0 - shown)));
+    egui::Area::new(id)
+        .order(egui::Order::Foreground)
+        .fixed_pos(lifted.min)
+        .constrain(false)
+        .fade_in(false)
+        .interactable(open)
+        .show(ui.ctx(), |ui| {
+            // From behind the dock: nothing of it shows under its place.
+            ui.set_clip_rect(Rect::from_min_max(
+                window.min,
+                pos2(window.right(), place.bottom() + 1.0),
+            ));
+            ui.set_opacity(shown.clamp(0.0, 1.0));
+            let (rect, _) = ui.allocate_exact_size(lifted.size(), Sense::click());
+            pane_over(ui.painter(), rect, CornerRadius::same(QUEUE_CORNERS));
+            ui.painter().text(
+                pos2(rect.left() + 20.0, rect.top() + 24.0),
+                Align2::LEFT_CENTER,
+                "Up next",
+                theme::medium(16.0),
+                PALETTE.text,
+            );
+            // The list, clear of the panel's round corners.
+            let body = Rect::from_min_max(
+                pos2(rect.left() + 12.0, rect.top() + 40.0),
+                pos2(rect.right() - 12.0, rect.bottom() - 6.0),
+            );
+            let mut list = ui.new_child(UiBuilder::new().max_rect(body));
+            list.set_clip_rect(body.intersect(ui.clip_rect()));
+            super::queue_panel::list(app, &mut list);
+        });
+    // A press elsewhere closes it. Not one on the dock, nor one in a menu
+    // its rows opened, nor the end of a row's drag.
+    if open {
+        let pressed = ui.input(|i| {
+            i.pointer
+                .any_pressed()
+                .then(|| i.pointer.interact_pos())
+                .flatten()
+        });
+        if let Some(at) = pressed
+            && !place.contains(at)
+            && !dock.capsule.expand(4.0).contains(at)
+            && !egui::Popup::is_any_open(ui.ctx())
+            && ui.ctx().dragged_id().is_none()
+        {
+            app.act(Action::QueuePanel(false));
+        }
     }
 }
 
@@ -351,23 +508,25 @@ fn fewer(app: &App, ui: &mut egui::Ui, button: Rect) {
         .frame(Frame::new())
         .show(|ui| {
             let (rect, _) = ui.allocate_exact_size(OVER, Sense::hover());
-            pane_over(ui.painter(), rect);
+            let round = CornerRadius::same((rect.height() / 2.0) as u8);
+            pane_over(ui.painter(), rect, round);
             // Its buttons' tooltips open over it, not on it.
             theme::pane_over_bar(ui.ctx(), rect);
             let shuffle = Rect::from_min_size(
                 pos2(rect.right() - 8.0 - 36.0, rect.center().y - 18.0),
                 Vec2::splat(36.0),
             );
-            player_bar::controls(app, ui, shuffle, true);
+            player_bar::controls(app, ui, shuffle, Slider::Stays);
         });
 }
 
-/// A capsule of the dock's own over the page, as the look makes the dock
-/// but hiding wholly what is under it (the page's words and pictures).
-fn pane_over(painter: &egui::Painter, rect: Rect) {
-    let corners = CornerRadius::same((rect.height() / 2.0) as u8);
+/// A pane of the dock's own over the page (the narrow dock's capsule, the
+/// queue's panel), as the look makes the dock but hiding wholly what is
+/// under it (the page's words and pictures), with a shadow under it.
+fn pane_over(painter: &egui::Painter, rect: Rect, corners: CornerRadius) {
     let edge = |alpha: u8| Stroke::new(1.0, Color32::from_white_alpha(alpha));
     if theme::apple_refine() {
+        painter.add(PREMIUM_SHADOW.as_shape(rect, corners));
         crate::better_lyrics::apple_refine_solid(painter, rect, corners);
     } else if theme::dynamic() {
         painter.add(crate::dynamic::SHADOW.as_shape(rect, corners));
@@ -380,7 +539,7 @@ fn pane_over(painter: &egui::Painter, rect: Rect) {
     }
 }
 
-/// The shadow under Premium's dock.
+/// The shadow under Premium's dock, and under what rises from a dock.
 const PREMIUM_SHADOW: egui::Shadow = egui::Shadow {
     offset: [0, 8],
     blur: 24,
@@ -608,6 +767,9 @@ mod tests {
                 assert_eq!(p.cover.left(), p.capsule.left() + 8.0);
                 assert_eq!(p.arrow.right(), p.capsule.right() - 8.0);
                 assert!(p.capsule.contains_rect(p.cover) && p.capsule.contains_rect(p.arrow));
+                // The queue's button stands 8 before the arrow.
+                assert_eq!(p.queue.right() + 8.0, p.arrow.left());
+                assert_eq!(p.queue.size(), p.arrow.size());
                 widths.push(p.capsule.width());
             }
             // Wide it fills the page less its margins; it narrows evenly
@@ -671,9 +833,10 @@ mod tests {
     }
 
     /// What the wide dock holds at its right is told by the window's width
-    /// alone: the time and the three buttons from a window 1280 wide (the
-    /// menu open), the buttons without the time in a narrower one, and
-    /// the "…" button in the narrowest.
+    /// alone: the time and the three buttons from a window 1184 wide (the
+    /// menu open), the buttons without the time in a little less, and the
+    /// "…" button under 1148. The queue's button and the arrow are there
+    /// in all three.
     #[test]
     fn the_docks_right_end_is_told_by_its_width() {
         let wide = |window: f32, guide: f32| {
@@ -681,16 +844,62 @@ mod tests {
             right_of_play(places(strip, guide, 0.0))
         };
         assert_eq!(wide(1707.0, 240.0), Right::TimeAndButtons);
+        assert_eq!(wide(1366.0, 240.0), Right::TimeAndButtons);
         assert_eq!(wide(1280.0, 240.0), Right::TimeAndButtons);
-        assert_eq!(wide(1200.0, 240.0), Right::Buttons);
-        assert_eq!(wide(1100.0, 240.0), Right::Buttons);
+        assert_eq!(wide(1184.0, 240.0), Right::TimeAndButtons);
+        assert_eq!(wide(1160.0, 240.0), Right::Buttons);
+        assert_eq!(wide(1100.0, 240.0), Right::Fewer);
         assert_eq!(wide(960.0, 240.0), Right::Fewer);
         // The menu closed leaves more room.
-        assert_eq!(wide(1120.0, 72.0), Right::TimeAndButtons);
-        assert_eq!(wide(960.0, 72.0), Right::Buttons);
+        assert_eq!(wide(1100.0, 72.0), Right::TimeAndButtons);
+        assert_eq!(wide(1000.0, 72.0), Right::Buttons);
+        assert_eq!(wide(960.0, 72.0), Right::Fewer);
         // Making room changes nothing of it: it is asked of the wide dock.
         let strip = Rect::from_min_max(pos2(0.0, 748.0), pos2(1280.0, 820.0));
         assert_eq!(right_of_play(places(strip, 240.0, 1.0)), Right::Fewer);
+        // Even the narrowest dock has room for the "…" button, the queue's
+        // and the arrow after next.
+        let narrow = places(
+            Rect::from_min_max(pos2(0.0, 528.0), pos2(960.0, 600.0)),
+            240.0,
+            0.0,
+        );
+        let after_next = narrow.transport.left() + 120.0 + 36.0;
+        assert!(narrow.queue.left() - (12.0 + 36.0) >= after_next + 12.0);
+    }
+
+    /// The queue's panel stands over the dock's end: its right end on the
+    /// dock's, 8 over it, under the top bar, never wider than the dock nor
+    /// taller than the room there is.
+    #[test]
+    fn the_queues_panel_stands_over_the_docks_end() {
+        for (width, height, guide) in [
+            (1280.0, 820.0, 240.0),
+            (1707.0, 1019.0, 240.0),
+            (1280.0, 820.0, 72.0),
+            (960.0, 600.0, 240.0),
+        ] {
+            let window = Rect::from_min_max(pos2(0.0, 0.0), pos2(width, height));
+            let strip = Rect::from_min_max(pos2(0.0, height - 72.0), window.max);
+            let dock = places(strip, guide, 0.0);
+            let panel = queue_place(window, dock.capsule);
+            assert_eq!(panel.right(), dock.capsule.right(), "{width}");
+            assert_eq!(panel.bottom(), dock.capsule.top() - OVER_GAP);
+            assert!(panel.top() >= theme::TOP_BAR_HEIGHT + OVER_GAP, "{width}");
+            assert!(panel.left() >= guide + SIDE, "{width}: right of the menu");
+            assert!(panel.width() <= QUEUE_WIDTH && panel.height() <= QUEUE_HEIGHT);
+            assert!(
+                panel.height() >= 360.0,
+                "{width} by {height}: room for songs"
+            );
+            // The queue's button is under it.
+            assert!(dock.queue.left() >= panel.left() && dock.queue.right() <= panel.right());
+        }
+        // The owner's window: the whole of it, 420 by 560.
+        let window = Rect::from_min_max(pos2(0.0, 0.0), pos2(1707.0, 1019.0));
+        let strip = Rect::from_min_max(pos2(0.0, 1019.0 - 72.0), window.max);
+        let panel = queue_place(window, places(strip, 240.0, 0.0).capsule);
+        assert_eq!(panel.size(), vec2(QUEUE_WIDTH, QUEUE_HEIGHT));
     }
 
     /// Only the looks that are not YouTube Music's own have a dock, and

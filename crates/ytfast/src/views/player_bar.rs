@@ -631,15 +631,37 @@ fn right_group(app: &App, ui: &mut egui::Ui, bar: Rect, narrow: bool) -> Option<
     if narrow {
         return Some(next_to_arrow);
     }
-    controls(app, ui, next_to_arrow, false);
+    controls(app, ui, next_to_arrow, Slider::Beside);
     None
 }
 
+/// How the volume's slider shows, 100 wide left of its button.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Slider {
+    /// Its room is kept for it, empty until the pointer is on that room or
+    /// on the button (YouTube Music's bar).
+    Beside,
+    /// It shares its place with something else, which gives way while it
+    /// shows (the dock's time): only the button brings it, and it stays
+    /// while the pointer is on it or on the button.
+    Shared,
+    /// It shows all the while (the narrow dock's capsule, which holds
+    /// nothing else).
+    Stays,
+}
+
+/// How far the volume's slider shows in `ui` now (0 to 1), as [`controls`]
+/// drew it there last: what shares its place ([`Slider::Shared`]) gives
+/// way by as much.
+pub(super) fn slider_shown(ui: &egui::Ui) -> f32 {
+    let id = ui.id().with("volume");
+    let open: bool = ui.data(|d| d.get_temp(id)).unwrap_or(false);
+    ui.ctx().animate_bool_with_time(id.with("open"), open, 0.2)
+}
+
 /// Shuffle in `shuffle`, then repeat and volume (with its slider) 48 and
-/// 96 before it. The slider shows while the pointer is on it or on its
-/// button; with `slider_stays`, all the while (the dock's capsule over
-/// it, which holds nothing else).
-pub(super) fn controls(app: &App, ui: &mut egui::Ui, shuffle: Rect, slider_stays: bool) {
+/// 96 before it.
+pub(super) fn controls(app: &App, ui: &mut egui::Ui, shuffle: Rect, slider: Slider) {
     let repeat = shuffle.translate(vec2(-48.0, 0.0));
     let volume_button = repeat.translate(vec2(-48.0, 0.0));
 
@@ -661,7 +683,7 @@ pub(super) fn controls(app: &App, ui: &mut egui::Ui, shuffle: Rect, slider_stays
     if bar_button(ui, repeat, glyph, 24.0, 36.0, color, name).clicked() {
         app.act(Action::CycleRepeat);
     }
-    volume(app, ui, volume_button, slider_stays);
+    volume(app, ui, volume_button, slider);
 }
 
 /// A narrow window's "…" button (YouTube Music's expand button, ⋮ turned
@@ -732,7 +754,7 @@ fn expanding_menu(app: &App, ui: &mut egui::Ui, bar: Rect, button: Rect) {
                 pos2(strip.right() - 8.0 - 36.0, bar.center().y - 18.0),
                 Vec2::splat(36.0),
             );
-            controls(app, ui, shuffle, false);
+            controls(app, ui, shuffle, Slider::Beside);
         }
     }
     ui.data_mut(|d| d.insert_temp(id, open));
@@ -778,11 +800,11 @@ pub(super) fn page_arrow(app: &App, ui: &mut egui::Ui, rect: Rect) {
 }
 
 /// The volume button (click to mute) and its slider: 100 wide to its left,
-/// its room always kept, shown (fading over 0.2 s) while the pointer is on
-/// either, or all the while (`stays`). The slider's rail is 68 by 2,
-/// `#909090`, white up to the volume, with a white knob 12 across.
-/// Scrolling over either turns the volume.
-fn volume(app: &App, ui: &mut egui::Ui, button: Rect, stays: bool) {
+/// shown (fading over 0.2 s) as `slider` says: while the pointer is on
+/// either, once the button has brought it, or all the while. The slider's
+/// rail is 68 by 2, `#909090`, white up to the volume, with a white knob
+/// 12 across. Scrolling over either turns the volume.
+fn volume(app: &App, ui: &mut egui::Ui, button: Rect, slider: Slider) {
     let id = ui.id().with("volume");
     let slot = Rect::from_min_max(
         pos2(button.left() - 4.0 - 100.0, button.top()),
@@ -790,7 +812,7 @@ fn volume(app: &App, ui: &mut egui::Ui, button: Rect, stays: bool) {
     );
     let region = slot.union(button);
     let was_open: bool = ui.data(|d| d.get_temp(id)).unwrap_or(false);
-    let shown = if stays {
+    let shown = if slider == Slider::Stays {
         1.0
     } else {
         ui.ctx()
@@ -809,7 +831,9 @@ fn volume(app: &App, ui: &mut egui::Ui, button: Rect, stays: bool) {
     } else {
         PALETTE.quiet
     };
-    if bar_button(ui, button, icon, 24.0, 36.0, color, name).clicked() {
+    let pressed = bar_button(ui, button, icon, 24.0, 36.0, color, name);
+    let on_button = pressed.hovered();
+    if pressed.clicked() {
         app.act(Action::ToggleMute);
     }
 
@@ -843,7 +867,11 @@ fn volume(app: &App, ui: &mut egui::Ui, button: Rect, stays: bool) {
             app.act(Action::SetVolume(volume));
         }
     }
-    let over = ui.rect_contains_pointer(region) || dragging;
+    let over = match slider {
+        // Its place is something else's until the button brings it.
+        Slider::Shared => on_button || (was_open && ui.rect_contains_pointer(region)) || dragging,
+        Slider::Beside | Slider::Stays => ui.rect_contains_pointer(region) || dragging,
+    };
     if over != was_open {
         ui.data_mut(|d| d.insert_temp(id, over));
         ui.ctx().request_repaint();
