@@ -2862,8 +2862,13 @@ window (1707 by 1019), at 960 by 600 (the "..." button, the queue's and
 the arrow) and with the menu closed; in Premium at 1000 by 700; in
 Dynamic Background with pale covers; and films of the panel rising
 (0.25 s, from behind the dock) and going, and of the slider taking the
-time's place. Not installed: the owner's copy runs, and it is theirs to
-stop. Not yet tested: by the owner's eye and hand; a row dragged in the
+time's place. Installed the same night, at the owner's word ("Quit and
+install"), with nothing shown on the screen: the copy that ran without a
+window was asked to quit (it ended 0.4 s later), the new program was put
+in its place, and it was started again as the computer starts it
+(`--hidden`, through Explorer); its log's first line names 1.18.0, and
+the queue kept for the next run and the saved window are as they were.
+Not yet tested: by the owner's eye and hand; a row dragged in the
 panel, a row's menu and Save opened from it (they are the player page's
 own, tested there); with the owner's account (a long queue, a radio's
 chips); and the Mac.
