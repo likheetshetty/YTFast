@@ -2847,8 +2847,12 @@ out of the way: 1.16.0's tour of 110 pictures (22 screens in each look)
 taken again and compared pixel by pixel. The player bar and every page
 are as in 1.16.0, but for the time (the song was paused a second later),
 a text cursor's blink, and the player page's cover, drawn smaller while
-paused in the four looks that move. Not yet tested: by the owner's eye,
-and the Mac.
+paused in the four looks that move. Installed the same evening, at the
+owner's word ("Install it"): YTFast was not running, so the new program
+was put in place and left closed for the owner to open; it says it is
+1.18.1, the saved settings were not touched (they still hold the old
+switch, which 1.18.1 skips), and 1.18.0 is kept in `target\backup`. Not
+yet tested: by the owner's eye, and the Mac.
 
 Where the look still differs from YouTube Music's (the rest is in
 `docs/look/gaps.md`): YouTube Sans is not shipped (Roboto Bold stands in);
