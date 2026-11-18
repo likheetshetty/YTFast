@@ -21,15 +21,10 @@ glass, edges and shadows. The one thing more that stays each look's is
 the lyrics' own type (its size, its blur, how its words light), inside
 the same panel.
 
-From 1.17.0 one part is excepted, at the owner's word of 14 November
-2026 ("some themes can change a couple of components, maybe like the
-current playing bar"): the player bar, which floats as the dock in these
-looks too, while Settings' "Floating player bar" is on (`views/dock.rs`;
-AGENTS.md, "The dock"). It is YTFast's own design, the same capsule in
-every look that has one, in each look's glass: not the theme's pill.
-With the switch off the bar is across the window's foot, as written
-below. And from 1.16.0 these looks move when the listener does something
-(`motion.rs`), and rest after.
+From 1.16.0 these looks move when the listener does something
+(`motion.rs`), and rest after. From 1.17.0 to 1.18.0 their player bar
+floated as a capsule (the dock), YTFast's own design; the owner hated
+it in use, and 1.18.1 put the bar back across the window's foot.
 
 So of what is written below, YTFast keeps:
 

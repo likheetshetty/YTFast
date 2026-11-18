@@ -49,14 +49,6 @@ fn contents(app: &App, ui: &mut egui::Ui) {
 
     heading(ui, "Appearance");
     looks(app, ui);
-    switch(
-        app,
-        ui,
-        "Floating player bar",
-        FLOATING_ABOUT,
-        app.settings.floating_bar,
-        Setting::FloatingBar,
-    );
 
     section(ui, "Playback");
     switch(
@@ -305,9 +297,6 @@ fn looks(app: &App, ui: &mut egui::Ui) {
     });
 }
 
-/// What the floating player bar does, and where.
-const FLOATING_ABOUT: &str =
-    "It floats, and makes room as you scroll down. Not in YouTube Music's own look.";
 /// What Radar learns from, beside its Forget button.
 const RADAR_ABOUT: &str = "Radar learns from what you play on all your devices.";
 /// What the Discord status does.

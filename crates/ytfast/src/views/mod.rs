@@ -5,7 +5,6 @@
 
 mod backdrop;
 mod dialogs;
-mod dock;
 mod dynamic;
 mod glassy;
 mod lyric_lines;
@@ -99,12 +98,6 @@ pub fn show(app: &App, ui: &mut egui::Ui) {
             );
             if open < 1.0 {
                 page::show(app, ui);
-                // With the dock, the page dissolves at its foot, where
-                // the dock floats, instead of being cut on a line. Paint
-                // only: nothing moves.
-                if dock::worn(app) && app.playback.entry.is_some() {
-                    dock::fade_above(ui, ui.max_rect());
-                }
                 // Apple Music Refine: its top bar has no fill of its own
                 // (the song's colours show through it), so the page
                 // dissolves into the background at its top (only as far as
@@ -189,7 +182,6 @@ pub fn show(app: &App, ui: &mut egui::Ui) {
         });
     notice(app, ui);
     selection_bar::show(app, ui);
-    dock::queue(app, ui);
     dialogs::show(app, ui);
 }
 

@@ -90,10 +90,7 @@ there, not in `App::ui`.
   November 2026, Premium too): "themes just change the CSS". Every look
   puts every part where YouTube Music's look puts it, at the same size.
   A look may change colours (`PALETTE`), what lies behind the window,
-  the font, corners, glass, edges and shadows, and nothing else. (One
-  part is excepted from 1.17.0, at the owner's later word: the player
-  bar, which may float as the dock; see "The dock is the one exception"
-  below.) The other
+  the font, corners, glass, edges and shadows, and nothing else. The one
   exception, told to the owner: the lyrics' own type (its size, blur and
   how words light) is each look's, inside the same panel
   (`now_playing::lyrics`). So never write a `theme::premium()` (or
@@ -120,40 +117,16 @@ there, not in `App::ui`.
   put it back), Apple Music Refine floated its bars as pills, and the
   two store looks had a player page of their own; measured then, 74%, 37%
   and 12% of the parts stood somewhere else than in YouTube Music's look.
-- **The dock is the one exception to the looks' one layout**
-  (`views/dock.rs`; the owner's word, 14 November 2026: "some themes can
-  change a couple of components, maybe like the current playing bar").
-  In the looks that have one, with Settings' "Floating player bar" on,
-  the player bar's parts stand in a capsule and not where YouTube Music
-  has them. The bar's strip keeps `theme::PLAYER_BAR_HEIGHT`, so nothing
-  above it moves. The layout tests (`*_puts_things_where_youtube_music_
-  does`) run with the dock off (`parts_at` turns it off);
-  `the_dock_floats_under_the_page` (`app.rs`) and the tests in `dock.rs`
-  hold the dock: its parts inside the capsule, play on its middle whether
-  it is wide or small. Play, previous and next stand in the dock's
-  middle, so nothing may open over the middle: a narrow window's volume,
-  repeat and shuffle open in a capsule over the dock
-  (`the_narrow_docks_controls_open_over_it`; the bar across the foot
-  opens them over the song's words, which in the dock's first build hid
-  play). What the dock holds is told by the window's width, never by how
-  wide some words are just now (`dock::right_of_play`), or its buttons
-  come and go as the time's digits change. What floats over the player
-  bar (the bar for ticked songs) stands on the dock's middle line where
-  the dock is worn (`dock::middle`), or the two stand on two middles.
-  Look at a change to the dock in windows 960, 1000 and 1100 wide too,
-  with the menu closed, with a song ticked, and with its queue open.
-  Whatever rises from the dock (the narrow window's capsule, the queue's
-  panel: `dock::queue`) is drawn in a layer of its own over the page
-  (`egui::Popup`, `egui::Area`): the dock's own panel is clipped to its
-  strip, and takes no pointer outside it. The queue's panel hosts
-  `queue_panel::list` as it is, so a change to Up next shows in both
-  places; it closes itself when it cannot show (the player page open, no
-  dock), and the dock stays wide while it is open. The dock has no room
-  to spare: a new button there moves `dock::right_of_play`'s widths, so
-  look at what goes (the time went at 1280 until the time and the
-  volume's slider shared one place, `player_bar::Slider::Shared`).
-  Another part that leaves YouTube Music's place needs the owner's word
-  first, and a test of its own.
+  From 1.17.0 to 1.18.0 the player bar floated as a capsule that made
+  room as the page scrolled (the dock, with Up next in a panel over it)
+  in the four looks but YouTube Music's own: the owner had asked for
+  themes that "change a couple of components, maybe like the current
+  playing bar", and said yes to films of it. After three days of use
+  they said "I hate this floating player bar" (18 November 2026), and
+  1.18.1 put the bar back. So no look moves a part, the player bar
+  included. Before building anything that would, ask the owner what
+  they mean in their own words and show a still picture of it in their
+  own window: a yes to a film was not enough.
 - **What each look keeps of its own.** Dynamic Background: the playing
   song's colours behind everything (`dynamic.rs`), glass, Inter on
   Roboto's line heights (`theme::on_robotos_lines`: without them each
@@ -195,8 +168,7 @@ there, not in `App::ui`.
   picture. After a new animation
   `motion_ends_and_an_idle_window_draws_nothing` (`app.rs`) must pass: it
   moves the pointer over a card, opens and closes the player page and
-  the dock's queue, and changes page in every look, and fails if the
-  window still asks for
+  changes page in every look, and fails if the window still asks for
   frames a second and a half on. `theme::repaint_in` is
   `#[track_caller]`, so `ctx.repaint_causes()` names whoever asked for a
   frame (the test prints it).

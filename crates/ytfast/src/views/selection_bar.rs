@@ -1,9 +1,7 @@
 //! The bar that shows while songs are ticked on a page, as YouTube Music's
 //! (`ytmusic-multi-select-menu-bar`, measured signed in): centred at the
 //! window's foot (above the player bar), `#212121`, r 2, padding 15 20,
-//! 396 wide by 70. Where the player bar floats as the dock
-//! (`views/dock.rs`), it stands on the dock's middle line, so that the
-//! two are one over the other. × (clears the ticks, `#aaa`), "N selected" (16 white),
+//! 396 wide by 70. × (clears the ticks, `#aaa`), "N selected" (16 white),
 //! then Save to playlist, Play next and ⋮ (Add to queue, and Remove from
 //! playlist on the account's own playlist).
 
@@ -23,16 +21,12 @@ pub fn show(app: &App, ui: &egui::Ui) {
         33.0
     };
     let size = vec2(396.0, 70.0);
-    // In the window's middle, as YouTube Music's. Over the dock, on the
-    // dock's middle line (the content's, right of the menu): in the
-    // window's middle it stood 114 left of the dock's, at 1280 wide.
-    let middle = if super::dock::worn(app) {
-        super::dock::middle(app, window)
-    } else {
-        window.center().x
-    };
+    // In the window's middle, as YouTube Music's, in every look.
     let rect = Rect::from_min_size(
-        pos2(middle - size.x / 2.0, window.bottom() - foot - size.y),
+        pos2(
+            window.center().x - size.x / 2.0,
+            window.bottom() - foot - size.y,
+        ),
         size,
     );
     egui::Area::new(egui::Id::new("selection-bar"))

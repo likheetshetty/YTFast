@@ -121,9 +121,7 @@ crates/ytfast/        the app: an egui window on fastframe
   src/motion.rs       what moves: springs on egui's clock, drawn only
                       while they move
   src/views/          what the window draws: backdrop, sidebar, top bar,
-                      page, player bar, the dock (the player bar as a
-                      capsule that floats, in the looks that have one),
-                      player page (now_playing), the
+                      page, player bar, player page (now_playing), the
                       video mode's switch and picture (video), the
                       lyrics' words lit as sung and Translate
                       (lyric_lines), Up next, settings, the listener's
@@ -132,9 +130,8 @@ crates/ytfast/        the app: an egui window on fastframe
                       the store looks' lyrics (glassy: Glassy Blur's and
                       Apple Music Refine's)
   assets/             icons (YouTube Music's own, from its web page, for
-                      the owner's use: not open; Radar's and the
-                      queue button's are Material Symbols'), the Roboto
-                      and Noto Emoji fonts (OFL)
+                      the owner's use: not open; Radar's is Material
+                      Symbols'), the Roboto and Noto Emoji fonts (OFL)
                       and the app's own mark
   build.rs            the icon and name in the Windows program
 crates/ytfast-check/  step 0: the guided check program
@@ -520,9 +517,7 @@ Paolino), as `audio.rs` does.
   Music's look puts it, at the same size, and changes only colours, what
   lies behind the window, the font, corners, glass, edges and shadows;
   the one thing more that is each look's is the lyrics' own type, inside
-  the same panel. (From 1.17.0 one part is excepted, at the owner's word
-  of 14 November 2026: the player bar, which floats as the dock in the
-  looks that have one; above, "The dock".) The looks: YouTube Music's own (the default); Premium
+  the same panel. The looks: YouTube Music's own (the default); Premium
   (charcoal, rounder, a warm accent, the playing song's colours washed
   behind the window; `docs/look/premium.md`); Dynamic Background (the
   playing song's colours behind everything, under glass, in Inter on
@@ -547,6 +542,10 @@ Paolino), as `audio.rs` does.
   Apple Music Refine floated its search box and player bar as pills on
   one middle line, and the two store looks had a player page of their
   own (another cover size, tabs as icons, a full screen of their own).
+  From 1.17.0 to 1.18.0 the player bar floated as a capsule in the four
+  other looks (the dock, with Up next in a panel over it); the owner
+  hated it in use, and 1.18.1 put the bar back across the window's
+  foot in every look.
 - Motion (`motion.rs`, from 1.16.0, at the owner's word of 14 November
   2026: the looks were "very monotonous", with "no cool UI animation").
   In every look but YouTube Music's own, which stays the copy of YouTube
@@ -560,65 +559,16 @@ Paolino), as `audio.rs` does.
   (`sidebar::paint_glide`). A page fades in when it is gone to. And the
   player page's cover travels from the player bar's small cover to its
   place as the page opens, and back into it as the page closes
-  (`now_playing::Flight`), while the page fades in as it rises. A spring
+  (`now_playing::Flight`), while the page fades in as it rises. From
+  1.17.0 the player page's cover is a little smaller while the song is
+  paused and comes back to its size on a spring as it plays, and what a
+  tab shows comes in when the tab is chosen. A spring
   (`motion::spring`) is solved, not stepped: where it is after any time
   comes from a damped spring's formula, so a long frame gives the same
   place as many short ones. It asks for a frame only while it moves, so
   an idle window still draws nothing. All of it is paint: no part's place
   or size changes while something moves, so the looks' one layout, and
   its tests, stand.
-- The dock (`views/dock.rs`, from 1.17.0): the player bar as a capsule
-  that floats over the window's foot, in Premium, Dynamic Background,
-  Apple Music Refine and Glassy Blur, while Settings' "Floating player
-  bar" is on (it is, unless turned off; YouTube Music's own look has
-  none). It is the one part a look may put elsewhere than YouTube Music
-  does, at the owner's word of 14 November 2026 ("some themes can change a
-  couple of components, maybe like the current playing bar, which would be
-  more like Apple's bottom task bar, which has some animation. When you
-  click on it, it expands into a full-sized task bar"). The bar's strip
-  keeps its height, so nothing above it moves. One capsule, 56 high,
-  centred under the page (right of the menu), 24 from the page's sides and
-  at most 1120 wide: the song at its left (cover, title, artists, like,
-  dislike, menu), previous, play and next round its middle, the time after
-  them, volume, repeat, shuffle, the queue's button and the player page's
-  arrow at its right;
-  the song's line runs along its foot between its round ends. While the
-  page is scrolled down (72 in one go: `dock::Room`) it makes room: on a
-  spring it narrows round its middle to 272 (the cover, the three buttons,
-  the arrow), and what else it held fades out. Scrolled back up 24, at the
-  page's top, with the player page open, or with the pointer within 28 of
-  its strip, it is wide again, so a click always finds it wide. Play
-  stands on the capsule's middle all the while: the button under the
-  pointer never moves away as the dock changes. What it holds right of
-  next is told by the window's width alone (`dock::right_of_play`): the
-  time and volume, repeat and shuffle; in less room the three without the
-  time; in the least a "..." button, which opens the three (the volume's
-  slider shown) in a capsule of their own over the dock's end, as in the
-  dock they would lie over play and next (`dock::fewer`; their tooltips
-  open over that capsule, `theme::pane_over_bar`). The page dissolves into
-  what is behind it over its last 40 points, above the dock
-  (`dock::fade_above`), instead of being cut on a line. The capsule is the
-  look's: Apple Music Refine's glass, Dynamic Background's, Premium's
-  charcoal, each with one edge of light and a shadow. What floats over
-  the player bar stands on the dock's middle line too (`dock::middle`):
-  the bar for ticked songs, which is in the window's middle in YouTube
-  Music's look and with the dock off. The dock's queue button (from
-  1.18.0, at the owner's word of 15 November 2026; Material Symbols'
-  queue_music, as YouTube Music's page has no button for the queue) opens
-  Up next in a panel that rises out of the dock's end, without the player
-  page (`dock::queue`): the player page's own list as it is
-  (`queue_panel::list`: what it plays from, a radio's chips, every song,
-  rows dragged to a new place, Save, the Autoplay switch), at most 420 by
-  560, its right end on the dock's, 8 over it, under the top bar. Its
-  button, Escape, a press on the page, the menu or the top bar, and the
-  player page opening close it; a press on the dock does not (its buttons
-  are part of listening to a queue), nor one in a menu a row opened.
-  While it is open the dock stays wide. It rises on a spring from behind
-  the dock and is drawn again only while it moves. In the dock the time
-  and the volume's slider share one place (`player_bar::Slider::Shared`):
-  the slider comes while the pointer is on the volume and the time gives
-  way to it; with room kept for both, the time went from a window 1280
-  wide once the queue's button came.
 - A picture keeps its shape (`Thumb::aspect`, from the height YouTube
   gives). A fan's video has no cover, only its video's 16:9 still: song
   rows, Up next and the player page show it whole in their square
@@ -643,8 +593,8 @@ Paolino), as `audio.rs` does.
   at 18 and under where it has one (menus: `Icon::small`, chosen in
   `theme::paint_icon`). As on YouTube Music, the menu on the left fills
   the icon of the page showing, shuffle and repeat fill while on, and a
-  pinned list's badge is the filled pin. Radar's icon and the dock's
-  queue button are Material Symbols', the spinner Lucide's.
+  pinned list's badge is the filled pin. Radar's icon is Material
+  Symbols', the spinner Lucide's.
 - Up next's header has "Save" at its right (the queue, greyed-out songs
   left out, to Save to playlist), and a radio's chips under it, as
   YouTube Music's ("All", "Popular", "Discover", "Deep cuts", "2010s",
@@ -2873,6 +2823,33 @@ panel, a row's menu and Save opened from it (they are the player page's
 own, tested there); with the owner's account (a long queue, a radio's
 chips); and the Mac.
 
+Then (18 November 2026, version 1.18.1), at the owner's word, still with
+GitHub suspended (committed on the laptop only): the floating player bar
+went. After three days with 1.18.0 the owner wrote: "Well, you have
+horribly misunderstood what I said. Just go back to the old player bar.
+I hate this floating player bar. Just revert to the original one just
+before this." So the dock, its queue panel, Settings' "Floating player
+bar" and the queue button's icon are gone, and in every look the player
+bar is 1.16.0's again, in its code too (`player_bar.rs`; with it the bar
+for ticked songs in the window's middle, the tooltips over the bar, the
+closed menu's strip and Settings as in 1.16.0). The song's line growing
+under the pointer, which came with the dock, went with it. Kept: the
+mends of 1.17.1 and 1.17.2 (the window's size, Play after a failure,
+Radar's button, Home loaded again), the motion of 1.16.0, and the two of
+1.17.0 on the player page (its cover a little smaller while the song is
+paused, a tab's content coming in). Settings saved by 1.17.0 to 1.18.0
+are read as before, the switch skipped. Tested on the owner's Windows
+laptop: the unit tests (514, among them the looks' layout tests, which
+hold the player bar in every look again, the bar for ticked songs in the
+window's middle in every look with the menu open and closed, and
+settings saved with the switch read with the rest kept); and the demo
+out of the way: 1.16.0's tour of 110 pictures (22 screens in each look)
+taken again and compared pixel by pixel. The player bar and every page
+are as in 1.16.0, but for the time (the song was paused a second later),
+a text cursor's blink, and the player page's cover, drawn smaller while
+paused in the four looks that move. Not yet tested: by the owner's eye,
+and the Mac.
+
 Where the look still differs from YouTube Music's (the rest is in
 `docs/look/gaps.md`): YouTube Sans is not shipped (Roboto Bold stands in);
 a playlist's rows have no votes (YouTube Music's newer rows do);
@@ -2894,9 +2871,7 @@ or more songs lined up by hand asks first; the menu on the left has
 YTFast's own Radar under Library (G then R), with its station's Play
 button, whose cards' menus offer "Not interested"; its playlists open
 their menu on a right-click; the account's menu has only History,
-Settings and Sign out (YouTube Music's other entries open web pages); in
-the looks whose player bar floats, a queue button on it opens Up next in
-a panel over the bar (YouTube Music has Up next on its player page only).
+Settings and Sign out (YouTube Music's other entries open web pages).
 
 Tested earlier, in a cloud session: unit tests (cookie handling, request
 signature, page config, reading real saved replies, play reports, yt-dlp

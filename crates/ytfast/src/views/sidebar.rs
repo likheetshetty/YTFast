@@ -39,19 +39,15 @@ const PAGES: [((Icon, Icon), &str, Route); 4] = [
     ((Icon::Radar, Icon::Radar), "Radar", Route::Radar),
 ];
 
-/// How solid the closed menu's strip is (0 to 1): see-through until the
-/// page scrolls, then solid, with a line at its right edge.
-/// Premium: the player page's colours show through it.
-pub(super) fn solid(app: &App, ctx: &egui::Context) -> f32 {
-    let solid = app.page_scrolled.get() || (app.now_playing && !theme::premium());
-    ctx.animate_bool_with_time(egui::Id::new("guide-solid"), solid, 0.2)
-}
-
 pub fn show(app: &App, ui: &mut egui::Ui) {
     let mini = app.settings.mini_guide;
     // The open menu is solid `#030303` (an album's background stays behind
     // it); the strip is see-through until the page scrolls.
-    let shown = solid(app, ui.ctx());
+    // Premium: the player page's colours show through it.
+    let solid = app.page_scrolled.get() || (app.now_playing && !theme::premium());
+    let shown = ui
+        .ctx()
+        .animate_bool_with_time(egui::Id::new("guide-solid"), solid, 0.2);
     let refine = theme::apple_refine();
     let fill = if mini {
         PALETTE.window.gamma_multiply(shown)
