@@ -13,13 +13,16 @@ The owner works from two laptops, one GitHub repository
 | | Mac (Apple Silicon) | Windows laptop |
 |---|---|---|
 | Build, test, push to `main` | yes | yes |
-| Sign and publish a release | no: the key is not there | yes |
+| Release (GitHub signs: the Release workflow) | yes | yes |
 | Rust | Homebrew's rustup: if `cargo` is not found, run `export PATH="/opt/homebrew/opt/rustup/bin:$PATH"` first | as installed |
 | Put a build in front of the owner | `packaging/macos/install.sh` (AGENTS.md says why) | the release's installer |
 
-The release signing key is only on the Windows laptop
-(`%APPDATA%\YTFast-release\update-signing-key.hex`). Never ask for it in a
-chat, and never copy it anywhere yourself. A session in the Claude desktop
+Releases are signed by GitHub, with the key kept as the repository's
+secret `YTFAST_UPDATE_SIGNING_KEY` (from 4 December 2026), so either
+laptop releases. The key's file is still on the Windows laptop
+(`%APPDATA%\YTFast-release\update-signing-key.hex`), the copy to keep:
+a secret cannot be read back. Never ask for it in a chat, and never copy
+it anywhere yourself. A session in the Claude desktop
 app sees it there; the file itself is in that app's private storage, so a
 session of another program may find no key there. It is not lost then:
 the owner keeps a copy in the project folder (`YTFast-releases/`, ignored
@@ -75,14 +78,12 @@ Every change to the app ends in a release, so the owner gets it through
 YTFast's Update button. Changes to documents alone need none. The steps
 are in [releasing.md](releasing.md).
 
-- **On the Windows laptop:** all the steps.
-- **On the Mac:** raise the version (step 1), push, then make the release
-  as a draft with its notes and no files, on that commit
-  (`gh release create v<version> --draft --target <commit> --title "YTFast <version>" --notes-file <notes>`).
-  End by telling the owner, in one line, to open a chat on the Windows
-  laptop and say "finish the <version> release".
-- **Asked to finish a release:** follow "Finishing a draft" in
-  releasing.md.
+- **On either laptop:** follow "Releasing from GitHub" in releasing.md:
+  raise the version, push, make the draft with its notes, wait for CI to
+  pass on that commit, run the Release workflow, and wait for its check.
+- **Asked to finish a release:** a draft is waiting; run the Release
+  workflow for it (releasing.md). "Finishing a draft" there is the way
+  by hand, on the Windows laptop, if GitHub ever cannot sign.
 
 ## 6. Before the chat ends
 

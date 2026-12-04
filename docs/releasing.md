@@ -12,8 +12,9 @@ release's installer silently; any other is swapped in place.
 
 The updater installs nothing whose `checksums.txt` is not signed with the
 publisher key. Its public half is built into the app
-(`crates/ytfast/assets/update-public-key.hex`); its private half is on the
-owner's Windows laptop only:
+(`crates/ytfast/assets/update-public-key.hex`); its private half is the
+repository's secret `YTFAST_UPDATE_SIGNING_KEY` (for the Release
+workflow, which nobody can read back) and on the owner's Windows laptop:
 
     %APPDATA%\YTFast-release\update-signing-key.hex
 
@@ -48,7 +49,39 @@ be signed for the copies already out there, and everyone would have to
 download YTFast by hand again. A new key (`ytfast-release key`) only works
 for builds made after its public half is put in the app.
 
-## Steps
+## Releasing from GitHub
+
+From 4 December 2026 GitHub signs the releases, so either laptop
+releases. The key is the repository's secret `YTFAST_UPDATE_SIGNING_KEY`
+(put there by the owner from their copy; it cannot be read back, so the
+file on the Windows laptop stays the copy to keep). The Release workflow
+(`.github/workflows/release.yml`) takes CI's apps for `main`'s commit,
+checks that the secret is the key the app checks with, packs and signs
+them with `ytfast-release`, publishes the draft on that commit, and then
+runs the release's Windows program's `--update-dry-run` (step 5 below).
+
+1. Raise the version, with `Cargo.lock`, as in step 1 below, and push to
+   `main` once the checks pass.
+2. Make the draft with its notes (as in step 4: for listeners, plain
+   words), no files, on that commit:
+
+       gh release create v<version> --draft --target <commit> --title "YTFast <version>" --notes-file <notes>
+
+3. Wait for CI to pass on that commit (`gh run list --commit <commit>
+   --workflow CI`), then run the workflow on `main` and follow it:
+
+       gh workflow run Release --ref main
+       gh run watch $(gh run list --workflow Release --limit 1 --json databaseId --jq '.[0].databaseId')
+
+   It stops before anything is published when CI has not passed on the
+   commit, the draft is missing or out already, or the secret is not the
+   key. Run it on the commit the version was raised in: a later commit on
+   `main` needs CI to pass on it first, and the draft is moved to it.
+
+## By hand (the Windows laptop)
+
+The steps GitHub follows, for when it cannot (the secret gone with the
+account, say).
 
 1. Raise the version in `Cargo.toml`, `packaging/macos/Info.plist` and
    `packaging/windows/ytfast.rc` (three numbers, higher than the last

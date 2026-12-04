@@ -1,0 +1,123 @@
+# Publishes a release from GitHub itself, so any laptop can release
+# (docs/releasing.md). Run it by hand on main (Actions > Release > Run
+# workflow, or `gh workflow run Release`) once CI has passed on main's
+# commit with the new version, and its draft release (`v<version>`, with
+# its notes) is waiting. It takes that CI run's two apps, packs and signs
+# them with ytfast-release and the update signing key, kept as the
+# repository secret YTFAST_UPDATE_SIGNING_KEY, publishes the draft on that
+# commit, and then checks it as an update would, on Windows.
+#
+# The key is written to a file of the runner's own for the moment it is
+# needed, readable by nobody else, and never printed. A secret that is not
+# the key the app checks updates with stops the run before anything is
+# signed.
+#
+# Each action is pinned to the full commit of its release, as in ci.yml.
+name: Release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  # Keep in step with rust-toolchain.toml.
+  RUST_TOOLCHAIN: "1.98.0"
+
+jobs:
+  publish:
+    name: Pack, sign and publish
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Read the version and its draft
+        id: version
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
+          if [ -z "$version" ]; then echo "::error::no version in Cargo.toml"; exit 1; fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          draft=$(gh release view "v$version" --json isDraft --jq .isDraft 2>/dev/null || true)
+          case "$draft" in
+            true) echo "Releasing YTFast $version from $GITHUB_SHA" ;;
+            false) echo "::error::v$version is out already: raise the version first"; exit 1 ;;
+            *) echo "::error::no draft release v$version: make it first, with its notes"; exit 1 ;;
+          esac
+
+      - name: Take CI's apps for this commit
+        run: |
+          run=$(gh run list --commit "$GITHUB_SHA" --workflow CI --status success --limit 1 \
+            --json databaseId --jq '.[0].databaseId // empty')
+          if [ -z "$run" ]; then echo "::error::CI has not passed on $GITHUB_SHA yet"; exit 1; fi
+          echo "From CI run $run"
+          gh run download "$run" -n YTFast-for-Windows -D dist/windows
+          gh run download "$run" -n YTFast-for-Mac -D dist/mac
+          ls -l dist/windows dist/mac
+
+      - name: Install Rust
+        run: rustup toolchain install ${{ env.RUST_TOOLCHAIN }} --profile minimal
+
+      - name: Build the release tool
+        run: cargo build --release --locked -p ytfast-release
+
+      - name: Pack and sign
+        env:
+          KEY: ${{ secrets.YTFAST_UPDATE_SIGNING_KEY }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          if [ -z "$KEY" ]; then echo "::error::the secret YTFAST_UPDATE_SIGNING_KEY is not set"; exit 1; fi
+          key="$RUNNER_TEMP/update-signing-key.hex"
+          trap 'rm -f "$key"' EXIT
+          (umask 077 && printf '%s' "$KEY" > "$key")
+          tool=target/release/ytfast-release
+          public=$("$tool" public "$key")
+          if [ "$public" != "$(tr -d '[:space:]' < crates/ytfast/assets/update-public-key.hex)" ]; then
+            echo "::error::the secret is not the key YTFast checks updates with"; exit 1
+          fi
+          "$tool" pack "$VERSION" "$key" dist/release \
+            dist/windows/YTFast.exe dist/mac/YTFast.dmg dist/windows/YTFast-Setup.exe
+
+      - name: Publish the draft
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          gh release edit "v$VERSION" --target "$GITHUB_SHA"
+          gh release upload "v$VERSION" dist/release/* --clobber
+          gh release edit "v$VERSION" --draft=false --latest
+
+  check:
+    name: Check it as an update would
+    needs: publish
+    runs-on: windows-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Download and check the newest release
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dry | Out-Null
+          gh release download "v${{ needs.publish.outputs.version }}" -p YTFast.exe -D dry
+          New-Item -ItemType File dry\ytfast-portable.txt | Out-Null
+          # YTFast.exe has no console: wait for it, its words in a file.
+          Start-Process dry\YTFast.exe -ArgumentList '--update-dry-run' -Wait -NoNewWindow `
+            -RedirectStandardOutput dry-run.txt
+          Get-Content dry-run.txt
+          if (-not (Select-String -Path dry-run.txt -Pattern 'all good' -Quiet)) {
+            throw 'the release did not pass the dry run'
+          }

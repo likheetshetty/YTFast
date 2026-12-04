@@ -2881,8 +2881,23 @@ both have the same version, a hidden repository not failing the look,
 and the download page following the first repository); and
 `--update-dry-run` against GitHub, which asked both and found nothing,
 as neither has a published release yet. Not yet tested: an update found
-on either repository (it needs the 1.18.2 release, which is finished on
-the Windows laptop).
+on either repository (it needs the 1.18.2 release).
+
+The same day, at the owner's word: GitHub signs and publishes the
+releases, so the Mac releases too (`.github/workflows/release.yml`,
+docs/releasing.md, "Releasing from GitHub"). The owner put the update
+signing key, the same key as before, into the repository's secret
+`YTFAST_UPDATE_SIGNING_KEY` from their own copy (it never passed through
+a chat). The workflow, run by hand on `main` once the version's draft is
+waiting and CI has passed on the commit, takes that CI run's apps, stops
+if the secret is not the key the app checks with, packs and signs them
+with `ytfast-release`, publishes the draft, and then runs the release's
+Windows program's `--update-dry-run`. And 1.18.2 was installed on the
+owner's Mac with `packaging/macos/install.sh` (1.9.1 asked to quit first,
+left closed after for the owner to open). Tested on the Mac: the
+workflow's file read as YAML, and its key check and key file (readable
+by its owner only) with a throwaway key; the rest is tested by its first
+run, 1.18.2's.
 
 Where the look still differs from YouTube Music's (the rest is in
 `docs/look/gaps.md`): YouTube Sans is not shipped (Roboto Bold stands in);
