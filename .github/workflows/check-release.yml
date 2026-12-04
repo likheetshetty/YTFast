@@ -1,0 +1,46 @@
+# Checks a published release as an update would (docs/releasing.md, step
+# 5): the release's Windows program, in a folder with its portable marker,
+# runs `--update-dry-run`, which finds the newest release as if it were the
+# oldest version, downloads it, checks the signature, the checksum and the
+# program's `--version`, and installs nothing. The Release workflow runs it
+# after publishing; run it by hand for any release (`gh workflow run
+# "Check release" -f version=<version>`).
+name: Check release
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "The version to check, without a v"
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Check it as an update would
+    runs-on: windows-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Download and check the newest release
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dry | Out-Null
+          gh release download "v${{ inputs.version }}" -p YTFast.exe -D dry
+          # The marker YTFast writes beside a portable copy (update.rs).
+          Set-Content -NoNewline -Path dry\ytfast-portable.txt -Value "ytfast-portable-v1`n"
+          # YTFast.exe has no console: wait for it, its words in a file.
+          Start-Process dry\YTFast.exe -ArgumentList '--update-dry-run' -Wait -NoNewWindow `
+            -RedirectStandardOutput dry-run.txt
+          Get-Content dry-run.txt
+          if (-not (Select-String -Path dry-run.txt -Pattern 'all good' -Quiet)) {
+            throw 'the release did not pass the dry run'
+          }

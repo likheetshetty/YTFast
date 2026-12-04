@@ -155,21 +155,6 @@ jobs:
   check:
     name: Check it as an update would
     needs: publish
-    runs-on: windows-latest
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
-    steps:
-      - name: Download and check the newest release
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force dry | Out-Null
-          gh release download "v${{ needs.publish.outputs.version }}" -p YTFast.exe -D dry
-          New-Item -ItemType File dry\ytfast-portable.txt | Out-Null
-          # YTFast.exe has no console: wait for it, its words in a file.
-          Start-Process dry\YTFast.exe -ArgumentList '--update-dry-run' -Wait -NoNewWindow `
-            -RedirectStandardOutput dry-run.txt
-          Get-Content dry-run.txt
-          if (-not (Select-String -Path dry-run.txt -Pattern 'all good' -Quiet)) {
-            throw 'the release did not pass the dry run'
-          }
+    uses: ./.github/workflows/check-release.yml
+    with:
+      version: ${{ needs.publish.outputs.version }}
