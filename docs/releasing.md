@@ -67,15 +67,22 @@ runs the release's Windows program's `--update-dry-run` (step 5 below).
 
        gh release create v<version> --draft --target <commit> --title "YTFast <version>" --notes-file <notes>
 
-3. Wait for CI to pass on that commit (`gh run list --commit <commit>
+3. Push the tag on that commit (GitHub lets no workflow's token make a
+   tag on a commit that adds or changes a workflow, so the workflow only
+   checks it):
+
+       git tag -a v<version> <commit> -m "YTFast <version>"
+       git push origin v<version>
+
+4. Wait for CI to pass on that commit (`gh run list --commit <commit>
    --workflow CI`), then run the workflow on `main` and follow it:
 
        gh workflow run Release --ref main
        gh run watch $(gh run list --workflow Release --limit 1 --json databaseId --jq '.[0].databaseId')
 
    It stops before anything is published when CI has not passed on the
-   commit, the draft is missing or out already, or the secret is not the
-   key. It releases `main`'s newest commit, which CI must have passed;
+   commit, the draft is missing or out already, the tag is missing or on
+   another commit, or the secret is not the key. It releases `main`'s newest commit, which CI must have passed;
    after commits that changed no app (a document, a workflow), give it
    the version's commit instead (`-f commit=<commit>`), whose CI passed.
 

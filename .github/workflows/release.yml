@@ -84,6 +84,17 @@ jobs:
             *) echo "::error::no draft release v$version: make it first, with its notes"; exit 1 ;;
           esac
           echo "draft=$id" >> "$GITHUB_OUTPUT"
+          # The tag is pushed by whoever releases: GitHub lets no
+          # workflow's token make a tag on a commit that adds or changes a
+          # workflow.
+          tagged=$(git rev-parse -q --verify "refs/tags/v$version^{commit}" || true)
+          if [ -z "$tagged" ]; then
+            echo "::error::no tag v$version: push it first (git tag -a v$version $COMMIT -m \"YTFast $version\" && git push origin v$version)"
+            exit 1
+          fi
+          if [ "$tagged" != "$COMMIT" ]; then
+            echo "::error::v$version is on $tagged, not on $COMMIT"; exit 1
+          fi
 
       - name: Take CI's apps for this commit
         run: |
@@ -124,9 +135,9 @@ jobs:
           DRAFT: ${{ steps.version.outputs.draft }}
         run: |
           release="repos/$GH_REPO/releases/$DRAFT"
-          # Every change names the tag: one without it leaves the draft
-          # "untagged-...".
-          gh api -X PATCH "$release" -f tag_name="v$VERSION" -f target_commitish="$COMMIT" > /dev/null
+          # Every change names the tag (pushed already, on the commit): one
+          # without it leaves the draft "untagged-...".
+          gh api -X PATCH "$release" -f tag_name="v$VERSION" > /dev/null
           # Files from an earlier, stopped run go first.
           for asset in $(gh api "$release/assets" --jq '.[].id'); do
             gh api -X DELETE "repos/$GH_REPO/releases/assets/$asset"
@@ -138,7 +149,7 @@ jobs:
             gh api -X POST "https://uploads.github.com/$release/assets?name=$name" \
               -H "Content-Type: application/octet-stream" --input "$file" --jq '"uploaded " + .name'
           done
-          gh api -X PATCH "$release" -f tag_name="v$VERSION" -f target_commitish="$COMMIT" \
+          gh api -X PATCH "$release" -f tag_name="v$VERSION" \
             -F draft=false -f make_latest=true --jq '"published " + .html_url'
 
   check:

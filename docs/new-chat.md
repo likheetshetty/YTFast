@@ -79,7 +79,8 @@ YTFast's Update button. Changes to documents alone need none. The steps
 are in [releasing.md](releasing.md).
 
 - **On either laptop:** follow "Releasing from GitHub" in releasing.md:
-  raise the version, push, make the draft with its notes, wait for CI to
+  raise the version, push, make the draft with its notes, push the tag on
+  that commit, wait for CI to
   pass on that commit, run the Release workflow, and wait for its check.
 - **Asked to finish a release:** a draft is waiting; run the Release
   workflow for it (releasing.md). "Finishing a draft" there is the way
