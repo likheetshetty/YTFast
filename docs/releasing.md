@@ -75,8 +75,9 @@ runs the release's Windows program's `--update-dry-run` (step 5 below).
 
    It stops before anything is published when CI has not passed on the
    commit, the draft is missing or out already, or the secret is not the
-   key. Run it on the commit the version was raised in: a later commit on
-   `main` needs CI to pass on it first, and the draft is moved to it.
+   key. It releases `main`'s newest commit, which CI must have passed;
+   after commits that changed no app (a document, a workflow), give it
+   the version's commit instead (`-f commit=<commit>`), whose CI passed.
 
 ## By hand (the Windows laptop)
 

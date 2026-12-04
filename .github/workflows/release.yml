@@ -17,6 +17,11 @@ name: Release
 
 on:
   workflow_dispatch:
+    inputs:
+      commit:
+        description: "The commit on main to release (empty: main's newest)"
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -45,6 +50,21 @@ jobs:
       GH_REPO: ${{ github.repository }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      # A commit after the version's that changed no app (a document, this
+      # file) needs no new CI run: the version's commit is released.
+      - name: Choose the commit
+        env:
+          WANTED: ${{ inputs.commit }}
+        run: |
+          commit=$(git rev-parse --verify "${WANTED:-HEAD}^{commit}")
+          if ! git merge-base --is-ancestor "$commit" origin/main; then
+            echo "::error::$commit is not on main"; exit 1
+          fi
+          git checkout --quiet "$commit"
+          echo "COMMIT=$commit" >> "$GITHUB_ENV"
 
       - name: Read the version and its draft
         id: version
@@ -52,18 +72,24 @@ jobs:
           version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
           if [ -z "$version" ]; then echo "::error::no version in Cargo.toml"; exit 1; fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
-          draft=$(gh release view "v$version" --json isDraft --jq .isDraft 2>/dev/null || true)
+          # By the API: a draft's tag does not exist yet, so `gh release
+          # view` cannot find it, and GitHub may show its tag as
+          # "untagged-..." (it is named "YTFast <version>" too).
+          found=$(gh api "repos/$GH_REPO/releases" --paginate --jq \
+            ".[] | select(.tag_name == \"v$version\" or .name == \"YTFast $version\") | \"\(.id) \(.draft)\"" | head -n 1)
+          read -r id draft <<< "$found"
           case "$draft" in
-            true) echo "Releasing YTFast $version from $GITHUB_SHA" ;;
+            true) echo "Releasing YTFast $version from $COMMIT (draft $id)" ;;
             false) echo "::error::v$version is out already: raise the version first"; exit 1 ;;
             *) echo "::error::no draft release v$version: make it first, with its notes"; exit 1 ;;
           esac
+          echo "draft=$id" >> "$GITHUB_OUTPUT"
 
       - name: Take CI's apps for this commit
         run: |
-          run=$(gh run list --commit "$GITHUB_SHA" --workflow CI --status success --limit 1 \
+          run=$(gh run list --commit "$COMMIT" --workflow CI --status success --limit 1 \
             --json databaseId --jq '.[0].databaseId // empty')
-          if [ -z "$run" ]; then echo "::error::CI has not passed on $GITHUB_SHA yet"; exit 1; fi
+          if [ -z "$run" ]; then echo "::error::CI has not passed on $COMMIT yet"; exit 1; fi
           echo "From CI run $run"
           gh run download "$run" -n YTFast-for-Windows -D dist/windows
           gh run download "$run" -n YTFast-for-Mac -D dist/mac
@@ -95,10 +121,25 @@ jobs:
       - name: Publish the draft
         env:
           VERSION: ${{ steps.version.outputs.version }}
+          DRAFT: ${{ steps.version.outputs.draft }}
         run: |
-          gh release edit "v$VERSION" --target "$GITHUB_SHA"
-          gh release upload "v$VERSION" dist/release/* --clobber
-          gh release edit "v$VERSION" --draft=false --latest
+          release="repos/$GH_REPO/releases/$DRAFT"
+          # Every change names the tag: one without it leaves the draft
+          # "untagged-...".
+          gh api -X PATCH "$release" -f tag_name="v$VERSION" -f target_commitish="$COMMIT" > /dev/null
+          # Files from an earlier, stopped run go first.
+          for asset in $(gh api "$release/assets" --jq '.[].id'); do
+            gh api -X DELETE "repos/$GH_REPO/releases/assets/$asset"
+          done
+          # Uploaded to the draft by its ID (`gh release upload` finds a
+          # release only by its tag), so nothing shows until it is whole.
+          for file in dist/release/*; do
+            name=$(basename "$file")
+            gh api -X POST "https://uploads.github.com/$release/assets?name=$name" \
+              -H "Content-Type: application/octet-stream" --input "$file" --jq '"uploaded " + .name'
+          done
+          gh api -X PATCH "$release" -f tag_name="v$VERSION" -f target_commitish="$COMMIT" \
+            -F draft=false -f make_latest=true --jq '"published " + .html_url'
 
   check:
     name: Check it as an update would
