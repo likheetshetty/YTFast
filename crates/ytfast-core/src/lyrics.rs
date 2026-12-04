@@ -15,7 +15,7 @@ use crate::redact;
 const LRCLIB: &str = "https://lrclib.net/api";
 /// LRCLIB asks apps to say who they are (and YTFast says so to Google
 /// Translate too).
-pub(crate) const USER_AGENT: &str = "YTFast (https://github.com/Likheet/YTFast)";
+pub(crate) const USER_AGENT: &str = "YTFast (https://github.com/likheetshetty/YTFast)";
 /// How far a search result's length may be from the song's, in seconds.
 const CLOSE_ENOUGH_SECONDS: f64 = 5.0;
 /// The one line shown for a song without words.

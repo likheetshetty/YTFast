@@ -8,7 +8,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Likheet/YTFast/releases/latest"><img alt="Download the latest version" src="https://img.shields.io/github/v/release/Likheet/YTFast?style=for-the-badge&label=Download&color=ff0033"></a>
+  <a href="https://github.com/likheetshetty/YTFast/releases/latest"><img alt="Download the latest version" src="https://img.shields.io/github/v/release/likheetshetty/YTFast?style=for-the-badge&label=Download&color=ff0033"></a>
   <img alt="For Mac (Apple Silicon) and Windows" src="https://img.shields.io/badge/Mac%20%C2%B7%20Windows-1c1c1f?style=for-the-badge">
   <img alt="For YouTube Music Premium" src="https://img.shields.io/badge/YouTube%20Music-Premium-1c1c1f?style=for-the-badge">
 </p>
@@ -77,7 +77,7 @@ buttons, covers and the player page answer what you do.
    browser with your Premium account. On **Windows**, use **Firefox**
    (Chrome, Edge and Brave lock their sign-in away from other programs).
    On a **Mac**, Chrome, Firefox, Edge, Brave or Safari.
-2. **Download** from the [newest release](https://github.com/Likheet/YTFast/releases/latest):
+2. **Download** from the [newest release](https://github.com/likheetshetty/YTFast/releases/latest):
    **YTFast.exe** for Windows (64-bit) or **YTFast.dmg** for a Mac with
    Apple Silicon (M1 or newer).
 3. **Open it** and choose that browser. The first time, YTFast downloads

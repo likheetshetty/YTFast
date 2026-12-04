@@ -1,6 +1,6 @@
 # Releasing YTFast
 
-A release is a GitHub release on `Likheet/YTFast` (public). Every copy of
+A release is a GitHub release on `likheetshetty/YTFast` (public). Every copy of
 YTFast looks at the newest one a minute after it starts and once a day,
 downloads it in the background, checks it, and installs it when the
 listener restarts (`crates/ytfast/src/update.rs`, fastframe-update; on a

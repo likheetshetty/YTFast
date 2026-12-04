@@ -18,7 +18,7 @@ with your Premium account. YTFast uses that sign-in.
 ## Get the app
 
 Open YTFast's newest release,
-[github.com/Likheet/YTFast/releases/latest](https://github.com/Likheet/YTFast/releases/latest),
+[github.com/likheetshetty/YTFast/releases/latest](https://github.com/likheetshetty/YTFast/releases/latest),
 and under **Assets** download the file for your computer:
 
 - **Windows** (64-bit, Intel or AMD): **YTFast-Setup.exe**, which

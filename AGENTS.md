@@ -2854,6 +2854,25 @@ was put in place and left closed for the owner to open; it says it is
 switch, which 1.18.1 skips), and 1.18.0 is kept in `target\backup`. Not
 yet tested: by the owner's eye, and the Mac.
 
+Then (4 December 2026, version 1.18.2), at the owner's word, on the
+Mac: YTFast's home on GitHub moved to `likheetshetty/YTFast`. The owner
+copied the repository there while `Likheet` stayed suspended (its appeal
+not yet answered), and their Mac's YTFast 1.9.1 could not update: it
+looks only at `Likheet/YTFast`, which GitHub hides while that account is
+suspended (its log: "could not look: The update server answered 404").
+The new repository had the code and the tags but no releases, and
+nothing after 1.9.1 had ever been released. Updates, the download page,
+the installer's links, the user agents and the documents now name
+`likheetshetty/YTFast` (`update::REPOSITORY`); the Mac's bundle ID
+(`io.github.likheet.ytfast`) and the installer's `AppId` stay, so
+installed copies keep their settings, the Mac's Full Disk Access, and
+are updated in place. Every copy of 1.18.1 or older still looks at the
+old repository, so each must be installed by hand once (the Mac's 1.9.1,
+the Windows laptop's 1.18.1). Tested on the Mac: fmt, clippy and the
+unit tests (among them the download page following the repository).
+Not yet tested: an update found on the new repository (it needs the
+1.18.2 release, which is finished on the Windows laptop).
+
 Where the look still differs from YouTube Music's (the rest is in
 `docs/look/gaps.md`): YouTube Sans is not shipped (Roboto Bold stands in);
 a playlist's rows have no votes (YouTube Music's newer rows do);

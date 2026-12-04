@@ -8,7 +8,7 @@ message. Keep it up to date when that changes.
 ## 1. Know which laptop you are on
 
 The owner works from two laptops, one GitHub repository
-(`Likheet/YTFast`), and one branch, `main`.
+(`likheetshetty/YTFast`), and one branch, `main`.
 
 | | Mac (Apple Silicon) | Windows laptop |
 |---|---|---|

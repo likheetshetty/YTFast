@@ -41,8 +41,10 @@ use std::time::{Duration, SystemTime};
 
 use fastframe_update::{MacConfig, MacTarget, Prepared, Release, Source, UpdateConfig, Updater};
 
-/// Where the releases are.
-const REPOSITORY: &str = "Likheet/YTFast";
+/// Where the releases are. Until 1.18.1 it was `Likheet/YTFast`, which
+/// GitHub hides while that account is suspended: copies that old look
+/// there and find nothing, so each must be installed by hand once.
+const REPOSITORY: &str = "likheetshetty/YTFast";
 /// The key every release's `checksums.txt` is signed with (its public half).
 const PUBLISHER_KEY: &str = include_str!("../assets/update-public-key.hex");
 
@@ -59,7 +61,7 @@ pub const CONFIG: UpdateConfig = UpdateConfig {
 };
 
 /// The newest release's page, where a Mac copy gets a new version.
-pub const DOWNLOAD_PAGE: &str = "https://github.com/Likheet/YTFast/releases/latest";
+pub const DOWNLOAD_PAGE: &str = "https://github.com/likheetshetty/YTFast/releases/latest";
 
 /// The first look after starting: not while the window opens.
 const FIRST_LOOK: Duration = Duration::from_secs(60);
@@ -453,7 +455,7 @@ fn run(
         }
     };
     let agent = format!(
-        "YTFast/{} (+https://github.com/Likheet/YTFast)",
+        "YTFast/{} (+https://github.com/likheetshetty/YTFast)",
         env!("CARGO_PKG_VERSION")
     );
     // The Mac's own downloads (`update_mac`).
@@ -1015,6 +1017,14 @@ pub fn dry_run() -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_download_page_is_the_releases_own() {
+        assert_eq!(
+            DOWNLOAD_PAGE,
+            format!("https://github.com/{REPOSITORY}/releases/latest")
+        );
+    }
 
     #[test]
     fn the_update_settings_are_valid() {
