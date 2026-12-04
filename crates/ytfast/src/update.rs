@@ -41,24 +41,82 @@ use std::time::{Duration, SystemTime};
 
 use fastframe_update::{MacConfig, MacTarget, Prepared, Release, Source, UpdateConfig, Updater};
 
-/// Where the releases are. Until 1.18.1 it was `Likheet/YTFast`, which
-/// GitHub hides while that account is suspended: copies that old look
-/// there and find nothing, so each must be installed by hand once.
-const REPOSITORY: &str = "likheetshetty/YTFast";
+/// Where the releases are, each looked at every time; the newest version
+/// either has wins ([`newest`]). Until 1.18.1 YTFast looked only at
+/// `Likheet/YTFast`, which GitHub hides while that account is suspended:
+/// copies that old find nothing there, so each must be installed by hand
+/// once. Looking at both, the releases can move back to `Likheet` (its
+/// appeal answered) or stay, and no copy from 1.18.2 on loses its updates.
+/// Every release must be signed with the same key wherever it is.
+const REPOSITORIES: [&str; 2] = ["likheetshetty/YTFast", "Likheet/YTFast"];
 /// The key every release's `checksums.txt` is signed with (its public half).
 const PUBLISHER_KEY: &str = include_str!("../assets/update-public-key.hex");
 
-/// How YTFast's releases are found and checked.
-pub const CONFIG: UpdateConfig = UpdateConfig {
-    publisher_key: Some(PUBLISHER_KEY),
-    macos: MacConfig {
-        bundle_ids: &["io.github.likheet.ytfast"],
-        executable_names: &[],
-        legacy_bundle_names: &[],
-    },
-    mac_target: MacTarget::Arm64Only,
-    ..UpdateConfig::new(REPOSITORY, "YTFast", "ytfast", env!("CARGO_PKG_VERSION"))
-};
+/// How YTFast's releases on `repository` are found and checked.
+const fn config_for(repository: &'static str) -> UpdateConfig {
+    UpdateConfig {
+        publisher_key: Some(PUBLISHER_KEY),
+        macos: MacConfig {
+            bundle_ids: &["io.github.likheet.ytfast"],
+            executable_names: &[],
+            legacy_bundle_names: &[],
+        },
+        mac_target: MacTarget::Arm64Only,
+        ..UpdateConfig::new(repository, "YTFast", "ytfast", env!("CARGO_PKG_VERSION"))
+    }
+}
+
+/// How YTFast's releases are found and checked, on the first repository
+/// (the helpers' launches read it: the same on each).
+pub const CONFIG: UpdateConfig = config_for(REPOSITORIES[0]);
+
+/// The newest release among the repositories' answers, with the place of
+/// the answer it came from. A repository that cannot be reached (one
+/// GitHub hides answers 404) is left out while another answered; only
+/// when none did is the look a failure.
+fn newest<E>(answers: Vec<Result<Option<Release>, E>>) -> Result<Option<(usize, Release)>, E> {
+    let mut best: Option<(usize, Release)> = None;
+    let mut failure = None;
+    let mut answered = false;
+    for (place, answer) in answers.into_iter().enumerate() {
+        match answer {
+            Ok(release) => {
+                answered = true;
+                if let Some(release) = release
+                    && best.as_ref().is_none_or(|(_, b)| {
+                        fastframe_update::is_newer(&release.version, &b.version)
+                    })
+                {
+                    best = Some((place, release));
+                }
+            }
+            Err(e) => {
+                failure.get_or_insert(e);
+            }
+        }
+    }
+    match failure {
+        Some(e) if !answered => Err(e),
+        _ => Ok(best),
+    }
+}
+
+/// Every repository asked ([`newest`]); a repository's failure is written
+/// to the log only with `--verbose` while another answered.
+fn look(updaters: &[Updater]) -> anyhow::Result<Option<(usize, Release)>> {
+    let answers = updaters
+        .iter()
+        .map(|updater| {
+            updater.check().inspect_err(|e| {
+                log::info!(
+                    "updates: {} did not answer: {e:#}",
+                    updater.config().repository
+                );
+            })
+        })
+        .collect();
+    newest(answers)
+}
 
 /// The newest release's page, where a Mac copy gets a new version.
 pub const DOWNLOAD_PAGE: &str = "https://github.com/likheetshetty/YTFast/releases/latest";
@@ -197,7 +255,8 @@ impl Pending {
 /// Where the updater looks and what it keeps: YTFast's releases on GitHub,
 /// or, for a rehearsal ([`Updates::rehearsal`]), a feed on this computer.
 struct Feed {
-    config: UpdateConfig,
+    /// One for each repository looked at ([`REPOSITORIES`]).
+    configs: Vec<UpdateConfig>,
     source: Source,
     /// The first look after starting.
     first_look: Duration,
@@ -232,7 +291,7 @@ impl Updates {
     pub fn start(automatic: bool, wake: impl Fn() + Send + 'static) -> Self {
         mark_portable();
         let feed = Feed {
-            config: CONFIG,
+            configs: REPOSITORIES.map(config_for).to_vec(),
             source: Source::github(),
             first_look: FIRST_LOOK,
             tries: closing_tries_file(false),
@@ -263,11 +322,11 @@ impl Updates {
         };
         log::warn!("updates: a rehearsal, from this computer's own feed");
         let feed = Feed {
-            config: UpdateConfig {
+            configs: vec![UpdateConfig {
                 // Kept for the whole run, as the real key is.
                 publisher_key: Some(Box::leak(key.into_boxed_str())),
                 ..CONFIG
-            },
+            }],
             source,
             first_look: Duration::from_secs(2),
             tries: closing_tries_file(true),
@@ -292,7 +351,7 @@ impl Updates {
                 if let Some(said) = feed
                     .tries
                     .as_deref()
-                    .and_then(|file| closing_tries_at_start(file, feed.config.current_version))
+                    .and_then(|file| closing_tries_at_start(file, CONFIG.current_version))
                 {
                     log::warn!("updates: {said}");
                 }
@@ -465,8 +524,12 @@ fn run(
         .build()
         .ok();
     let client = reqwest::blocking::Client::builder().user_agent(agent);
-    let updater = match fastframe_update::ReqwestTransport::new(client) {
-        Ok(transport) => Updater::new(feed.config, transport).with_source(feed.source),
+    let updaters: Vec<Updater> = match fastframe_update::ReqwestTransport::new(client) {
+        Ok(transport) => feed
+            .configs
+            .into_iter()
+            .map(|config| Updater::new(config, transport.clone()).with_source(feed.source.clone()))
+            .collect(),
         Err(e) => {
             log::warn!("updates: {e}");
             set(State::Failed(
@@ -476,6 +539,8 @@ fn run(
         }
     };
     let mut found: Option<Release> = None;
+    // The repository `found` came from, whose updater downloads it.
+    let mut chosen = 0;
     let mut prepared: Option<Pending> = None;
     let mut next_look = Schedule::after(feed.first_look, SystemTime::now());
     loop {
@@ -493,13 +558,19 @@ fn run(
                     continue;
                 }
                 set(State::Checking);
-                match updater.check() {
+                match look(&updaters) {
                     Ok(None) => set(State::UpToDate),
-                    Ok(Some(release)) => {
-                        log::warn!("updates: YTFast {} is out", release.version);
+                    Ok(Some((place, release))) => {
+                        log::warn!(
+                            "updates: YTFast {} is out, on {}",
+                            release.version,
+                            REPOSITORIES.get(place).unwrap_or(&"this computer")
+                        );
                         let version = release.version.clone();
                         found = Some(release);
-                        match installable(&updater) {
+                        chosen = place;
+                        let updater = &updaters[chosen];
+                        match installable(updater) {
                             Err(note) => set(State::Available {
                                 version,
                                 note: Some(note),
@@ -512,7 +583,7 @@ fn run(
                             }
                             Ok(()) => {
                                 prepared =
-                                    download(&updater, mac_client.as_ref(), found.as_ref(), &set);
+                                    download(updater, mac_client.as_ref(), found.as_ref(), &set);
                             }
                         }
                     }
@@ -532,9 +603,13 @@ fn run(
                 if prepared.is_none() {
                     if found.is_none() {
                         set(State::Checking);
-                        found = updater.check().ok().flatten();
+                        if let Some((place, release)) = look(&updaters).ok().flatten() {
+                            found = Some(release);
+                            chosen = place;
+                        }
                     }
-                    match (found.as_ref(), installable(&updater)) {
+                    let updater = &updaters[chosen];
+                    match (found.as_ref(), installable(updater)) {
                         (None, _) => set(State::Failed(
                             "Could not look for a new version. Try again later.".into(),
                         )),
@@ -543,15 +618,14 @@ fn run(
                             note: Some(note),
                         }),
                         (Some(_), Ok(())) => {
-                            prepared =
-                                download(&updater, mac_client.as_ref(), found.as_ref(), &set);
+                            prepared = download(updater, mac_client.as_ref(), found.as_ref(), &set);
                         }
                     }
                 }
             }
             Some(Command::Restart(words)) => {
                 if let Some(ready) = prepared.take() {
-                    match hand_over(&updater, ready, After::Open(words)) {
+                    match hand_over(&updaters[chosen], ready, After::Open(words)) {
                         Ok(()) => set(State::Restarting),
                         Err(e) => {
                             log::warn!("updates: could not hand over: {e}");
@@ -572,7 +646,7 @@ fn run(
                         prepared = Some(ready);
                         continue;
                     }
-                    match hand_over(&updater, ready, After::Hidden(words)) {
+                    match hand_over(&updaters[chosen], ready, After::Hidden(words)) {
                         Ok(()) => {
                             log::warn!(
                                 "updates: YTFast {version} goes in while YTFast rests without a window"
@@ -590,7 +664,7 @@ fn run(
             }
             Some(Command::Closing(done)) => {
                 if let Some(ready) = prepared.take() {
-                    install_as_closing(&updater, ready, feed.tries.as_deref());
+                    install_as_closing(&updaters[chosen], ready, feed.tries.as_deref());
                 }
                 // YTFast ends now: whoever waits may go on.
                 let _ = done.send(());
@@ -781,10 +855,14 @@ fn download(
     };
     let done = if cfg!(target_os = "macos") {
         match mac_client {
-            Some(client) => {
-                crate::update_mac::prepare(client, REPOSITORY, PUBLISHER_KEY, &version, progress)
-                    .map(Pending::Mac)
-            }
+            Some(client) => crate::update_mac::prepare(
+                client,
+                updater.config().repository,
+                PUBLISHER_KEY,
+                &version,
+                progress,
+            )
+            .map(Pending::Mac),
             None => Err("no connection could be made".into()),
         }
     } else {
@@ -940,20 +1018,25 @@ fn clear_finished(folder: &std::path::Path, now: SystemTime) -> Vec<String> {
 /// checksum, its `--version`), says what happened, and installs nothing.
 /// For checking a release once it is published.
 pub fn dry_run() -> i32 {
-    let config = UpdateConfig {
-        current_version: "0.0.1",
-        ..CONFIG
-    };
     let client = reqwest::blocking::Client::builder();
-    let updater = match fastframe_update::ReqwestTransport::new(client) {
-        Ok(transport) => Updater::new(config, transport),
+    let updaters: Vec<Updater> = match fastframe_update::ReqwestTransport::new(client) {
+        Ok(transport) => REPOSITORIES
+            .iter()
+            .map(|&repository| {
+                let config = UpdateConfig {
+                    current_version: "0.0.1",
+                    ..config_for(repository)
+                };
+                Updater::new(config, transport.clone())
+            })
+            .collect(),
         Err(e) => {
             println!("no client: {e}");
             return 1;
         }
     };
-    let release = match updater.check() {
-        Ok(Some(release)) => release,
+    let (updater, release) = match look(&updaters) {
+        Ok(Some((place, release))) => (&updaters[place], release),
         Ok(None) => {
             println!("no release found");
             return 1;
@@ -963,7 +1046,11 @@ pub fn dry_run() -> i32 {
             return 1;
         }
     };
-    println!("found YTFast {} ({})", release.version, release.url);
+    let repository = updater.config().repository;
+    println!(
+        "found YTFast {} on {repository} ({})",
+        release.version, release.url
+    );
     // A Mac: YTFast's own way (`update_mac`), the app put nowhere.
     if cfg!(target_os = "macos") {
         let client = match reqwest::blocking::Client::builder().build() {
@@ -975,7 +1062,7 @@ pub fn dry_run() -> i32 {
         };
         return match crate::update_mac::prepare(
             &client,
-            REPOSITORY,
+            repository,
             PUBLISHER_KEY,
             &release.version,
             |_, _| {},
@@ -1022,8 +1109,53 @@ mod tests {
     fn the_download_page_is_the_releases_own() {
         assert_eq!(
             DOWNLOAD_PAGE,
-            format!("https://github.com/{REPOSITORY}/releases/latest")
+            format!("https://github.com/{}/releases/latest", REPOSITORIES[0])
         );
+    }
+
+    fn out(version: &str) -> Result<Option<Release>, &'static str> {
+        Ok(Some(Release {
+            version: version.into(),
+            url: String::new(),
+        }))
+    }
+
+    #[test]
+    fn the_newest_version_wins_wherever_it_is() {
+        // Releases moved back to `Likheet` once its appeal was answered.
+        let found = newest(vec![out("1.18.2"), out("1.19.0")]).unwrap().unwrap();
+        assert_eq!((found.0, found.1.version.as_str()), (1, "1.19.0"));
+        // Or kept on `likheetshetty`, `Likheet` left behind.
+        let found = newest(vec![out("1.20.0"), out("1.19.0")]).unwrap().unwrap();
+        assert_eq!((found.0, found.1.version.as_str()), (0, "1.20.0"));
+        // The same version on both: the first repository's.
+        let found = newest(vec![out("1.19.0"), out("1.19.0")]).unwrap().unwrap();
+        assert_eq!(found.0, 0);
+    }
+
+    #[test]
+    fn a_hidden_repository_does_not_fail_the_look() {
+        // `Likheet` suspended: GitHub answers 404 for it.
+        let found = newest(vec![out("1.19.0"), Err("404")]).unwrap().unwrap();
+        assert_eq!((found.0, found.1.version.as_str()), (0, "1.19.0"));
+        let found = newest(vec![Err("404"), out("1.19.0")]).unwrap().unwrap();
+        assert_eq!(found.0, 1);
+        // Up to date on one, hidden on the other: up to date.
+        assert_eq!(newest(vec![Ok(None), Err("404")]), Ok(None));
+        // Only when neither answered is the look a failure.
+        assert_eq!(newest(vec![Err("offline"), Err("404")]), Err("offline"));
+        assert_eq!(newest::<&str>(vec![Ok(None), Ok(None)]), Ok(None));
+    }
+
+    #[test]
+    fn both_repositories_are_looked_at_with_one_key() {
+        assert_eq!(REPOSITORIES, ["likheetshetty/YTFast", "Likheet/YTFast"]);
+        for repository in REPOSITORIES {
+            let config = config_for(repository);
+            config.validate().unwrap();
+            assert_eq!(config.repository, repository);
+            assert_eq!(config.publisher_key, CONFIG.publisher_key);
+        }
     }
 
     #[test]

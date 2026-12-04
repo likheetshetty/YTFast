@@ -2868,10 +2868,21 @@ the installer's links, the user agents and the documents now name
 installed copies keep their settings, the Mac's Full Disk Access, and
 are updated in place. Every copy of 1.18.1 or older still looks at the
 old repository, so each must be installed by hand once (the Mac's 1.9.1,
-the Windows laptop's 1.18.1). Tested on the Mac: fmt, clippy and the
-unit tests (among them the download page following the repository).
-Not yet tested: an update found on the new repository (it needs the
-1.18.2 release, which is finished on the Windows laptop).
+the Windows laptop's 1.18.1). So that this never happens again, 1.18.2
+looks at both repositories each time and takes the newest version
+either has (`update::REPOSITORIES`, `update::newest`): one GitHub hides
+(404) is left out while the other answers, so the releases can move
+back to `Likheet` once its appeal is answered, or stay, and no copy from
+1.18.2 on must be installed by hand again. Every release must be signed
+with the same key wherever it is: a new key would leave every copy
+behind. Tested on the Mac: fmt, clippy and the unit tests (among them
+the newest of two answers wherever it is, the first repository's when
+both have the same version, a hidden repository not failing the look,
+and the download page following the first repository); and
+`--update-dry-run` against GitHub, which asked both and found nothing,
+as neither has a published release yet. Not yet tested: an update found
+on either repository (it needs the 1.18.2 release, which is finished on
+the Windows laptop).
 
 Where the look still differs from YouTube Music's (the rest is in
 `docs/look/gaps.md`): YouTube Sans is not shipped (Roboto Bold stands in);
