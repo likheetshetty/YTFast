@@ -2896,8 +2896,24 @@ Windows program's `--update-dry-run`. And 1.18.2 was installed on the
 owner's Mac with `packaging/macos/install.sh` (1.9.1 asked to quit first,
 left closed after for the owner to open). Tested on the Mac: the
 workflow's file read as YAML, and its key check and key file (readable
-by its owner only) with a throwaway key; the rest is tested by its first
-run, 1.18.2's.
+by its owner only) with a throwaway key. Its first runs, 1.18.2's,
+found three things, each mended: a draft's tag does not exist yet, so
+`gh release view` cannot find it (it is found and filled in through the
+API by its ID, every change naming the tag: one without it left the
+draft "untagged-..."); GitHub lets no workflow's token make a tag on a
+commit that adds a workflow (the releaser pushes the tag, the workflow
+checks it); and the Windows check's portable marker must hold
+`ytfast-portable-v1` (the check is its own workflow now, `Check
+release`, run after publishing or by hand). The workflow can also
+release an earlier commit on `main` whose CI passed (`-f commit=`), so
+a change to a document or a workflow after the version's commit needs
+no new CI run. 1.18.2 was released so, on 0d28b93: signed with the
+secret (the key check passed), published as the latest release, and
+checked as an update would with `--update-dry-run`, on GitHub's Windows
+machine ("signature, checksum and --version all good") and from the
+installed 1.18.2 on the owner's Mac (the app's signature too), each
+finding it on `likheetshetty/YTFast` with `Likheet/YTFast` hidden. Not
+yet tested: a copy updating itself to a release after 1.18.2.
 
 Where the look still differs from YouTube Music's (the rest is in
 `docs/look/gaps.md`): YouTube Sans is not shipped (Roboto Bold stands in);
