@@ -1749,9 +1749,15 @@ fn artist_header(
     row.spacing_mut().item_spacing.x = 8.0;
     // YouTube's own Shuffle (all the artist's songs) and Mix, as its
     // buttons give them; else made from the top songs shown. Each at
-    // least 136 wide.
+    // least 136 wide. Shuffle shuffles YouTube's list here, as the
+    // artist's card does: the button also names one song, chosen as the
+    // page loaded, and every press started with it.
     let shuffle = header.shuffle().cloned();
     let play_shuffle = |app: &App| match shuffle.clone() {
+        Some(Target::Watch {
+            playlist_id: Some(list),
+            ..
+        }) => app.act(Action::QueuePlaylist(list, QueueMode::Shuffle)),
         Some(target) => app.act(Action::Play(target, None)),
         None => app.act(Action::Shuffle {
             tracks: page.tracks(),

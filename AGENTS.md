@@ -2915,6 +2915,22 @@ installed 1.18.2 on the owner's Mac (the app's signature too), each
 finding it on `likheetshetty/YTFast` with `Likheet/YTFast` hidden. Not
 yet tested: a copy updating itself to a release after 1.18.2.
 
+Then (4 December 2026, version 1.18.3), at the owner's word ("if I
+spam the shuffle button, it shuffles to the same song"): an artist
+page's Shuffle started the same song at every press. YouTube's button
+names a song to start with (chosen as the page loaded) beside the
+artist's shuffle list (`RDAO...`), and YTFast played that song first.
+Now the button asks for the list and shuffles it here, as the artist's
+card's Shuffle play already did (`Action::QueuePlaylist`,
+`QueueMode::Shuffle`): one request, as before. An album's and a
+playlist's Shuffle, and the player bar's, were random already. Tested
+on the Mac: fmt, clippy and the unit tests, among them
+`an_artist_pages_shuffle_starts_somewhere_new_each_press` (an artist's
+page drawn in a test, Shuffle pressed six times: the list asked for
+each time, never YouTube's one song first, and not the same first song
+every time; it fails on the code before). Not yet tested: with the
+owner's account, and the demo by eye.
+
 Where the look still differs from YouTube Music's (the rest is in
 `docs/look/gaps.md`): YouTube Sans is not shipped (Roboto Bold stands in);
 a playlist's rows have no votes (YouTube Music's newer rows do);

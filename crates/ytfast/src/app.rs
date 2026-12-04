@@ -11111,6 +11111,78 @@ mod tests {
         assert_eq!(asked(&mut w), [("RDEMartist".to_string(), QueueMode::Play)]);
     }
 
+    /// An artist page's Shuffle plays their songs in a new order each
+    /// press. YouTube's button names one song, chosen as the page loaded,
+    /// to start with: played as it is, every press started that song.
+    #[test]
+    fn an_artist_pages_shuffle_starts_somewhere_new_each_press() {
+        use ytfast_core::read::{Header, HeaderButtons};
+        let mut w = Window::new(crate::theme::Theme::YouTubeMusic);
+        let route = Route::browse("UCartist".into(), None);
+        w.h.act(Action::Navigate(route.clone()));
+        let load =
+            w.h.requests()
+                .into_iter()
+                .find_map(|r| match r {
+                    Request::Page { load, .. } => Some(load),
+                    _ => None,
+                })
+                .expect("the page is asked for");
+        let page = Page {
+            header: Some(Header {
+                title: "Some Artist".into(),
+                round: true,
+                channel_id: Some("UCartist".into()),
+                buttons: Some(Box::new(HeaderButtons {
+                    shuffle: Some(Target::Watch {
+                        video_id: Some("fixed".into()),
+                        playlist_id: Some("RDAOartist".into()),
+                    }),
+                    ..HeaderButtons::default()
+                })),
+                ..Header::default()
+            }),
+            ..Page::default()
+        };
+        w.h.answer(Event::Page(route, load, Ok(page)));
+        w.settle();
+        let songs: Vec<Track> = (0..20).map(|i| song(&format!("s{i}"))).collect();
+        let mut firsts = std::collections::HashSet::new();
+        for _ in 0..6 {
+            let shuffle = w.find("Shuffle", 0);
+            w.click(shuffle.center());
+            let ticket =
+                w.h.requests()
+                    .into_iter()
+                    .find_map(|r| match r {
+                        Request::PlaylistQueue {
+                            playlist_id,
+                            mode,
+                            ticket,
+                        } => {
+                            assert_eq!(playlist_id, "RDAOartist");
+                            assert_eq!(mode, QueueMode::Shuffle);
+                            Some(ticket)
+                        }
+                        _ => None,
+                    })
+                    .expect("the artist's shuffle list is asked for");
+            w.h.answer(Event::PlaylistQueue {
+                playlist_id: "RDAOartist".into(),
+                mode: QueueMode::Shuffle,
+                ticket,
+                result: Ok(songs.clone()),
+            });
+            w.settle();
+            let (_, first) = w.h.entry();
+            assert_ne!(first, "fixed", "never YouTube's one song");
+            firsts.insert(first.to_string());
+        }
+        // Six presses all starting the same one of 20 songs: about one
+        // chance in three million.
+        assert!(firsts.len() > 1, "every press started {firsts:?}");
+    }
+
     /// A song's menu offers Play next first, and Start mix after Add to
     /// queue. With two or more songs lined up by hand, a click that would
     /// put a new queue in their place asks first: Cancel (or Esc) keeps
