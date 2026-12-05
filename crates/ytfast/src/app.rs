@@ -504,10 +504,12 @@ pub enum Action {
         start: usize,
         source: Option<String>,
     },
-    /// Play these songs in a random order.
+    /// Play these songs in a random order, from `first` when it is one
+    /// of them (a Shuffle button's song, found ahead).
     Shuffle {
         tracks: Vec<Track>,
         source: Option<String>,
+        first: Option<String>,
     },
     /// A card or header target: open a page, or play.
     Open(Target, Option<Track>),
@@ -3264,6 +3266,7 @@ impl App {
                 QueueMode::Shuffle => self.apply(Action::Shuffle {
                     tracks,
                     source: Some(playlist_id),
+                    first: None,
                 }),
                 QueueMode::Next => {
                     let count = tracks.len();
@@ -4334,10 +4337,17 @@ impl App {
                     self.ask_for_more();
                 }
             }
-            Action::Shuffle { mut tracks, source } => {
+            Action::Shuffle {
+                mut tracks,
+                source,
+                first,
+            } => {
                 use rand::seq::SliceRandom;
                 tracks.retain(|t| t.playable);
                 tracks.shuffle(&mut rand::rng());
+                if let Some(at) = first.and_then(|v| tracks.iter().position(|t| t.video_id == v)) {
+                    tracks.swap(0, at);
+                }
                 self.play_tracks(tracks, 0, source);
                 self.queue.set_shuffled();
             }
@@ -10345,6 +10355,7 @@ mod tests {
                 Action::Shuffle {
                     tracks: vec![song("a")],
                     source: None,
+                    first: None,
                 },
                 true,
             ),
@@ -11111,14 +11122,37 @@ mod tests {
         assert_eq!(asked(&mut w), [("RDEMartist".to_string(), QueueMode::Play)]);
     }
 
-    /// An artist page's Shuffle plays their songs in a new order each
-    /// press. YouTube's button names one song, chosen as the page loaded,
-    /// to start with: played as it is, every press started that song.
-    #[test]
-    fn an_artist_pages_shuffle_starts_somewhere_new_each_press() {
-        use ytfast_core::read::{Header, HeaderButtons};
-        let mut w = Window::new(crate::theme::Theme::YouTubeMusic);
-        let route = Route::browse("UCartist".into(), None);
+    /// What the window asked the backend for since the last look, as far
+    /// as a Shuffle button goes: the songs found ahead, the songs got
+    /// ready, the Up nexts asked for, and the whole lists asked for.
+    #[derive(Debug, Default)]
+    struct ShuffleAsked {
+        warmed: Vec<String>,
+        prepared: Vec<String>,
+        up_next: Vec<(String, Option<String>)>,
+        lists: Vec<String>,
+    }
+
+    fn shuffle_asked(w: &mut Window) -> ShuffleAsked {
+        let mut asked = ShuffleAsked::default();
+        for request in w.h.requests() {
+            match request {
+                Request::Warm(id) => asked.warmed.push(id),
+                Request::Prepare { video_id, .. } => asked.prepared.push(video_id),
+                Request::UpNext {
+                    video_id,
+                    playlist_id,
+                    ..
+                } => asked.up_next.push((video_id, playlist_id)),
+                Request::PlaylistQueue { playlist_id, .. } => asked.lists.push(playlist_id),
+                _ => {}
+            }
+        }
+        asked
+    }
+
+    /// A page shown in a test window, as it loads.
+    fn show_page(w: &mut Window, route: &Route, page: Page) {
         w.h.act(Action::Navigate(route.clone()));
         let load =
             w.h.requests()
@@ -11128,6 +11162,23 @@ mod tests {
                     _ => None,
                 })
                 .expect("the page is asked for");
+        w.h.answer(Event::Page(route.clone(), load, Ok(page)));
+        w.settle();
+        w.h.requests();
+    }
+
+    /// An artist page's Shuffle starts one of their top songs at once, a
+    /// new one at each press, found ahead while the pointer rests on the
+    /// button, and YouTube's shuffle of all their songs follows it.
+    /// YouTube's button names a song of its own, chosen as the page
+    /// loaded: until 1.18.3 every press started that song. 1.18.3 asked
+    /// for the whole list first, and each press waited about a second.
+    #[test]
+    fn an_artist_pages_shuffle_starts_a_new_song_at_once() {
+        use ytfast_core::read::{Header, HeaderButtons};
+        let mut w = Window::new(crate::theme::Theme::YouTubeMusic);
+        let route = Route::browse("UCartist".into(), None);
+        let top: Vec<String> = (0..5).map(|i| format!("top{i}")).collect();
         let page = Page {
             header: Some(Header {
                 title: "Some Artist".into(),
@@ -11142,45 +11193,120 @@ mod tests {
                 })),
                 ..Header::default()
             }),
+            sections: vec![Section {
+                title: "Top songs".into(),
+                items: top.iter().map(|v| Item::Track(song(v))).collect(),
+                ..Section::default()
+            }],
             ..Page::default()
         };
-        w.h.answer(Event::Page(route, load, Ok(page)));
-        w.settle();
-        let songs: Vec<Track> = (0..20).map(|i| song(&format!("s{i}"))).collect();
-        let mut firsts = std::collections::HashSet::new();
-        for _ in 0..6 {
+        show_page(&mut w, &route, page);
+        // Resting on the button finds the song it starts, as a row does.
+        let shuffle = w.find("Shuffle", 0);
+        w.point(shuffle.center());
+        for _ in 0..2 {
+            w.frame(Vec::new());
+        }
+        let rested = shuffle_asked(&mut w);
+        assert_eq!(rested.warmed.len(), 1, "{rested:?}");
+        let mut before: Option<String> = None;
+        for press in 0..6 {
             let shuffle = w.find("Shuffle", 0);
             w.click(shuffle.center());
-            let ticket =
-                w.h.requests()
-                    .into_iter()
-                    .find_map(|r| match r {
-                        Request::PlaylistQueue {
-                            playlist_id,
-                            mode,
-                            ticket,
-                        } => {
-                            assert_eq!(playlist_id, "RDAOartist");
-                            assert_eq!(mode, QueueMode::Shuffle);
-                            Some(ticket)
-                        }
-                        _ => None,
-                    })
-                    .expect("the artist's shuffle list is asked for");
-            w.h.answer(Event::PlaylistQueue {
-                playlist_id: "RDAOartist".into(),
-                mode: QueueMode::Shuffle,
-                ticket,
-                result: Ok(songs.clone()),
-            });
-            w.settle();
-            let (_, first) = w.h.entry();
-            assert_ne!(first, "fixed", "never YouTube's one song");
-            firsts.insert(first.to_string());
+            let asked = shuffle_asked(&mut w);
+            let playing = w.h.entry().1.to_string();
+            assert!(top.contains(&playing), "{playing} is a top song");
+            if press == 0 {
+                assert_eq!(playing, rested.warmed[0], "the song found ahead");
+            }
+            // Started at once: got ready as the button is let go, with no
+            // list waited for.
+            assert!(asked.lists.is_empty(), "{asked:?}");
+            assert!(asked.prepared.contains(&playing), "{asked:?}");
+            // YouTube's shuffle of all the artist's songs follows it.
+            assert_eq!(
+                asked.up_next,
+                [(playing.clone(), Some("RDAOartist".to_string()))]
+            );
+            assert_ne!(before.as_ref(), Some(&playing), "a new song each press");
+            before = Some(playing);
         }
-        // Six presses all starting the same one of 20 songs: about one
-        // chance in three million.
-        assert!(firsts.len() > 1, "every press started {firsts:?}");
+    }
+
+    /// A playlist's Shuffle starts the song found ahead while the pointer
+    /// rests on the button, as Play does, the rest in a random order after
+    /// it, and each press starts somewhere new.
+    #[test]
+    fn a_playlists_shuffle_starts_the_song_found_ahead() {
+        use ytfast_core::read::Header;
+        let mut w = Window::new(crate::theme::Theme::YouTubeMusic);
+        let route = Route::browse("VLPLmix".into(), None);
+        let ids: Vec<String> = (0..10).map(|i| format!("m{i}")).collect();
+        let page = Page {
+            header: Some(Header {
+                title: "Some Mix".into(),
+                thumbnail: Some(ytfast_core::read::Thumb {
+                    url: "https://example.com/mix.jpg".into(),
+                    width: 544,
+                    height: 544,
+                }),
+                ..Header::default()
+            }),
+            sections: vec![Section {
+                items: ids.iter().map(|v| Item::Track(song(v))).collect(),
+                ..Section::default()
+            }],
+            ..Page::default()
+        };
+        w.h.act(Action::Navigate(route.clone()));
+        let load =
+            w.h.requests()
+                .into_iter()
+                .find_map(|r| match r {
+                    Request::Page { load, .. } => Some(load),
+                    _ => None,
+                })
+                .expect("the page is asked for");
+        w.h.answer(Event::Page(route, load, Ok(page)));
+        // The header's buttons are named only in the frames they change in.
+        let mut shuffle = None;
+        for _ in 0..6 {
+            w.frame(Vec::new());
+            if let Some((_, rect)) = w.named.iter().find(|(n, _)| n == "Shuffle play") {
+                shuffle = Some(*rect);
+            }
+        }
+        let shuffle = shuffle.expect("the page's Shuffle button");
+        w.h.requests();
+        w.point(shuffle.center());
+        for _ in 0..2 {
+            w.frame(Vec::new());
+        }
+        let rested = shuffle_asked(&mut w);
+        assert_eq!(rested.warmed.len(), 1, "{rested:?}");
+        let mut before: Option<String> = None;
+        for press in 0..4 {
+            w.click(shuffle.center());
+            let asked = shuffle_asked(&mut w);
+            let playing = w.h.entry().1.to_string();
+            if press == 0 {
+                assert_eq!(playing, rested.warmed[0], "the song found ahead");
+            }
+            assert!(asked.prepared.contains(&playing), "{asked:?}");
+            // Every song of the list, the one started first.
+            let mut queued: Vec<String> =
+                w.h.app
+                    .queue
+                    .entries()
+                    .iter()
+                    .map(|e| e.track.video_id.clone())
+                    .collect();
+            assert_eq!(queued[0], playing);
+            queued.sort();
+            assert_eq!(queued, ids);
+            assert_ne!(before.as_ref(), Some(&playing), "a new song each press");
+            before = Some(playing);
+        }
     }
 
     /// A song's menu offers Play next first, and Start mix after Add to

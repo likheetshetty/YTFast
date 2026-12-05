@@ -200,8 +200,10 @@ Paolino), as `audio.rs` does.
   are asked for (YouTube Music's Up next) when the queue is about to run
   out. At the end of a playlist or album, with autoplay on, a radio of
   its last song follows. The top search result and a song the pointer
-  rests on (0.15 s still on its row, its tile, or the Play button that
-  starts it; not rows scrolling past) are found ahead of time too, and its
+  rests on (0.15 s still on its row, its tile, or the Play or Shuffle
+  button that starts it, Shuffle's chosen at random before the press:
+  `page::shuffle_pick`; not rows scrolling past) are found ahead of time
+  too, and its
   server is asked for one byte (`stream::touch`), so it has the song at
   hand and the connection stays open: found, not downloaded. A click on
   a song still being found waits for that answer rather than asking
@@ -2930,6 +2932,34 @@ page drawn in a test, Shuffle pressed six times: the list asked for
 each time, never YouTube's one song first, and not the same first song
 every time; it fails on the code before). Not yet tested: with the
 owner's account, and the demo by eye.
+
+Then (5 December 2026, version 1.18.4), at the owner's word ("It takes
+so long for a song to play after clicking the Shuffle button. Needs to
+be instant"): 1.18.3 made an artist's Shuffle wait for the artist's
+whole list before it even looked for the first song. Asked signed out
+from the Mac (no account), that list came in one request of 0.67 s for
+Hatsune Miku's 49 songs, and up to five more follow for a longer one.
+Now Shuffle starts one of the page's songs at once, chosen at random
+before the press and found ahead while the pointer rests on the button,
+as Play's first song and a song's row are (`page::shuffle_pick`; a new
+one after each press, never the one just started, `shuffle_pressed`).
+On an artist's page YouTube's shuffle of all their songs follows it, by
+the Up next asked as any song's is (`next` with that song and the
+`RDAO...` list): asked so twice signed out, YouTube put the song asked
+for first and the other 49 in a new order each time. An album's or a
+playlist's Shuffle puts the song found ahead first and the rest in a
+random order (`Action::Shuffle`'s `first`). The artist's ⋮ Shuffle
+play does as the button does; a card's Shuffle play (a right-click on
+an artist's, an album's or a playlist's card) still waits for the list,
+as it has no song to start with. Tested on the Mac: fmt, clippy and the
+unit tests, among them `an_artist_pages_shuffle_starts_a_new_song_at_once`
+and `a_playlists_shuffle_starts_the_song_found_ahead` (a page drawn in a
+test: the pointer resting on Shuffle finds a song ahead, the press
+starts that song with no list asked for, YouTube's shuffle asked after
+it on an artist's page, every song of a playlist queued after it, and
+each press another song than the one before; both fail on 1.18.3's
+buttons, where resting found nothing). Not yet tested: with the owner's
+account (how long a press takes, by ear), and the demo by eye.
 
 Where the look still differs from YouTube Music's (the rest is in
 `docs/look/gaps.md`): YouTube Sans is not shipped (Roboto Bold stands in);

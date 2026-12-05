@@ -311,6 +311,55 @@ fn source(route: &Route) -> Option<String> {
     route.playlist()
 }
 
+/// The song a page's Shuffle button starts with. It is chosen at random
+/// before the press, so that it is found ahead while the pointer rests on
+/// the button, as Play's first song is, and the press starts it at once.
+/// After each press another is chosen ([`shuffle_pressed`]), so presses
+/// start somewhere new. `None` when no song on the page plays.
+fn shuffle_pick<'a>(ui: &egui::Ui, route: &Route, page: &'a Page) -> Option<&'a Track> {
+    let id = egui::Id::new(("shuffle pick", route));
+    let kept: Option<String> = ui.data(|d| d.get_temp(id));
+    if let Some(kept) = kept
+        && let Some(track) = playable_songs(page).find(|t| t.video_id == kept)
+    {
+        return Some(track);
+    }
+    let pick = choose_song(page, None)?;
+    ui.data_mut(|d| d.insert_temp(id, pick.video_id.clone()));
+    Some(pick)
+}
+
+/// After a press of Shuffle that started `started`: the next press starts
+/// with another song, when the page has another.
+fn shuffle_pressed(ui: &egui::Ui, route: &Route, page: &Page, started: &str) {
+    if let Some(next) = choose_song(page, Some(started)) {
+        let id = egui::Id::new(("shuffle pick", route));
+        ui.data_mut(|d| d.insert_temp(id, next.video_id.clone()));
+    }
+}
+
+/// A song of the page that plays, at random, but not `not`.
+fn choose_song<'a>(page: &'a Page, not: Option<&str>) -> Option<&'a Track> {
+    use rand::Rng;
+    let songs: Vec<&Track> = playable_songs(page)
+        .filter(|t| Some(t.video_id.as_str()) != not)
+        .collect();
+    if songs.is_empty() {
+        return None;
+    }
+    Some(songs[rand::rng().random_range(0..songs.len())])
+}
+
+fn playable_songs(page: &Page) -> impl Iterator<Item = &Track> {
+    page.sections
+        .iter()
+        .flat_map(|s| &s.items)
+        .filter_map(|item| match item {
+            Item::Track(t) if t.playable => Some(t),
+            _ => None,
+        })
+}
+
 /// Home's row of moods at its top: buttons without pictures or icons.
 fn is_chip_row(route: &Route, section: &Section) -> bool {
     *route == Route::Home
@@ -1278,10 +1327,22 @@ fn header_buttons(app: &App, ui: &mut egui::Ui, route: &Route, page: &Page, head
                 }
             } else {
                 ui.add_enabled_ui(count > 1, |ui| {
-                    if small(ui, Icon::Shuffle, "Shuffle play").clicked() {
+                    let button = small(ui, Icon::Shuffle, "Shuffle play");
+                    // The song it starts is found ahead, as Play's is.
+                    if button.hovered()
+                        && let Some(pick) = shuffle_pick(ui, route, page)
+                    {
+                        widgets::warm_when_resting(app, ui, &pick.video_id);
+                    }
+                    if button.clicked() {
+                        let first = shuffle_pick(ui, route, page).map(|t| t.video_id.clone());
+                        if let Some(first) = &first {
+                            shuffle_pressed(ui, route, page, first);
+                        }
                         app.act(Action::Shuffle {
                             tracks: page.tracks(),
                             source: source(route),
+                            first,
                         });
                     }
                 });
@@ -1398,6 +1459,7 @@ fn header_menu(
             Action::Shuffle {
                 tracks: page.tracks(),
                 source: source(route),
+                first: None,
             },
         );
     }
@@ -1749,20 +1811,48 @@ fn artist_header(
     row.spacing_mut().item_spacing.x = 8.0;
     // YouTube's own Shuffle (all the artist's songs) and Mix, as its
     // buttons give them; else made from the top songs shown. Each at
-    // least 136 wide. Shuffle shuffles YouTube's list here, as the
-    // artist's card does: the button also names one song, chosen as the
-    // page loaded, and every press started with it.
+    // least 136 wide.
     let shuffle = header.shuffle().cloned();
-    let play_shuffle = |app: &App| match shuffle.clone() {
+    let list = match &shuffle {
         Some(Target::Watch {
             playlist_id: Some(list),
             ..
-        }) => app.act(Action::QueuePlaylist(list, QueueMode::Shuffle)),
-        Some(target) => app.act(Action::Play(target, None)),
-        None => app.act(Action::Shuffle {
-            tracks: page.tracks(),
-            source: source(route),
-        }),
+        }) => Some(list.clone()),
+        _ => None,
+    };
+    // Shuffle starts one of the top songs, at random and at once (found
+    // ahead while the pointer rests on it), and YouTube's shuffle of all
+    // the artist's songs follows it: asked with that song first, YouTube
+    // puts it first and the rest in a new order each time. YouTube's
+    // button names a song of its own, chosen as the page loaded: started
+    // with it, every press began the same song. Fetching the whole list
+    // before playing (1.18.3) began somewhere new, but about a second late.
+    let play_shuffle = |app: &App, ui: &egui::Ui| match (shuffle_pick(ui, route, page), &list) {
+        (Some(pick), list) => {
+            let pick = pick.clone();
+            shuffle_pressed(ui, route, page, &pick.video_id);
+            app.act(match list {
+                Some(list) => Action::Play(
+                    Target::Watch {
+                        video_id: Some(pick.video_id.clone()),
+                        playlist_id: Some(list.clone()),
+                    },
+                    Some(pick),
+                ),
+                None => Action::Shuffle {
+                    tracks: page.tracks(),
+                    source: source(route),
+                    first: Some(pick.video_id),
+                },
+            });
+        }
+        // No song on the page: YouTube's whole list, shuffled here.
+        (None, Some(list)) => app.act(Action::QueuePlaylist(list.clone(), QueueMode::Shuffle)),
+        (None, None) => {
+            if let Some(target) = shuffle.clone() {
+                app.act(Action::Play(target, None));
+            }
+        }
     };
     let mix = header.radio().cloned();
     let play_mix = |app: &App| match mix.clone() {
@@ -1790,16 +1880,20 @@ fn artist_header(
     let can_mix = mix.is_some() || count > 0;
     if can_shuffle {
         let width = wide(&row, "Shuffle");
-        if theme::pill_sized(
+        let button = theme::pill_sized(
             &mut row,
             Some(Icon::Shuffle),
             "Shuffle",
             Pill::Filled,
             width,
-        )
-        .clicked()
+        );
+        if button.hovered()
+            && let Some(pick) = shuffle_pick(&row, route, page)
         {
-            play_shuffle(app);
+            widgets::warm_when_resting(app, &row, &pick.video_id);
+        }
+        if button.clicked() {
+            play_shuffle(app, &row);
         }
     }
     if can_mix {
@@ -1856,7 +1950,7 @@ fn artist_header(
             crate::dynamic::glass_behind(ui, crate::dynamic::RADIUS_PANEL_LG);
         }
         if can_shuffle && theme::menu_item(ui, Icon::Shuffle, "Shuffle play").clicked() {
-            play_shuffle(app);
+            play_shuffle(app, ui);
             ui.close();
         }
         if can_mix && theme::menu_item(ui, Icon::Mix, "Start mix").clicked() {
