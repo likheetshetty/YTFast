@@ -144,6 +144,14 @@ Linux needs `libasound2-dev` for the audio library. The plan and its risks:
 [docs/plan.md](docs/plan.md). Making a release:
 [docs/releasing.md](docs/releasing.md).
 
+## Licence
+
+YTFast's own code and documents are under the [MIT licence](LICENSE). The
+libraries, fonts and icons it builds on keep their own licences, which are
+in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt). YouTube Music's own
+icons and its trademarks are Google's, and the MIT licence does not cover
+them.
+
 ## Credits
 
 YTFast builds on [fastframe](https://github.com/crmne/fastframe) and learns

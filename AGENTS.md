@@ -1168,6 +1168,11 @@ Paolino), as `audio.rs` does.
 
 - Keep macOS (Apple Silicon) and Windows (x64) compiling; CI builds both.
   Put platform code behind `cfg`.
+- YTFast's own code and documents are MIT (`LICENSE`), the owner's choice
+  (15 December 2026). That does not cover YouTube Music's icons
+  (`crates/ytfast/assets/`: Google's, under no open licence) or anything
+  else that is another's (THIRD-PARTY-NOTICES.txt). Code copied from
+  another project keeps that project's credit, as before.
 - Spotifast and fastframe: MIT, credit when copying. ytmusicapi fixtures:
   MIT, credited in the fixtures README. Better Lyrics: GPL, do not copy its
   code. yt-dlp and Deno are downloaded, not bundled in the repository.
@@ -2960,6 +2965,16 @@ it on an artist's page, every song of a playlist queued after it, and
 each press another song than the one before; both fail on 1.18.3's
 buttons, where resting found nothing). Not yet tested: with the owner's
 account (how long a press takes, by ear), and the demo by eye.
+
+Then (15 December 2026, documents only, no new version), at the owner's
+word ("Add MIT license"): YTFast has a licence. The repository had none,
+so nobody else was allowed to use its code. YTFast's own code and
+documents are MIT now (`LICENSE`, Copyright (c) 2026 Likheet Shetty; the
+README's "Licence"). The licence does not cover what is not the owner's:
+YouTube Music's icons and trademarks (Google's, under no open licence),
+and the libraries, fonts and other icons, which keep their own licences
+(THIRD-PARTY-NOTICES.txt). Nothing of the app changed, so there is no
+release and nothing to test.
 
 Where the look still differs from YouTube Music's (the rest is in
 `docs/look/gaps.md`): YouTube Sans is not shipped (Roboto Bold stands in);
