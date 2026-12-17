@@ -20,17 +20,41 @@ use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncWrite, AsyncWriteExt, BufRea
 use tokio::process::{Child, ChildStdin, ChildStdout};
 use tokio::sync::Mutex;
 
-/// The loop around yt-dlp's solver. `jsc` (from the core script) turns a
-/// player into a "preprocessed" script that sets `_result.n` and
-/// `_result.sig`; those functions are kept between requests.
+/// What stands between yt-dlp's two scripts. The library script makes
+/// `lib` (the parser and the code generator). The core script found them
+/// as globals until yt-dlp 2026.12.06, and asks for them by name with
+/// `require` since, as yt-dlp's own program gives them: both are here, so
+/// either kind of script loads. (Without `require` the newer core stopped
+/// Deno as it started, and every song was found the slow way.)
+const JOIN: &str = r#"
+Object.assign(globalThis, lib);
+function require(name) {
+  const found = (lib?.lib ?? lib)[name];
+  if (!found) throw new Error(`Missing library: ${name}`);
+  return found;
+}
+"#;
+
+/// The solver program: yt-dlp's library script, [`JOIN`], its core script
+/// and [`SERVER`].
+fn program(lib: &str, core: &str) -> String {
+    format!("{lib}\n{JOIN}\n{core}\n{SERVER}")
+}
+
+/// The loop around yt-dlp's solver. `jsc` (from the core script: the
+/// function itself in the older scripts, a module whose `default` it is in
+/// the newer ones) turns a player into a "preprocessed" script that sets
+/// `_result.n` and `_result.sig`; those functions are kept between
+/// requests.
 const SERVER: &str = r#"
 let solvers = null;
+const prepare = jsc.default ?? jsc;
 
 function load(request) {
   let preprocessed = request.preprocessed;
   let fresh = false;
   if (!preprocessed) {
-    const output = jsc({ type: 'player', player: request.player, requests: [], output_preprocessed: true });
+    const output = prepare({ type: 'player', player: request.player, requests: [], output_preprocessed: true });
     if (output.type !== 'result') throw new Error(output.error);
     preprocessed = output.preprocessed_player;
     fresh = true;
@@ -194,6 +218,9 @@ struct Running {
 pub struct Solver {
     deno: PathBuf,
     script: PathBuf,
+    /// Where Deno's own words go (what it says as it stops), made new each
+    /// time it starts.
+    words: PathBuf,
     running: Mutex<Option<Running>>,
     last_used: StdMutex<Instant>,
 }
@@ -206,11 +233,11 @@ impl Solver {
         let core = std::fs::read_to_string(ejs.join("core.min.js"))?;
         std::fs::create_dir_all(work)?;
         let script = work.join("ytfast-solver.js");
-        let text = format!("{lib}\nObject.assign(globalThis, lib);\n{core}\n{SERVER}");
-        std::fs::write(&script, text)?;
+        std::fs::write(&script, program(&lib, &core))?;
         Ok(Self {
             deno,
             script,
+            words: work.join("ytfast-solver-said.txt"),
             running: Mutex::new(None),
             last_used: StdMutex::new(Instant::now()),
         })
@@ -223,7 +250,27 @@ impl Solver {
             .unwrap_or_else(std::sync::PoisonError::into_inner) = Instant::now();
     }
 
+    /// `failure`, with what Deno said as it stopped, if it said anything:
+    /// its first line (the error itself; the lines after say where in the
+    /// program). "The solver stopped" alone told nothing of why, and a
+    /// yt-dlp whose scripts had changed went unseen for days.
+    fn with_denos_words(&self, failure: String) -> String {
+        let said = std::fs::read_to_string(&self.words).unwrap_or_default();
+        match said.lines().map(str::trim).find(|line| !line.is_empty()) {
+            Some(line) => {
+                let line: String = line.chars().take(300).collect();
+                format!("{failure} (Deno: {line})")
+            }
+            None => failure,
+        }
+    }
+
     fn start(&self) -> Result<Running, String> {
+        // Deno's own words, kept for [`Solver::with_denos_words`]. Nowhere
+        // to keep them is no reason not to start.
+        let words = std::fs::File::create(&self.words)
+            .map(Stdio::from)
+            .unwrap_or_else(|_| Stdio::null());
         let mut command = tokio::process::Command::new(&self.deno);
         command
             .arg("run")
@@ -247,7 +294,7 @@ impl Solver {
             .env("DENO_NO_UPDATE_CHECK", "1")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
+            .stderr(words)
             .kill_on_drop(true);
         crate::ytdlp::no_console_window(&mut command);
         let mut child = command
@@ -304,7 +351,7 @@ impl Solver {
             Err(Failure::Broken(e)) => {
                 // Start afresh next time.
                 *guard = None;
-                Err(e)
+                Err(self.with_denos_words(e))
             }
         }
     }
@@ -327,7 +374,7 @@ impl Solver {
             Err(Failure::Refused(e)) => return Err(e),
             Err(Failure::Broken(e)) => {
                 *guard = None;
-                return Err(e);
+                return Err(self.with_denos_words(e));
             }
         };
         let map = |kind: &str| -> HashMap<String, String> {
@@ -420,7 +467,13 @@ mod tests {
         let wrong = solver
             .load("p0", PlayerCode::Code("var a = 1;".into()))
             .await;
-        assert!(wrong.is_err(), "{wrong:?}");
+        // The core's own refusal: it was reached and it ran (not "jsc is
+        // not a function", nor a library it could not find).
+        let refusal = wrong.expect_err("no player");
+        assert!(
+            !refusal.contains("not a function") && !refusal.contains("ibrary"),
+            "{refusal}"
+        );
         let stand_in =
             "_result.n = (x) => x.split('').reverse().join(''); _result.sig = (x) => x + '!';";
         let made = solver
@@ -480,6 +533,89 @@ mod tests {
             solver.solve("p1", &[], &["t".into()]).await.unwrap().sig["t"],
             "t!"
         );
+    }
+
+    /// yt-dlp's scripts in their two shapes, as small stand-ins: the older
+    /// core takes the library's parts as globals and is the function
+    /// itself; the newer one (yt-dlp 2026.12.06) asks for them with
+    /// `require` and is a module whose `default` is the function. The
+    /// solver program runs with either. Runs with Deno when
+    /// `YTFAST_TEST_DENO` says where it is; otherwise does nothing.
+    #[tokio::test]
+    async fn both_shapes_of_yt_dlps_scripts_load() {
+        let Ok(deno) = std::env::var("YTFAST_TEST_DENO") else {
+            return;
+        };
+        let lib = "var lib = { meriyah: { parse: (code) => code.length }, \
+                   astring: { generate: (n) => `_result.n = (x) => x + ${n};` } };";
+        let made = "{ type: 'result', preprocessed_player: g(p(e.player)) }";
+        let older = format!(
+            "var jsc = (e) => {{ const p = meriyah.parse, g = astring.generate; return {made}; }};"
+        );
+        let newer = format!(
+            "var jsc = (() => {{ const p = require('meriyah').parse, g = require('astring').generate; \
+             return {{ __esModule: true, default: (e) => ({made}) }}; }})();"
+        );
+        for (shape, core) in [("older", older), ("newer", newer)] {
+            let ejs = tempfile::tempdir().unwrap();
+            std::fs::write(ejs.path().join("lib.min.js"), lib).unwrap();
+            std::fs::write(ejs.path().join("core.min.js"), core).unwrap();
+            let work = tempfile::tempdir().unwrap();
+            let solver = Solver::new(deno.clone().into(), ejs.path(), work.path()).unwrap();
+            let kept = solver
+                .load("p", PlayerCode::Code("abc".into()))
+                .await
+                .unwrap_or_else(|e| panic!("{shape}: {e}"));
+            assert_eq!(
+                kept.as_deref(),
+                Some("_result.n = (x) => x + 3;"),
+                "{shape}"
+            );
+            let answers = solver.solve("p", &["a".into()], &[]).await.unwrap();
+            assert_eq!(answers.n["a"], "a3", "{shape}");
+            solver.stop().await;
+        }
+    }
+
+    /// A solver program that cannot start says why, in Deno's own words:
+    /// "the solver stopped" alone left a yt-dlp with new scripts unseen.
+    /// Runs with Deno when `YTFAST_TEST_DENO` says where it is.
+    #[tokio::test]
+    async fn a_solver_that_cannot_start_says_why() {
+        let Ok(deno) = std::env::var("YTFAST_TEST_DENO") else {
+            return;
+        };
+        let ejs = tempfile::tempdir().unwrap();
+        std::fs::write(ejs.path().join("lib.min.js"), "var lib = {};").unwrap();
+        std::fs::write(
+            ejs.path().join("core.min.js"),
+            "var jsc = require('meriyah');",
+        )
+        .unwrap();
+        let work = tempfile::tempdir().unwrap();
+        let solver = Solver::new(deno.into(), ejs.path(), work.path()).unwrap();
+        let failure = solver
+            .load(
+                "p",
+                PlayerCode::Preprocessed("_result.n = (x) => x;".into()),
+            )
+            .await
+            .expect_err("the program stops as it starts");
+        assert!(failure.contains("the solver stopped"), "{failure}");
+        assert!(failure.contains("Missing library: meriyah"), "{failure}");
+    }
+
+    /// The program is the library, what joins the two, the core and the
+    /// loop, in that order: the core runs as it is read, so what it asks
+    /// for must be there before it.
+    #[test]
+    fn the_program_gives_the_core_its_library_first() {
+        let text = program("var lib = {};", "var jsc = 1;");
+        let at = |part: &str| text.find(part).unwrap_or_else(|| panic!("no {part}"));
+        assert!(at("var lib = {};") < at("function require(name)"));
+        assert!(at("Object.assign(globalThis, lib);") < at("var jsc = 1;"));
+        assert!(at("function require(name)") < at("var jsc = 1;"));
+        assert!(at("var jsc = 1;") < at("jsc.default ?? jsc"));
     }
 
     type FakePipe = Pipe<WriteHalf<DuplexStream>, BufReader<ReadHalf<DuplexStream>>>;

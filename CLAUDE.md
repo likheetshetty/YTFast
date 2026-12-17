@@ -355,6 +355,17 @@ there, not in `App::ui`.
   `PlayState::Failed`, and Play tries again. `App::song_failed` also stops
   after `MAX_SKIPS` songs in a row, so a problem every song has can never
   run through the queue.
+- **yt-dlp's solver scripts are not YTFast's.** They come inside each
+  yt-dlp, which YTFast downloads by itself, and their shape changed
+  once already (yt-dlp 2026.12.06: the core asks for its library with
+  `require`, and is a module's `default`). The solver's program
+  (`solver::program`) must join them as yt-dlp's own program does
+  (`_construct_stdin` in yt-dlp's `jsc/_builtin/ejs.py`): read that
+  file when the solver stops. A solver that cannot start makes every
+  song slow (yt-dlp finds it, in seconds) and nothing else: when the
+  owner says songs start slowly, read `ytfast.log` first, which says so
+  with Deno's own words, and run the solver's tests with the laptop's
+  own Deno and yt-dlp scripts (AGENTS.md, "Before you push").
 - **One fetch per song.** `Shared.prepared` keeps one cell per song, so a
   song made ready ahead and then played is fetched once (at most
   `READY_AHEAD` kept). `Shared.details` does the same for what likes,

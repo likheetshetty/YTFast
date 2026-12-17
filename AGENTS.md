@@ -189,7 +189,12 @@ Paolino), as `audio.rs` does.
   its prepared form are cached on disk by the player's ID; the solver is
   restarted after preparing a new player, which leaves it larger. If any
   step fails, yt-dlp finds the song instead (`prepare.rs`) and the log says
-  why. The fast way is always tried first: Settings' switch for it went
+  why, with Deno's own words when the solver stopped. yt-dlp's scripts
+  come with each yt-dlp, which YTFast downloads by itself, so their
+  shape can change under YTFast: the solver's program joins them as
+  yt-dlp's own program does (`solver::JOIN`; until yt-dlp 2026.12.06
+  the core took its library as globals, since then it asks for it with
+  `require`), and takes both shapes. The fast way is always tried first: Settings' switch for it went
   (11 October 2026, at the owner's word), as yt-dlp takes over by itself.
 - A song plays from its first 256 KB (`START_BYTES` in `prepare.rs`)
   while the rest downloads (`stream.rs`). A connection that breaks or
@@ -1203,7 +1208,10 @@ libasound2-dev`.
 The solver's test runs only when `YTFAST_TEST_DENO` names a Deno program
 and `YTFAST_TEST_EJS` a folder with yt-dlp's `core.min.js` and
 `lib.min.js` (in the yt-dlp download, under
-`_internal/yt_dlp_ejs/yt/solver`).
+`_internal/yt_dlp_ejs/yt/solver`); two more of its tests need Deno
+alone. On the owner's laptops both are among YTFast's helpers (the
+data folder's `helpers/deno` and `helpers/yt-dlp`): run these tests
+with them after any change to the solver, and when songs start slowly.
 
 The video test that decodes a real video (`decodes_a_real_video_in_time`
 in `video.rs`) runs only when `YTFAST_TEST_VIDEO` names a YouTube H.264
@@ -2975,6 +2983,32 @@ YouTube Music's icons and trademarks (Google's, under no open licence),
 and the libraries, fonts and other icons, which keep their own licences
 (THIRD-PARTY-NOTICES.txt). Nothing of the app changed, so there is no
 release and nothing to test.
+
+Then (18 December 2026, version 1.18.5), at the owner's word ("Why is
+each song taking like 5 seconds to start playing? It used to be less
+than a second"): the fast way had stopped, and yt-dlp found every song.
+The installed copy's log said only "the fast way could not get ready:
+the solver stopped: The pipe has been ended". Run by hand, the solver's
+program stopped as Deno read it: "Dynamic require of "meriyah" is not
+supported". yt-dlp's scripts had changed shape with yt-dlp 2026.12.06,
+which YTFast downloaded on 8 December: the core script asks for its
+library with `require` now, and is a module whose `default` is the
+function. YTFast joined the two scripts the older way, so the program
+could not start, the fast way rested 15 minutes at a time, and each song
+took yt-dlp's seconds. Now the program joins them as yt-dlp's own does
+and takes both shapes (above, "Songs are found the fast way"), and a
+solver that stops says why in the log, in Deno's own first line (its
+words went nowhere before, so this went unseen for ten days). Tested on
+the owner's Windows laptop: the unit tests (523), the solver's with
+the laptop's own Deno 2.9.7 and yt-dlp 2026.12.12's scripts (the program
+answering, a player loaded and solved, stand-ins of both shapes loading,
+and a program that cannot start saying "Missing library: meriyah"; the
+first fails on the code before); and by hand, with no account: YouTube's
+public player code of that day (`1ba5f3ca`, 3.2 MB) prepared by the new
+program in 3.5 s, and an `n` and a `sig` puzzle solved with it. Not yet
+tested: songs started in YTFast with the owner's account, and the Mac.
+The owner's installed copy was 1.18.1, which looks for updates only in
+the old repository: it needs this release's installer once.
 
 Where the look still differs from YouTube Music's (the rest is in
 `docs/look/gaps.md`): YouTube Sans is not shipped (Roboto Bold stands in);
