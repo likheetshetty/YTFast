@@ -141,7 +141,7 @@ pub fn show(app: &App, ui: &mut egui::Ui) {
                         .painter()
                         .add(backdrop::listening(rising, texture, 1.0));
                 } else {
-                    player.painter().rect_filled(rect, 0.0, PALETTE.window);
+                    player.painter().rect_filled(rect, 0.0, PALETTE.window());
                     // Apple Music Refine: its background again (the page
                     // rises over the page before it), under a veil darker
                     // to the right.

@@ -319,21 +319,6 @@ pub struct Floating {
     pub shadow: Shadow,
 }
 
-impl Floating {
-    /// Paints it in `rect`, its ends round.
-    pub fn paint(&self, painter: &Painter, rect: Rect) {
-        let corners = CornerRadius::same((rect.height() / 2.0).min(255.0) as u8);
-        painter.add(self.shadow.as_shape(rect, corners));
-        painter.rect_filled(rect, corners, self.fill);
-        painter.rect_stroke(
-            rect,
-            corners,
-            Stroke::new(1.0, self.edge),
-            egui::StrokeKind::Inside,
-        );
-    }
-}
-
 /// Apple Music Refine's glass, for its two floating pills (the search box
 /// and the player bar): a breath of white over the song's colours, a 1
 /// edge of white@0.12 and a soft shadow, so each reads as glass lifted off

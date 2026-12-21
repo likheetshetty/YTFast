@@ -1239,6 +1239,18 @@ Version numbers live in `Cargo.toml`, `packaging/macos/Info.plist` and
 
 ## Current state
 
+Local Windows preview based on 1.18.6, branch `codex/native-themes`.
+Settings imports a limited set of Better Lyrics CSS and Rics declarations
+from a paste or file drop. See docs/look/better-lyrics-themes.md and
+docs/look/moonrise.css. Navigation, playlist images, search, filters,
+row highlights, shelf spacing, player controls and tab treatments share
+the same rules across looks. Formatting and Clippy passed, 529 tests
+passed and nine were ignored. Checked Home and Lyrics in all five looks
+in the Windows demo, plus Explore, Library and 960 by 600 Settings.
+Tested pasting, applying and disabling a style with simulated UI input
+and parsed four store files separately. Native file drop, signed-in
+playback and macOS have not been exercised. No install or release.
+
 Step 0 passed on the owner's Windows laptop: Firefox sign-in, account and
 Liked songs, Premium audio (AAC 256 kbps, format 141), playing with pause
 and next, and plays reaching History. The Mac run is still to do.

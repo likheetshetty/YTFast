@@ -16,6 +16,7 @@ mod discord;
 mod driver;
 mod dynamic;
 mod images;
+mod import_theme;
 mod instance;
 mod login;
 mod lyrics;

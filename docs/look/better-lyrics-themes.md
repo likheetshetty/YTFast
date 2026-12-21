@@ -10,7 +10,48 @@ Settings, so the owner can try them and keep the ones they like:
 | Glassy Blur | `glassy-blur` | ankit008-mishra (built on chengggit's Dynamic Background) |
 | Darky | `darky` | ankit008-mishra (Glassy Blur's base and more) |
 
-## Since 1.15.0: skins on one layout
+## Import a theme
+
+Choose a base in **Settings → Appearance**, then **Import theme**. Drop a
+local UTF-8 `.rics` or `.css` file into Settings or paste its contents
+into the field. Review the recognized properties and choose **Apply style**.
+Try [Moonrise](moonrise.css) on YouTube Music to see all seven properties.
+
+One imported style is saved locally. It stays on when switching bases.
+**Use imported style** turns it off and back on. Applying a different
+import replaces it. Cancel or a failed import leaves the last one intact.
+The original stylesheet and its path are never saved in app settings.
+
+The importer reads declarations up to 512 KiB. It handles simple variable
+references, opaque hex, RGB and approximate numeric Display P3 colours,
+plus white and black. The last declaration of each variable wins regardless
+of selector. Only the following types of value are used.
+
+| Property | Examples | Behaviour |
+|---|---|---|
+| Accent | `$accent`, `--accent`, `--paper-progress-active-color` | Progress, focus and selection markers |
+| Background | `--background`, `--ytmusic-background` | Dark base colour, visible where artwork or glass does not cover it |
+| Lyrics | `--blyrics-lyric-active-color`, `--blyrics-font-size`, `$lyrics-font-size` | Lyric tint and timed lyric size, 18–64 points, smaller in tight spaces. One rem is 10 points |
+| Font | `--blyrics-font-family`, `$font-family` | Built-in Roboto, Inter or SF Pro treatment |
+| Corners | `$radius-btn`, `--button-radius`, `$radius-art-md`, `--yt-img-border-radius` | Up to 16 points on controls and 24 on artwork. Artist pictures stay round |
+
+Unsupported values and colours outside the dark palette's brightness
+limits are skipped. Selectors, browser layout, mixins, remote fonts,
+images and shaders are never executed or fetched. Use the built-in looks
+for moving artwork, glass and word animation. The measurements below
+document the original designs.
+
+## Shared layout
+
+Settings shows a miniature player beside each available look. The colours
+are samples so the choices stay visible even without a song. A check and
+outline mark the active look. The picker uses fewer columns in narrow
+windows. Dynamic Background and Glassy Blur now use the shared filter
+buttons, so hovering over a filter leaves the selected one distinct.
+
+The [theme store](https://github.com/better-lyrics/themes) supplies styles
+for the browser. The native app shares navigation, search, filter buttons,
+artwork rounding, rows, shelf spacing and playback controls across looks.
 
 On 13 November 2026 the owner said of all the looks: "Usually, themes
 just change the CSS, but in mine, sometimes it changes the layout, so I

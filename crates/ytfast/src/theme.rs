@@ -106,11 +106,11 @@ impl Theme {
             Self::YouTubeMusic => ("YouTube Music", "YouTube Music's own look"),
             Self::Premium => (
                 "Premium",
-                "Charcoal and rounder, the playing song's colours behind its page",
+                "Charcoal surfaces, rounded corners and a warm red accent",
             ),
             Self::AppleMusicRefine => (
                 "Apple Music Refine",
-                "Better Lyrics' theme: the song's cover behind it all, floating bars",
+                "Soft glass over a darkened album cover, with larger lyrics",
             ),
             Self::GlassyBlur => (
                 "Glassy Blur",
@@ -162,13 +162,6 @@ pub fn current() -> Theme {
 /// Whether Better Lyrics' Apple Music Refine is being drawn.
 pub fn apple_refine() -> bool {
     CURRENT.get() == Theme::AppleMusicRefine
-}
-
-/// Whether Better Lyrics' Glassy Blur, or Darky (built on it), is being
-/// drawn. Glassy Blur is drawn on Dynamic Background's code (`dynamic`),
-/// so a check made after `dynamic` reaches Darky only.
-pub fn glassy() -> bool {
-    matches!(CURRENT.get(), Theme::GlassyBlur | Theme::Darky)
 }
 
 /// Whether Better Lyrics' Darky is being drawn.
@@ -237,6 +230,32 @@ const fn white(alpha: u8) -> Color32 {
 pub static PALETTE: CurrentPalette = CurrentPalette;
 
 pub struct CurrentPalette;
+
+impl CurrentPalette {
+    pub fn accent(&self) -> Color32 {
+        crate::import_theme::active()
+            .accent
+            .map_or(self.accent, crate::import_theme::color)
+    }
+    pub fn switch(&self) -> Color32 {
+        crate::import_theme::active()
+            .accent
+            .map_or(self.switch, crate::import_theme::color)
+    }
+    pub fn window(&self) -> Color32 {
+        crate::import_theme::active()
+            .background
+            .map_or(self.window, crate::import_theme::color)
+    }
+}
+
+/// Controls share one silhouette, independent of the backdrop.
+pub fn control_radius() -> u8 {
+    crate::import_theme::active()
+        .corners
+        .unwrap_or(crate::dynamic::RADIUS_BTN)
+        .min(16)
+}
 
 impl std::ops::Deref for CurrentPalette {
     type Target = Palette;
@@ -687,17 +706,17 @@ pub fn restyle(ctx: &egui::Context) {
     let p = *PALETTE;
     ctx.all_styles_mut(|style| {
         let v = &mut style.visuals;
-        v.panel_fill = p.window;
+        v.panel_fill = PALETTE.window();
         v.window_fill = p.menu;
         v.window_stroke = Stroke::NONE;
-        v.menu_corner_radius = CornerRadius::same(8);
+        v.menu_corner_radius = CornerRadius::same(control_radius());
         v.extreme_bg_color = p.surface;
         v.faint_bg_color = p.panel;
         v.override_text_color = Some(p.text);
         v.hyperlink_color = p.text;
         // A browser's: a thin white caret, and selected words on YouTube's
         // blue.
-        v.selection.bg_fill = p.switch.gamma_multiply(0.4);
+        v.selection.bg_fill = PALETTE.switch().gamma_multiply(0.4);
         v.selection.stroke = Stroke::new(1.0, p.text);
         v.text_cursor.stroke = Stroke::new(1.0, p.text);
         v.widgets.noninteractive.bg_fill = p.panel;
@@ -1496,7 +1515,7 @@ pub fn round_button(
             // A main button that cannot be used: no disc, its icon grey.
             Round::Filled if !ui.is_enabled() => (None, PALETTE.thumb),
             // Premium: the accent, its icon white.
-            Round::Filled if premium() => (Some(PALETTE.accent), Color32::WHITE),
+            Round::Filled if premium() => (Some(PALETTE.text), PALETTE.ink),
             Round::Filled => (Some(PALETTE.text), Color32::BLACK),
         };
         // Held down it gives a little: every kind where the look moves,
@@ -1518,11 +1537,11 @@ pub fn round_button(
             tint.gamma_multiply(0.4)
         };
         paint_icon(ui, icon, rect, icon_size * scale, tint);
-        if premium() && response.has_focus() {
+        if response.has_focus() {
             ui.painter().circle_stroke(
                 rect.center(),
                 diameter / 2.0,
-                Stroke::new(1.0, PALETTE.accent),
+                Stroke::new(1.0, PALETTE.accent()),
             );
         }
     }
@@ -1584,9 +1603,6 @@ fn tip_gap(rect: Rect, window: Rect, bar: f32) -> f32 {
 /// A filter button ("Songs", "Albums", a mood): rounded, white at 10%;
 /// white with `#030303` words when chosen (the same weight).
 pub fn chip(ui: &mut egui::Ui, text: &str, chosen: bool, height: f32) -> Response {
-    if dynamic() {
-        return crate::dynamic::chip(ui, text, chosen, height);
-    }
     let galley = ui
         .painter()
         .layout_no_wrap(text.to_string(), regular(14.0), PALETTE.text);
@@ -1629,10 +1645,10 @@ pub fn chip(ui: &mut egui::Ui, text: &str, chosen: bool, height: f32) -> Respons
                 PALETTE.text,
             )
         };
-        let corners = CornerRadius::same(if premium() { 10 } else { 8 });
+        let corners = CornerRadius::same(control_radius());
         let drawn = crate::motion::scaled(rect, held(ui, &response, 0.04));
         ui.painter().rect_filled(drawn, corners, fill);
-        if premium() && response.has_focus() {
+        if response.has_focus() {
             focus_ring(ui, rect, corners);
         }
         let at = rect.center() - galley.size() / 2.0;
@@ -1695,7 +1711,7 @@ pub fn pill_sized(
         Pill::Filled => Color32::from_rgb(0x0f, 0x0f, 0x0f),
         Pill::Tonal | Pill::Plain => PALETTE.button,
         Pill::Outline(color) | Pill::Ringed(color) => color,
-        Pill::Link => PALETTE.switch,
+        Pill::Link => PALETTE.switch(),
     };
     let galley = ui
         .painter()
@@ -1714,7 +1730,7 @@ pub fn pill_sized(
         // gives a little while it is held down: its shape only, its words
         // stay.
         let lit = lit(ui, &response);
-        let radius = CornerRadius::same(if premium() { 10 } else { 18 });
+        let radius = CornerRadius::same(control_radius());
         let shape = crate::motion::scaled(rect, held(ui, &response, 0.03));
         match style {
             // A main button that cannot be pressed yet is grey.
@@ -1763,7 +1779,7 @@ pub fn pill_sized(
                     ui.painter().rect_filled(
                         shape,
                         radius,
-                        PALETTE.switch.gamma_multiply(0.1 * lit),
+                        PALETTE.switch().gamma_multiply(0.1 * lit),
                     );
                 }
             }
@@ -1792,7 +1808,7 @@ pub fn pill_sized(
         }
         let at = egui::pos2(x, rect.center().y - galley.size().y / 2.0);
         ui.painter().galley(at, galley, color);
-        if premium() && response.has_focus() {
+        if response.has_focus() {
             focus_ring(ui, rect, radius);
         }
     }
@@ -1834,12 +1850,12 @@ pub fn pointing_or_not(ui: &egui::Ui, response: &Response, enabled: bool) {
     ui.ctx().set_cursor_icon(icon);
 }
 
-/// Premium's mark of the focused control: a 1 point line in the accent.
-fn focus_ring(ui: &egui::Ui, rect: Rect, corners: CornerRadius) {
+/// Keep keyboard focus visible on both light and dark controls.
+pub fn focus_ring(ui: &egui::Ui, rect: Rect, corners: CornerRadius) {
     ui.painter().rect_stroke(
         rect,
         corners,
-        Stroke::new(1.0, PALETTE.accent),
+        Stroke::new(1.0, PALETTE.accent()),
         egui::StrokeKind::Inside,
     );
 }
@@ -1850,7 +1866,12 @@ fn focus_ring(ui: &egui::Ui, rect: Rect, corners: CornerRadius) {
 /// for screen readers. Takes 36×20.
 pub fn toggle(ui: &mut egui::Ui, on: bool, name: &str) -> Response {
     if dynamic() {
-        return crate::dynamic::toggle(ui, on, name);
+        let response = crate::dynamic::toggle(ui, on, name);
+        pointing(ui, &response);
+        if response.has_focus() {
+            focus_ring(ui, response.rect.expand(3.0), CornerRadius::same(13));
+        }
+        return response;
     }
     let (rect, response) = ui.allocate_exact_size(egui::vec2(36.0, 20.0), Sense::click());
     response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Checkbox, true, on, name));
@@ -1859,7 +1880,7 @@ pub fn toggle(ui: &mut egui::Ui, on: bool, name: &str) -> Response {
         let t = ui.ctx().animate_bool_with_time(response.id, on, 0.08);
         let bar = Rect::from_center_size(rect.center(), egui::vec2(36.0, 14.0));
         let (knob, track) = if on {
-            (PALETTE.switch, PALETTE.switch.gamma_multiply(0.3))
+            (PALETTE.switch(), PALETTE.switch().gamma_multiply(0.3))
         } else {
             (PALETTE.quiet, Color32::from_white_alpha(77))
         };
@@ -1872,6 +1893,9 @@ pub fn toggle(ui: &mut egui::Ui, on: bool, name: &str) -> Response {
             Color32::from_black_alpha(60),
         );
         ui.painter().circle_filled(centre, 10.0, knob);
+        if response.has_focus() {
+            focus_ring(ui, rect.expand(3.0), CornerRadius::same(13));
+        }
     }
     response
 }

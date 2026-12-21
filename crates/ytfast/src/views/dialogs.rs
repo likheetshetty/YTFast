@@ -387,7 +387,7 @@ fn update_window(app: &App, ui: &mut egui::Ui) -> bool {
                         bar.min,
                         egui::vec2(bar.width() * part, bar.height()),
                     );
-                    ui.painter().rect_filled(done, corners, PALETTE.switch);
+                    ui.painter().rect_filled(done, corners, PALETTE.switch());
                     ui.add_space(6.0);
                     if total > 0 {
                         let megabytes = |bytes: u64| bytes as f64 / 1_000_000.0;
@@ -411,7 +411,7 @@ fn update_window(app: &App, ui: &mut egui::Ui) -> bool {
                 }
                 State::Restarting => {
                     ui.horizontal(|ui| {
-                        ui.add(egui::Spinner::new().size(16.0).color(PALETTE.switch));
+                        ui.add(egui::Spinner::new().size(16.0).color(PALETTE.switch()));
                         ui.add_space(8.0);
                         theme::label(
                             ui,
@@ -561,8 +561,8 @@ fn field(ui: &mut egui::Ui, label: &str, text: &mut String, lines: bool, first: 
         vec2(width, 19.6 * shown_rows),
     );
     let mut field_ui = ui.new_child(egui::UiBuilder::new().max_rect(input));
-    field_ui.visuals_mut().text_cursor.stroke.color = PALETTE.switch;
-    field_ui.visuals_mut().selection.bg_fill = PALETTE.switch.gamma_multiply(0.4);
+    field_ui.visuals_mut().text_cursor.stroke.color = PALETTE.switch();
+    field_ui.visuals_mut().selection.bg_fill = PALETTE.switch().gamma_multiply(0.4);
     let edit = if lines {
         egui::TextEdit::multiline(text).desired_rows(1)
     } else {
@@ -588,7 +588,7 @@ fn field(ui: &mut egui::Ui, label: &str, text: &mut String, lines: bool, first: 
     let size = 14.0 - 2.0 * risen;
     let y = input.top() + (2.0 - 20.0) * risen;
     let color = if risen > 0.0 && focused {
-        PALETTE.switch
+        PALETTE.switch()
     } else if risen > 0.0 {
         PALETTE.dim
     } else {
@@ -602,7 +602,7 @@ fn field(ui: &mut egui::Ui, label: &str, text: &mut String, lines: bool, first: 
         color,
     );
     let (line, thick) = if focused {
-        (PALETTE.switch, 2.0)
+        (PALETTE.switch(), 2.0)
     } else {
         (PALETTE.thumb, 1.0)
     };
@@ -878,7 +878,7 @@ fn not_again(ui: &mut egui::Ui, ticked: bool) -> egui::Response {
         ui.painter().rect_stroke(
             square.expand(3.0),
             egui::CornerRadius::same(5),
-            egui::Stroke::new(1.0, PALETTE.accent),
+            egui::Stroke::new(1.0, PALETTE.accent()),
             egui::StrokeKind::Outside,
         );
     }

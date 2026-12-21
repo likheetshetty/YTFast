@@ -50,12 +50,12 @@ pub fn show(app: &App, ui: &mut egui::Ui) {
         .animate_bool_with_time(egui::Id::new("guide-solid"), solid, 0.2);
     let refine = theme::apple_refine();
     let fill = if mini {
-        PALETTE.window.gamma_multiply(shown)
+        PALETTE.window().gamma_multiply(shown)
     } else if theme::premium() || refine {
         // Premium: see-through, one background behind the menu and page.
         egui::Color32::TRANSPARENT
     } else {
-        PALETTE.window
+        PALETTE.window()
     };
     egui::Panel::left(if mini { "guide-mini" } else { "guide" })
         .exact_size(width(app))
@@ -176,27 +176,14 @@ fn entry_fill(ui: &egui::Ui, rect: Rect, lit: bool, hovered: bool) {
 
 /// The corners and colour of an entry's fill, if it has one.
 fn entry_style(lit: bool, hovered: bool) -> Option<(CornerRadius, egui::Color32)> {
-    // Glassy Blur and Darky: white@0.15 for the page showing, white@0.10
-    // under the pointer, corners 12 (colours and corners: the entry is
-    // where and as large as in every look).
-    if theme::glassy() {
-        let fill = if lit {
-            egui::Color32::from_white_alpha(38)
-        } else if hovered {
-            egui::Color32::from_white_alpha(26)
-        } else {
-            return None;
-        };
-        return Some((CornerRadius::same(12), fill));
-    }
     let fill = if lit {
-        PALETTE.surface
-    } else if hovered {
         PALETTE.surface_hover
+    } else if hovered {
+        PALETTE.surface
     } else {
         return None;
     };
-    Some((CornerRadius::same(8), fill))
+    Some((CornerRadius::same(theme::control_radius()), fill))
 }
 
 /// Where the look moves, the fill of the page showing is one shape that
@@ -239,7 +226,7 @@ fn paint_glide(ui: &egui::Ui, slot: egui::layers::ShapeIdx, lit: Option<Rect>, w
 /// Whether an entry takes the fill under the pointer: also when the
 /// keyboard is on it, in the Premium theme.
 fn lit_by(response: &egui::Response) -> bool {
-    response.hovered() || (theme::premium() && response.has_focus())
+    response.hovered() || (response.has_focus())
 }
 
 /// Whether `route` is the page showing (not hidden by the player page).
@@ -281,14 +268,24 @@ fn nav_item(
         Vec2::splat(24.0),
     );
     let icon = if lit { icons.1 } else { icons.0 };
-    theme::paint_icon(ui, icon, icon_rect, 24.0, PALETTE.text);
-    // 16/400, and 500 for the page showing (Premium: the others quieter).
+    theme::paint_icon(
+        ui,
+        icon,
+        icon_rect,
+        24.0,
+        if lit { PALETTE.text } else { PALETTE.secondary },
+    );
+    if lit {
+        let marker = Rect::from_center_size(pos2(rect.left() + 2., rect.center().y), vec2(3., 20.));
+        ui.painter().rect_filled(marker, 2, PALETTE.accent());
+    }
+    // Keep the current destination prominent across all backgrounds.
     let font = if lit {
         theme::medium(16.0)
     } else {
         theme::regular(16.0)
     };
-    let color = if theme::premium() && !lit {
+    let color = if !lit {
         PALETTE.secondary
     } else {
         PALETTE.text
@@ -334,7 +331,17 @@ fn mini_item(
         Vec2::splat(24.0),
     );
     let icon = if lit { icons.1 } else { icons.0 };
-    theme::paint_icon(ui, icon, icon_rect, 24.0, PALETTE.text);
+    theme::paint_icon(
+        ui,
+        icon,
+        icon_rect,
+        24.0,
+        if lit { PALETTE.text } else { PALETTE.secondary },
+    );
+    if lit {
+        let marker = Rect::from_center_size(pos2(rect.left() + 2., rect.center().y), vec2(3., 20.));
+        ui.painter().rect_filled(marker, 2, PALETTE.accent());
+    }
     ui.painter().text(
         pos2(rect.center().x, rect.top() + 47.0),
         Align2::CENTER_CENTER,
@@ -364,7 +371,7 @@ fn new_playlist(app: &App, ui: &mut egui::Ui) {
     } else {
         PALETTE.surface
     };
-    let corners = if theme::premium() { 10 } else { 18 };
+    let corners = theme::control_radius();
     ui.painter()
         .rect_filled(rect, CornerRadius::same(corners), fill);
     // YouTube's tonal button: its icon 24 with 6 after it, words 14/500
@@ -447,7 +454,7 @@ fn playlist_item(app: &App, ui: &mut egui::Ui, card: &Card, route: Route) {
         ui,
         rect,
         showing(app, &route),
-        hovered || (theme::premium() && response.has_focus()),
+        hovered || response.has_focus(),
     );
     // Under the pointer, a white disc 24 with a play icon 16 at the right
     // (16 in), and the words stop 50 from the right.
@@ -487,7 +494,24 @@ fn playlist_item(app: &App, ui: &mut egui::Ui, card: &Card, route: Route) {
             ));
         }
     }
-    let inset = 16.0;
+    let art = Rect::from_center_size(pos2(rect.left() + 28., rect.center().y), Vec2::splat(36.));
+    if route == Route::Liked {
+        ui.painter()
+            .rect_filled(art, 8, PALETTE.accent().gamma_multiply(0.24));
+        theme::paint_icon(ui, Icon::ThumbsUpFilled, art, 19., PALETTE.text);
+    } else if card.thumbnail.is_some() {
+        widgets::cover_filled(app, ui, art, card.thumbnail.as_ref(), CornerRadius::same(8));
+    } else {
+        ui.painter().rect_filled(art, 8, PALETTE.surface);
+        ui.painter().text(
+            art.center(),
+            Align2::CENTER_CENTER,
+            title.chars().next().unwrap_or('♪'),
+            theme::bold(16.),
+            PALETTE.text,
+        );
+    }
+    let inset = 56.0;
     let left = rect.left() + inset;
     let width = rect.width() - inset - if hovered { 50.0 } else { 16.0 };
     // Its name 14/500 on an 18 line at 10.5, 3 under it the line under,

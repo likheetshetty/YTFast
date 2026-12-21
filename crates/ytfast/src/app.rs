@@ -63,6 +63,9 @@ pub struct Settings {
     /// saying YouTube Music, so a build without these looks still reads
     /// the settings. Set when saved; read by [`Settings::loaded`].
     pub store_look: Option<String>,
+    /// Only validated values, never the stylesheet or its path.
+    pub imported_style: Option<crate::import_theme::Style>,
+    pub use_import: bool,
     /// Download new versions in the background and install them on a
     /// restart (`update`).
     pub auto_update: bool,
@@ -138,6 +141,8 @@ impl Default for Settings {
             moving_background: true,
             dynamic_background: false,
             store_look: None,
+            imported_style: None,
+            use_import: false,
             auto_update: true,
             skip_disliked: true,
             confirm_close: true,
@@ -608,6 +613,8 @@ pub enum Action {
     Toggle(Setting),
     /// Wear another look (Settings, Theme).
     SetTheme(crate::theme::Theme),
+    ImportStyle(crate::import_theme::Style),
+    UseImport(bool),
     /// Look for a new version now (Settings).
     CheckForUpdates,
     /// Download the new version found (when installs are not automatic).
@@ -4727,6 +4734,16 @@ impl App {
                 self.dialog_fresh.set(true);
             }
             Action::SetTheme(theme) => self.settings.theme = theme,
+            Action::ImportStyle(style) => {
+                self.settings.imported_style = Some(style);
+                self.settings.use_import = true;
+                self.styled = None;
+                self.notify("Theme applied");
+            }
+            Action::UseImport(on) => {
+                self.settings.use_import = on;
+                self.styled = None;
+            }
             Action::OpenDialog(dialog) => {
                 *self.dialog.get_mut() = Some(dialog);
                 self.dialog_fresh.set(true);
@@ -5830,12 +5847,18 @@ impl eframe::App for App {
         let ctx = ui.ctx().clone();
         // The look chosen in Settings: egui's own colours follow it.
         crate::theme::set(self.settings.theme);
+        let custom = self
+            .settings
+            .imported_style
+            .filter(|_| self.settings.use_import);
+        crate::import_theme::set(custom);
         if self.styled != Some(self.settings.theme) {
             crate::theme::restyle(&ctx);
             self.styled = Some(self.settings.theme);
             // Dynamic Background sets everything in Inter, the Better
             // Lyrics looks in SF Pro.
-            self.script_fonts.set_face(self.settings.theme.face());
+            self.script_fonts
+                .set_face(custom.unwrap_or_default().font(self.settings.theme.face()));
         }
         // A freshly installed version is up, its window drawn.
         self.acknowledge_update();
@@ -13157,6 +13180,33 @@ mod tests {
         w.settle();
         assert_eq!(w.h.app.settings.theme, Theme::DynamicBackground);
         assert!(w.shows("Moving background"));
+        crate::theme::set(Theme::YouTubeMusic);
+    }
+
+    #[test]
+    fn paste_apply_and_disable_an_import_without_changing_the_base_theme() {
+        use crate::theme::Theme;
+        let mut w = Window::new(Theme::Premium);
+        w.h.act(Action::Navigate(Route::Settings));
+        w.settle();
+        let button = w.find("Import theme", 0);
+        w.click(button.center());
+        w.settle();
+        w.frame(vec![egui::Event::Paste(
+            ":root {--accent:#80ccff;--blyrics-font-size:3rem;}".into(),
+        )]);
+        w.settle();
+        let apply = w.find("Apply style", 0);
+        w.click(apply.center());
+        w.settle();
+        assert!(w.h.app.settings.use_import);
+        assert_eq!(w.h.app.settings.imported_style.unwrap().size, Some(30));
+        let toggle = w.find("Use imported style", 0);
+        w.click(toggle.center());
+        w.settle();
+        assert!(!w.h.app.settings.use_import);
+        assert_eq!(w.h.app.settings.theme, Theme::Premium);
+        assert!(w.h.app.settings.imported_style.is_some());
         crate::theme::set(Theme::YouTubeMusic);
     }
 

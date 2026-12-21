@@ -200,7 +200,7 @@ fn genres(ui: &mut egui::Ui, genres: &[(String, f64)]) {
     let name_width = 132.0;
     let number_width = 48.0;
     let fill = if theme::premium() {
-        PALETTE.accent
+        PALETTE.accent()
     } else {
         PALETTE.text
     };

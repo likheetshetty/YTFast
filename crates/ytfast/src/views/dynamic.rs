@@ -11,25 +11,6 @@ use crate::app::{Action, App};
 use crate::dynamic;
 use crate::lyrics::Lyrics;
 use crate::theme::{self, Icon, PALETTE};
-use crate::views::widgets::Row;
-
-/// The theme's song rows: the same sizes and places as YouTube Music's (so
-/// nothing moves when the look changes), covers r 4 and no hairlines
-/// between rows.
-pub fn row(row: Row) -> Row {
-    if row == Row::LIST || row == Row::PLAYLIST || row == Row::QUEUE {
-        Row {
-            corner: 4,
-            line: false,
-            ..row
-        }
-    } else if row == Row::SHELF || row == Row::SEARCH_ONLY {
-        Row { line: false, ..row }
-    } else {
-        row
-    }
-}
-
 /// A cover's corners by its width: cards and large covers 20
 /// (`--radius-art-lg`), middling ones 12, small ones 4; artists round.
 pub fn cover_radius(width: f32, round: bool) -> CornerRadius {
@@ -48,8 +29,7 @@ pub fn cover_radius(width: f32, round: bool) -> CornerRadius {
 /// playlist playing): black at 50% fading to nothing 80% down
 /// (`linear-gradient(rgba(0,0,0,.5), transparent 80%)`), its top corners
 /// rounded as the cover's are, so nothing shows past them.
-pub fn card_shade(ui: &egui::Ui, art: Rect, shade: f32) {
-    let radius = f32::from(dynamic::RADIUS_ART_LG).min(art.width() / 2.0);
+pub fn card_shade(ui: &egui::Ui, art: Rect, shade: f32, radius: f32) {
     let bottom = art.top() + art.height() * 0.8;
     let dark = |y: f32| {
         let left = 1.0 - ((y - art.top()) / (bottom - art.top())).clamp(0.0, 1.0);
@@ -337,7 +317,8 @@ pub(super) fn lines(app: &App, ui: &mut egui::Ui, lyrics: &Lyrics, video_id: &st
         let origin = ui.min_rect().top();
         ui.add_space(20.0);
         let width = (ui.available_width() - 24.0).max(0.0);
-        let size = (width / 11.25).clamp(24.0, 40.0);
+        let size = crate::import_theme::lyric_size((width / 11.25).clamp(24.0, 40.0))
+            .min((width / 7.7).max(24.));
         let font = fastframe_fonts::Weight::SemiBold.font_id(size);
         let small = fastframe_fonts::Weight::Medium.font_id((size * 0.5).clamp(14.0, 20.0));
         let feather = size * if lyrics.timed_words { 0.5 } else { 0.9 };
@@ -404,7 +385,7 @@ pub(super) fn lines(app: &App, ui: &mut egui::Ui, lyrics: &Lyrics, video_id: &st
                         if current == Some(i) && !line.words.is_empty() && blur < 0.02 =>
                     {
                         let white = |share: f32| {
-                            Color32::from_white_alpha((share.clamp(0.0, 1.0) * 255.0) as u8)
+                            crate::import_theme::lyric_color().gamma_multiply(share.clamp(0., 1.))
                         };
                         let lit = super::lyric_lines::sung(
                             &galley,
@@ -462,7 +443,7 @@ fn soft_text(
     blur: f32,
 ) {
     let painter = ui.painter();
-    let white = |share: f32| Color32::from_white_alpha((share.clamp(0.0, 1.0) * 255.0) as u8);
+    let white = |share: f32| crate::import_theme::lyric_color().gamma_multiply(share.clamp(0., 1.));
     if blur < 0.02 {
         painter.galley_with_override_text_color(at, galley.clone(), white(bright));
         return;
@@ -485,9 +466,10 @@ fn soft_text(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::views::widgets::Row;
 
     /// The theme's rows are YouTube Music's sizes in the theme's own look
-    /// (covers r 4, no hairlines), so nothing moves when the look changes.
+    /// (covers r 8, no hairlines), so nothing moves when the look changes.
     #[test]
     fn rows_keep_their_places_in_the_themes_look() {
         crate::theme::set(crate::theme::Theme::DynamicBackground);
@@ -514,9 +496,9 @@ mod tests {
             assert_eq!(themed.themed(), themed);
         }
         assert!(!Row::QUEUE.themed().line && !Row::SHELF.themed().line);
-        assert_eq!(Row::LIST.themed().corner, 4);
+        assert_eq!(Row::LIST.themed().corner, 8);
         crate::theme::set(crate::theme::Theme::YouTubeMusic);
-        assert_eq!(Row::LIST.themed(), Row::LIST);
+        assert_eq!(Row::LIST.themed().corner, 8);
     }
 
     #[test]

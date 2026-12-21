@@ -49,6 +49,7 @@ fn contents(app: &App, ui: &mut egui::Ui) {
 
     heading(ui, "Appearance");
     looks(app, ui);
+    importer(app, ui);
 
     section(ui, "Playback");
     switch(
@@ -235,25 +236,267 @@ fn switch(app: &App, ui: &mut egui::Ui, title: &str, about: &str, on: bool, whic
     });
 }
 
-/// The looks, as three buttons in a row, the one worn lit (each named for
-/// screen readers, so the demo can choose one by name); under them, in one
-/// line, what the look worn is, or for Dynamic Background its own switch
-/// (its colours moving). The line is as tall in every look, so nothing
-/// under it moves when the look changes.
+/// A drop is read off the window thread. Preview before replacing a saved look.
+fn importer(app: &App, ui: &mut egui::Ui) {
+    use crate::import_theme::{LIMIT, Style, parse};
+    type Result = std::result::Result<Style, &'static str>;
+    let id = ui.id().with("import-style");
+    let pending = id.with("pending");
+    let busy = id.with("busy");
+    let mut open = ui.data(|d| d.get_temp::<bool>(id)).unwrap_or_default();
+    if let Some(style) = app.settings.imported_style {
+        row(ui, |ui| {
+            ui.vertical(|ui| {
+                ui.set_max_width((ui.available_width() - 60.).max(0.));
+                theme::label(ui, "Use imported style", theme::medium(15.5), PALETTE.text);
+                text(ui, &style.summary());
+            });
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if theme::toggle(ui, app.settings.use_import, "Use imported style").clicked() {
+                    app.act(Action::UseImport(!app.settings.use_import));
+                }
+            });
+        });
+    }
+    let mut loading = ui.data(|d| d.get_temp::<bool>(busy)).unwrap_or_default();
+    if !loading
+        && let Some(path) = ui.input(|i| {
+            i.raw
+                .dropped_files
+                .first()
+                .map(|file| file.path().to_owned())
+        })
+    {
+        loading = true;
+        open = true;
+        let ctx = ui.ctx().clone();
+        ui.data_mut(|d| {
+            d.insert_temp(busy, true);
+            d.remove::<Result>(pending);
+            d.remove::<String>(id.with("source"));
+        });
+        std::thread::spawn(move || {
+            use std::io::Read;
+            let result = (|| {
+                let ext = path
+                    .extension()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or_default()
+                    .to_ascii_lowercase();
+                if !matches!(ext.as_str(), "css" | "rics") {
+                    return Err("Choose a .rics or .css file.");
+                }
+                if !path.is_file() {
+                    return Err("Choose a regular theme file.");
+                }
+                let file = std::fs::File::open(path).map_err(|_| "Could not open the theme.")?;
+                let mut source = String::new();
+                file.take(LIMIT as u64 + 1)
+                    .read_to_string(&mut source)
+                    .map_err(|_| "Expected a UTF-8 theme file.")?;
+                parse(&source)
+            })();
+            ctx.data_mut(|d| {
+                d.insert_temp(pending, result);
+                d.insert_temp(busy, false);
+            });
+            ctx.request_repaint();
+        });
+    }
+    let opening = !open && theme::pill_button(ui, "Import theme", false).clicked();
+    if opening {
+        open = true;
+    }
+    if open {
+        text(
+            ui,
+            "Drop a .rics or .css file here or paste its contents below. Supported values override the current look. Layout rules and external files are ignored.",
+        );
+        let input = id.with("source");
+        let mut source = ui
+            .data_mut(|d| d.remove_temp::<String>(input))
+            .unwrap_or_default();
+        // Keep pasted stylesheets out of the editor layout and undo history.
+        let pasted = if ui.memory(|m| m.has_focus(input)) {
+            ui.input_mut(|i| {
+                let index = i
+                    .events
+                    .iter()
+                    .position(|event| matches!(event, egui::Event::Paste(_)))?;
+                if let egui::Event::Paste(styles) = i.events.remove(index) {
+                    Some(styles)
+                } else {
+                    None
+                }
+            })
+        } else {
+            None
+        };
+        if let Some(styles) = pasted {
+            source.clear();
+            let result = parse(&styles);
+            ui.data_mut(|d| d.insert_temp(pending, result));
+        }
+        let edit = ui.add_enabled(
+            !loading,
+            egui::TextEdit::multiline(&mut source)
+                .id(input)
+                .desired_rows(3)
+                .desired_width(f32::INFINITY)
+                .char_limit(LIMIT + 1)
+                .hint_text("Paste Better Lyrics styles"),
+        );
+        if opening {
+            edit.request_focus();
+        }
+        if edit.changed() {
+            let result = parse(&source);
+            if source.len() > 4096 {
+                source.clear();
+            }
+            ui.data_mut(|d| d.insert_temp(pending, result));
+        }
+        let result = ui.data(|d| d.get_temp::<Result>(pending));
+        if loading {
+            text(ui, "Reading theme…");
+        } else if let Some(result) = result {
+            match result {
+                Ok(style) => text(ui, &format!("Recognized {}", style.summary())),
+                Err(message) => text(ui, message),
+            }
+        }
+        ui.horizontal(|ui| {
+            if !loading
+                && let Some(Ok(style)) = result
+                && theme::pill_button(ui, "Apply style", true).clicked()
+            {
+                app.act(Action::ImportStyle(style));
+                open = false;
+            }
+            if theme::pill_button(ui, "Cancel", false).clicked() {
+                open = false;
+            }
+        });
+        ui.data_mut(|d| {
+            if open {
+                d.insert_temp(input, source);
+            } else {
+                d.remove::<Result>(pending);
+            }
+        });
+    }
+    ui.data_mut(|d| d.insert_temp(id, open));
+}
+
+/// A small sample of the player on each surface. Artwork colours here
+/// are illustrative so a paused or empty queue still shows the choices.
+fn look_button(ui: &mut egui::Ui, choice: Theme, selected: bool, width: f32) -> egui::Response {
+    use egui::Color32 as Color;
+    let name = choice.words().0;
+    let (rect, response) = ui.allocate_exact_size(vec2(width, 54.0), Sense::click());
+    response
+        .widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Button, true, selected, name));
+    theme::pointing(ui, &response);
+    let painter = ui.painter();
+    let fill = crate::dynamic::lerp(
+        PALETTE.surface,
+        PALETTE.surface_hover,
+        theme::lit(ui, &response),
+    );
+    painter.rect_filled(rect, 12, fill);
+    if selected {
+        painter.rect_stroke(
+            rect,
+            12,
+            egui::Stroke::new(1.5, PALETTE.text),
+            egui::StrokeKind::Inside,
+        );
+    }
+    if response.has_focus() {
+        theme::focus_ring(ui, rect.expand(3.0), egui::CornerRadius::same(14));
+    }
+    let (base, art, progress) = match choice {
+        Theme::YouTubeMusic => (0x212121, 0xbcbcbc, 0xff0033),
+        Theme::Premium => (0x121215, 0xff9176, 0xfa2d48),
+        Theme::DynamicBackground => (0x254957, 0x65cebd, 0xffffff),
+        Theme::AppleMusicRefine => (0x582e46, 0xf58996, 0xffffff),
+        Theme::GlassyBlur => (0x473d74, 0xbcaaff, 0xffffff),
+        Theme::Darky => (0x030303, 0x777777, 0xffffff),
+    };
+    let rgb = |v: u32| Color::from_rgb((v >> 16) as u8, (v >> 8) as u8, v as u8);
+    let sample = Rect::from_min_size(rect.min + vec2(9.0, 9.0), vec2(36.0, 36.0));
+    painter.rect_filled(sample, 8, rgb(base));
+    painter.rect_stroke(
+        sample,
+        8,
+        egui::Stroke::new(1.0, Color::from_white_alpha(40)),
+        egui::StrokeKind::Inside,
+    );
+    let bar = |x, y, w, h, r, c| {
+        painter.rect_filled(
+            Rect::from_min_size(sample.min + vec2(x, y), vec2(w, h)),
+            r,
+            c,
+        );
+    };
+    bar(6., 6., 14., 14., 4u8, rgb(art));
+    bar(23., 9., 8., 2., 1, Color::WHITE);
+    bar(23., 14., 6., 2., 1, Color::from_white_alpha(140));
+    bar(6., 26., 24., 2., 1, Color::from_white_alpha(90));
+    bar(6., 26., 14., 2., 1, rgb(progress));
+    painter.text(
+        pos2(rect.left() + 55., rect.center().y),
+        egui::Align2::LEFT_CENTER,
+        name,
+        theme::medium(14.),
+        PALETTE.text,
+    );
+    if selected {
+        let check =
+            Rect::from_center_size(pos2(rect.right() - 18., rect.center().y), vec2(18., 18.));
+        theme::paint_icon(ui, theme::Icon::Check, check, 18., PALETTE.text);
+    }
+    response
+}
+
+/// Reserve space for the check even in the widest font. The first
+/// three names differ considerably in length.
+fn look_columns(width: f32) -> usize {
+    if width >= 632.0 {
+        3
+    } else if width >= 504.0 {
+        2
+    } else {
+        1
+    }
+}
+
+fn look_width(available: f32, count: usize, index: usize) -> f32 {
+    let equal = (available + 8.0) / count as f32 - 8.0;
+    if count == 3 {
+        equal + [-4.0, -40.0, 44.0][index]
+    } else {
+        equal
+    }
+}
+
 fn looks(app: &App, ui: &mut egui::Ui) {
     let worn = app.settings.theme;
     row(ui, |ui| {
         ui.vertical(|ui| {
-            // YTFast's own three, then Better Lyrics' two, a row each.
-            for (row, looks) in Theme::OFFERED.chunks(3).enumerate() {
+            let available = ui.available_width();
+            let columns = look_columns(available);
+            for (row, looks) in Theme::OFFERED.chunks(columns).enumerate() {
                 if row > 0 {
-                    ui.add_space(12.0);
+                    ui.add_space(8.0);
                 }
                 ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 12.0;
-                    for &choice in looks {
-                        let (name, _) = choice.words();
-                        if theme::chip(ui, name, choice == worn, 36.0).clicked() && choice != worn {
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    for (index, &choice) in looks.iter().enumerate() {
+                        let width = look_width(available, looks.len(), index);
+                        if look_button(ui, choice, choice == worn, width).clicked()
+                            && choice != worn
+                        {
                             app.act(Action::SetTheme(choice));
                         }
                     }
@@ -636,6 +879,23 @@ fn updates(app: &App, ui: &mut egui::Ui) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn theme_picker_leaves_room_for_the_selection_mark() {
+        for available in [320., 503., 504., 631., 632., 640.] {
+            for row in Theme::OFFERED.chunks(look_columns(available)) {
+                let mut used = 8. * (row.len() - 1) as f32;
+                for (i, choice) in row.iter().enumerate() {
+                    let width = look_width(available, row.len(), i);
+                    used += width;
+                    for inter in [false, true] {
+                        assert_eq!(lines(choice.words().0, 14., width - 88., inter, 1.5), 1);
+                    }
+                }
+                assert!((available - used).abs() < 0.01);
+            }
+        }
+    }
 
     /// How many lines words take, `size` big in `width`, in Roboto or in
     /// Dynamic Background's Inter, on a screen of `pixels_per_point`.

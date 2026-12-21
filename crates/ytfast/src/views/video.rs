@@ -92,7 +92,7 @@ pub fn switch(app: &App, ui: &egui::Ui, row: Rect) {
             ui.painter().rect_stroke(
                 rect,
                 corners,
-                egui::Stroke::new(1.0, PALETTE.accent),
+                egui::Stroke::new(1.0, PALETTE.accent()),
                 egui::StrokeKind::Inside,
             );
         }

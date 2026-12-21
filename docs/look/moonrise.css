@@ -1,0 +1,10 @@
+/* Moonrise. A small local example for Settings > Appearance > Import theme. */
+:root {
+  --accent: #80d9c5;
+  --background: #0d1922;
+  --blyrics-font-family: Inter;
+  --blyrics-font-size: 3.6rem;
+  --blyrics-lyric-active-color: #bcf5e9;
+  --button-radius: 10px;
+  --yt-img-border-radius: 14px;
+}

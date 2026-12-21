@@ -491,14 +491,7 @@ fn tabs(app: &App, ui: &mut egui::Ui, entry: &Entry) {
         egui::Stroke::new(1.0, PALETTE.outline),
     );
     let no_lyrics = matches!(app.lyrics.get(&entry.track.video_id), Some(State::Missing));
-    let (others, off) = if theme::dynamic() {
-        (PALETTE.text, Color32::from_white_alpha(64))
-    } else {
-        (
-            Color32::from_white_alpha(143),
-            Color32::from_white_alpha(77),
-        )
-    };
+    let (others, off) = (PALETTE.secondary, PALETTE.faint);
     let mut x = bar.left();
     let mut line = None;
     for (tab, name) in [
@@ -530,6 +523,18 @@ fn tabs(app: &App, ui: &mut egui::Ui, entry: &Entry) {
         response.widget_info(|| {
             egui::WidgetInfo::selected(egui::WidgetType::Button, enabled, chosen, name)
         });
+        let tile = rect.shrink2(vec2(2., 6.));
+        if chosen || response.hovered() || response.has_focus() {
+            ui.painter().rect_filled(
+                tile,
+                theme::control_radius(),
+                if chosen {
+                    PALETTE.surface_hover
+                } else {
+                    PALETTE.surface
+                },
+            );
+        }
         let at = rect.center() - words.size() / 2.0;
         ui.painter()
             .galley_with_override_text_color(at, words, color);
@@ -548,7 +553,7 @@ fn tabs(app: &App, ui: &mut egui::Ui, entry: &Entry) {
         ui.painter().hline(
             left..=right,
             bar.top() + 47.5,
-            egui::Stroke::new(1.0, PALETTE.text),
+            egui::Stroke::new(2.0, PALETTE.accent()),
         );
     }
 }
@@ -654,7 +659,7 @@ fn lines(app: &App, ui: &mut egui::Ui, lyrics: &Lyrics, video_id: &str) {
         // set as YouTube Music sets them (14 on lines 19.6 apart).
         // Premium: larger (32 bold, 26 in less room; plain ones 18 on 27).
         let premium = theme::premium();
-        let (font, gap, line_height) = match (lyrics.synced, premium) {
+        let (mut font, gap, line_height) = match (lyrics.synced, premium) {
             (true, false) => (theme::bold(24.0), 16.0, None),
             (false, false) => (theme::regular(14.0), 0.0, Some(19.6)),
             (true, true) => (
@@ -664,6 +669,9 @@ fn lines(app: &App, ui: &mut egui::Ui, lyrics: &Lyrics, video_id: &str) {
             ),
             (false, true) => (theme::regular(18.0), 10.0, Some(27.0)),
         };
+        if lyrics.synced {
+            font.size = crate::import_theme::lyric_size(font.size).min((width / 7.7).max(24.));
+        }
         // Under a line, smaller: it in Latin letters, and in English.
         let (small, small_height) = match (lyrics.synced, premium) {
             (true, false) => (theme::regular(16.0), None),
@@ -702,7 +710,8 @@ fn lines(app: &App, ui: &mut egui::Ui, lyrics: &Lyrics, video_id: &str) {
                 }
                 _ => 1.0,
             };
-            let shade = |share: f32| Color32::from_white_alpha((share * edge * 255.0) as u8);
+            let shade =
+                |share: f32| crate::import_theme::lyric_color().gamma_multiply(share * edge);
             let color = shade(bright);
             let galley = lyric_lines::layout(ui, text, &font, width, line_height);
             let under: Vec<_> = lyric_lines::under(translated, i)

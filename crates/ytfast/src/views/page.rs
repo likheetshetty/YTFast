@@ -37,8 +37,6 @@ pub struct Look {
     pub above_title: f32,
     /// The space after each shelf but the last.
     pub between: f32,
-    /// The space under a shelf that scrolls sideways ([`carousel_foot`]).
-    pub carousel_foot: f32,
 }
 
 impl Look {
@@ -69,9 +67,8 @@ impl Look {
             rows,
             column: grid.song_column(width),
             column_gap: grid.song_column_gap(),
-            above_title: grid.above_title(),
-            between: grid.between_shelves(),
-            carousel_foot: carousel_foot(),
+            above_title: grid.above_title().min(24.0),
+            between: grid.between_shelves().min(16.0),
         }
     }
 
@@ -87,7 +84,6 @@ impl Look {
         column_gap: 16.0,
         above_title: 32.0,
         between: 24.0,
-        carousel_foot: 0.0,
     };
 }
 
@@ -96,15 +92,6 @@ impl Look {
 /// scroll`; the bar is hidden, its room is not). A Mac's scroll bars take
 /// no room.
 pub(super) const CHROME_SCROLL_BAR: f32 = if cfg!(windows) { 15.0 } else { 0.0 };
-
-/// The space under a page's shelf that scrolls sideways, beyond the 24
-/// after every shelf: the carousel's own margin (`ytmusic-carousel`,
-/// `margin: 16px 0 24px`) and [`CHROME_SCROLL_BAR`]. Measured signed in on
-/// Home, 8 November 2026: a shelf's cards ended 95 above the next title
-/// (15 + 24 + 24 + 32), where YTFast had 56.
-fn carousel_foot() -> f32 {
-    24.0 + CHROME_SCROLL_BAR
-}
 
 /// The space between cards in a grid that wraps (the Library).
 const CARD_GAP: f32 = 24.0;
@@ -532,8 +519,8 @@ pub fn sections(app: &App, ui: &mut egui::Ui, route: &Route, page: &Page, look: 
                 // The chips' 8 and their margin of 6 (`chip-cloud`).
                 14.0
             } else if is_big_buttons(section) {
-                // Explore's buttons: 56 under them.
-                56.0
+                // The next heading supplies the remaining space.
+                20.0
             } else if section.shape == Shape::List {
                 32.0
             } else {
@@ -2243,7 +2230,6 @@ fn section_block(
                         );
                     }
                 });
-                ui.add_space(look.carousel_foot);
             }
             // The Moods & genres page: each section a grid of the same
             // striped buttons, 4 across (5 from a window 1578 wide), 16
@@ -2299,7 +2285,6 @@ fn section_block(
                         widgets::card(app, ui, card, look.card);
                     }
                 });
-                ui.add_space(look.carousel_foot);
             }
             Shape::Grid => {
                 // The Library's grid keeps its words 14 at every width
@@ -2363,7 +2348,6 @@ fn section_block(
                 );
             }
         });
-        ui.add_space(look.carousel_foot);
         return;
     }
     let style = look.rows;

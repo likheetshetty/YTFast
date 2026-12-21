@@ -193,7 +193,8 @@ pub(super) fn lines(app: &App, ui: &mut egui::Ui, lyrics: &Lyrics, video_id: &st
     // The look's size where the panel has room for it (449 wide at 1280,
     // as measured); in a smaller window smaller, so a line stays a few
     // rows of words, not one word a row.
-    let size = style.size.min((ui.available_width() / 7.7).max(24.0));
+    let size =
+        crate::import_theme::lyric_size(style.size).min((ui.available_width() / 7.7).max(24.0));
     let line_height = size * LINE_SPACING;
     let pad_x = size * PAD_EM;
     let id = ui.id().with(("glassy-lyrics", video_id));
@@ -429,7 +430,7 @@ fn sung_line(galley: &Arc<Galley>, words: &[Word], sung: Sung) -> (SungLine, boo
         size,
     } = sung;
     let white = |share: f32| {
-        Color32::from_white_alpha(((share * opacity).clamp(0.0, 1.0) * 255.0).round() as u8)
+        crate::import_theme::lyric_color().gamma_multiply((share * opacity).clamp(0., 1.))
     };
     let feather = size * SCALE * 0.5;
     let (drawn, lit_only) = if by_word {
@@ -553,7 +554,7 @@ fn bold(painter: &Painter, at: Pos2, galley: &Arc<Galley>, alpha: Option<f32>) {
             Some(alpha) => painter.galley_with_override_text_color(
                 at + offset,
                 galley.clone(),
-                Color32::WHITE.gamma_multiply(alpha.clamp(0.0, 1.0)),
+                crate::import_theme::lyric_color().gamma_multiply(alpha.clamp(0.0, 1.0)),
             ),
             None => painter.galley(at + offset, galley.clone(), Color32::WHITE),
         }
@@ -564,7 +565,7 @@ fn bold(painter: &Painter, at: Pos2, galley: &Arc<Galley>, alpha: Option<f32>) {
 /// `blur()`: the text itself and three rings of fainter copies round it
 /// (at 0.7, 1.45 and 2.3 sigma), each ring's share of a Gaussian's.
 fn blurred(painter: &Painter, at: Pos2, galley: &Arc<Galley>, alpha: f32, sigma: f32) {
-    let white = |a: f32| Color32::from_white_alpha((a.clamp(0.0, 1.0) * 255.0).round() as u8);
+    let white = |a: f32| crate::import_theme::lyric_color().gamma_multiply(a.clamp(0., 1.));
     if alpha <= 0.004 {
         return;
     }

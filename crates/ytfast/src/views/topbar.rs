@@ -48,7 +48,7 @@ pub fn show(app: &App, ui: &mut egui::Ui) {
                 // The open menu is solid from the window's top, behind the
                 // logo too (`#guide-wrapper`). (Premium's is see-through.)
                 let corner = Rect::from_min_max(bar.min, pos2(bar.left() + guide, bar.bottom()));
-                ui.painter().rect_filled(corner, 0.0, PALETTE.window);
+                ui.painter().rect_filled(corner, 0.0, PALETTE.window());
             }
             // Once the page scrolls (or the player page is open), the bar
             // turns `#030303` with a white@0.15 line under it, fading over
@@ -70,7 +70,7 @@ pub fn show(app: &App, ui: &mut egui::Ui) {
                 let content = Rect::from_min_max(pos2(left, bar.top()), bar.max);
                 if !premium {
                     ui.painter()
-                        .rect_filled(content, 0.0, PALETTE.window.gamma_multiply(shown));
+                        .rect_filled(content, 0.0, PALETTE.window().gamma_multiply(shown));
                 }
                 ui.painter().hline(
                     bar.x_range(),
@@ -247,7 +247,7 @@ fn update_badge(app: &App, ui: &egui::Ui, rect: Rect, version: &str) {
         pos2(rect.left() + 12.0, rect.center().y - 9.0),
         Vec2::splat(18.0),
     );
-    theme::paint_icon(ui, Icon::NewReleases, mark, 18.0, PALETTE.switch);
+    theme::paint_icon(ui, Icon::NewReleases, mark, 18.0, PALETTE.switch());
     ui.painter().text(
         pos2(mark.right() + 6.0, rect.center().y),
         Align2::LEFT_CENTER,
@@ -448,25 +448,9 @@ fn search_box(app: &App, ui: &mut egui::Ui, rect: Rect) {
     let open = ui
         .data(|d| d.get_temp::<Rect>(ui.id().with("suggest").with("rect")))
         .is_some();
-    // Premium: glass, as its other buttons (white@0.07, more under the
-    // pointer and while typing; solid while the suggestions hang under
-    // it), corners 12, outlined in the accent while typing.
-    let premium = theme::premium();
-    let fill = if premium {
-        if open {
-            PALETTE.menu
-        } else if focused || ui.rect_contains_pointer(rect) {
-            egui::Color32::from_white_alpha(26)
-        } else {
-            egui::Color32::from_white_alpha(18)
-        }
-    } else if focused || open {
-        PALETTE.window
-    } else {
-        PALETTE.field
-    };
-    let round = if premium { 12 } else { 8 };
-    let corners = if open {
+    let floating = theme::dynamic() || theme::apple_refine();
+    let round = theme::control_radius();
+    let corners = if open && !floating {
         CornerRadius {
             nw: round,
             ne: round,
@@ -476,31 +460,25 @@ fn search_box(app: &App, ui: &mut egui::Ui, rect: Rect) {
     } else {
         CornerRadius::same(round)
     };
-    let edge = match (premium, focused) {
-        (true, true) => PALETTE.accent,
-        (true, false) => PALETTE.outline,
-        (false, _) => PALETTE.divider,
-    };
-    // Dynamic Background: white@0.10 and corners 12 always; its
-    // suggestions float apart, below.
-    let (fill, corners) = if theme::dynamic() {
-        (PALETTE.field, CornerRadius::same(12))
+    let fill = if open && !floating {
+        PALETTE.menu
+    } else if focused || ui.rect_contains_pointer(rect) {
+        PALETTE.surface_hover
     } else {
-        (fill, corners)
+        PALETTE.surface
     };
-    if theme::apple_refine() {
-        // Apple Music Refine: a pill of its glass, as its player bar's,
-        // whatever happens (its suggestions float apart, below).
-        crate::better_lyrics::APPLE_REFINE_GLASS.paint(ui.painter(), rect);
+    let edge = if focused {
+        PALETTE.accent()
     } else {
-        ui.painter().rect(
-            rect,
-            corners,
-            fill,
-            egui::Stroke::new(1.0, edge),
-            egui::StrokeKind::Inside,
-        );
-    }
+        PALETTE.outline
+    };
+    ui.painter().rect(
+        rect,
+        corners,
+        fill,
+        egui::Stroke::new(1.0, edge),
+        egui::StrokeKind::Inside,
+    );
     let tint = if focused { PALETTE.text } else { PALETTE.hint };
     let icon = Rect::from_center_size(pos2(rect.left() + 27.0, rect.center().y), Vec2::splat(18.0));
     theme::paint_icon(ui, Icon::Search, icon, 18.0, tint);
@@ -732,7 +710,7 @@ fn suggestions(
             ui.painter().rect_filled(
                 Rect::from_min_size(row.min, vec2(2.0, row.height())),
                 0.0,
-                PALETTE.switch,
+                PALETTE.switch(),
             );
         }
     };
@@ -751,11 +729,7 @@ fn suggestions(
         .fixed_pos(rect.left_bottom() + vec2(0.0, drop))
         .show(ui.ctx(), |ui| {
             // Premium: the menu's colour, its foot rounded 12.
-            let (backing, round) = if theme::premium() {
-                (PALETTE.menu, 12)
-            } else {
-                (PALETTE.window, 8)
-            };
+            let (backing, round) = (PALETTE.menu, theme::control_radius());
             let frame = if refine {
                 Frame::new()
                     .stroke(egui::Stroke::new(1.0, egui::Color32::from_white_alpha(31)))

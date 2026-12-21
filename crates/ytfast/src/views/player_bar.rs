@@ -187,11 +187,11 @@ fn bar_button_with(
     } else {
         PALETTE.faint
     };
-    if theme::premium() && response.has_focus() {
+    if response.has_focus() {
         ui.painter().circle_stroke(
             rect.center(),
             disc / 2.0,
-            egui::Stroke::new(1.0, PALETTE.accent),
+            egui::Stroke::new(1.0, PALETTE.accent()),
         );
     }
     draw(ui, color, scale);
@@ -245,13 +245,15 @@ fn left_group(app: &App, ui: &mut egui::Ui, bar: Rect) -> f32 {
         } else {
             paused
         };
-        let pressed = bar_button_with(ui, spot, 52.0, PALETTE.text, name, |ui, color, scale| {
+        let pressed = bar_button_with(ui, spot, 48.0, PALETTE.ink, name, |ui, color, scale| {
+            ui.painter()
+                .circle_filled(spot.center(), 20.0 * scale, PALETTE.text);
             if turn < 1.0 {
-                let size = 40.0 * scale * motion::mix(1.0, 0.6, turn);
+                let size = 28.0 * scale * motion::mix(1.0, 0.6, turn);
                 theme::paint_icon(ui, Icon::Play, spot, size, color.gamma_multiply(1.0 - turn));
             }
             if turn > 0.0 {
-                let size = 40.0 * scale * motion::mix(0.6, 1.0, turn);
+                let size = 28.0 * scale * motion::mix(0.6, 1.0, turn);
                 theme::paint_icon(ui, Icon::Pause, spot, size, color.gamma_multiply(turn));
             }
         });
@@ -839,16 +841,7 @@ fn progress_line(app: &App, ui: &mut egui::Ui, bar: Rect) {
     // The line's colours are the look's: YouTube Music's red turning pink;
     // the accent in Premium and Dynamic Background; white in Apple Music
     // Refine.
-    let (red, pink) = if theme::premium() || theme::dynamic() {
-        (PALETTE.accent, PALETTE.accent)
-    } else if theme::apple_refine() {
-        (Color32::WHITE, Color32::WHITE)
-    } else {
-        (
-            Color32::from_rgb(0xff, 0x00, 0x33),
-            Color32::from_rgb(0xff, 0x27, 0x91),
-        )
-    };
+    let (red, pink) = (PALETTE.accent(), PALETTE.accent());
     let length = app.shown_length().max(0.0);
     let fraction = if length > 0.0 {
         (app.shown_position() / length).clamp(0.0, 1.0) as f32

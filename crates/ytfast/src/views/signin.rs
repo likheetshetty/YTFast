@@ -83,7 +83,7 @@ fn loading(ui: &mut egui::Ui, progress: &str) {
         let lit = Rect::from_min_size(egui::pos2(left, track.top()), vec2(light, LINE.y));
         ui.painter()
             .with_clip_rect(track)
-            .rect_filled(lit, round, PALETTE.accent);
+            .rect_filled(lit, round, PALETTE.accent());
         theme::repaint_in(ui.ctx(), std::time::Duration::from_millis(33));
         ui.add_space(14.0);
         let width = 420.0_f32.min(ui.available_width() - 32.0).max(0.0);
