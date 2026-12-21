@@ -12935,6 +12935,37 @@ mod tests {
             .collect()
     }
 
+    /// The cover as the window draws it on the player page, in the owner's
+    /// window: Dynamic Background's fills its side of the page (1.19.0 drew
+    /// it at the theme's own 400, which stood small there), and Darky's
+    /// keeps its theme's 400.
+    #[test]
+    fn dynamic_backgrounds_cover_fills_its_side_of_the_player_page() {
+        use crate::theme::Theme;
+        let cover = |theme, size| {
+            let covers: Vec<egui::Rect> = parts_of(theme, "player-upnext", size, false)
+                .into_iter()
+                // The player bar's own button has the same name, and is 40.
+                .filter(|(_, name, rect)| {
+                    matches!(name.as_str(), "Play" | "Pause") && rect.width() > 100.0
+                })
+                .map(|(_, _, rect)| rect)
+                .collect();
+            assert_eq!(covers.len(), 1, "{theme:?}: {covers:?}");
+            covers[0].size()
+        };
+        let owners = egui::vec2(1707.0, 1019.0);
+        for (theme, size, side) in [
+            (Theme::DynamicBackground, owners, 605.5),
+            (Theme::DynamicBackground, egui::vec2(1280.0, 820.0), 408.0),
+            (Theme::Darky, owners, 400.0),
+        ] {
+            let drawn = cover(theme, size);
+            let off = (drawn - egui::Vec2::splat(side)).abs().max_elem();
+            assert!(off < 0.1, "{theme:?} at {size:?}: {drawn:?}");
+        }
+    }
+
     /// Dynamic Background shares the browsing grid. Its player columns
     /// follow Better Lyrics and are measured separately.
     #[test]

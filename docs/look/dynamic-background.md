@@ -56,9 +56,14 @@ its coordinates moved by slow waves.
 - Song rows: YouTube Music's sizes, covers r 4, no lines between rows.
 - An artist's picture at 80%, fading out over its lower 40% into the
   background, across the whole window.
-- The player page: YouTube Music's places (the cover as large as YouTube
-  Music's, at most 800), corners 20 and the theme's shadow, the tabs in
-  white. Lyrics as Better Lyrics sets them in the theme: Inter 40
+- The player page: two columns of one width, as Better Lyrics has them
+  (from 1.19.0; YouTube Music's places before). The cover fills the left
+  column, at most 800: 605 in a window of 1707 by 1019, 408 in one of
+  1280 by 820. The theme's own size is 400, a setting for its user
+  (`$album-art-size`); 1.19.0 drew it at 400 in every window, which stood
+  small in a large one (`now_playing::largest_cover`). Corners 20 and the
+  theme's shadow, the tabs in white. Lyrics as Better Lyrics sets them in
+  the theme: Inter 40
   semibold (smaller in a narrow window), the line being sung white with a
   short glow, the next one half lit, the others at 30% and blurred; the
   pointer lights a line, and scrolling by hand lifts the blur.

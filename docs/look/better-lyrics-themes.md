@@ -499,7 +499,11 @@ still). Measured at 1280:
 
 The Windows preview restores Darky. In signed-out Chrome at 1280 × 820,
 Darky and Dynamic Background both placed a 400-point cover at (300, 206)
-and a 464-point queue at x = 760. The native player uses those measurements.
+and a 464-point queue at x = 760. The native player uses those measurements,
+but from 1.19.1 Dynamic Background's cover fills its column (408 there, 605
+at 1707 × 1019, at most 800): 400 is the theme's default for a setting of
+its user's, and it stood small in the owner's window. Compare a look at the
+owner's window size too, not only at 1280 × 820.
 Darky's icon strip is 30 points high and sits 20 points above the player.
 Full-screen breakpoints, animation and browser filters remain approximate.
 

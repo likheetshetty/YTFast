@@ -217,9 +217,10 @@ pub(super) fn places(window: f32, area: Rect, fullscreen: bool) -> Places {
     }
     if !fullscreen && (theme::darky() || theme::current() == theme::Theme::DynamicBackground) {
         let mut p = places_sharing(window, area, StorePanel::Half);
-        // Centre the 400px cover on the whole column while keeping the switch clear.
+        // Centre the cover on the whole column while keeping the switch clear.
         let extra = p.room.top() - p.switch.top();
-        p.room.max.y -= extra.min((p.room.height() - 400.).max(0.));
+        let size = p.room.width().min(largest_cover());
+        p.room.max.y -= extra.min((p.room.height() - size).max(0.));
         return p;
     }
     let (main, panel) = if fullscreen {
@@ -320,6 +321,15 @@ pub(super) fn cover_in(room: Rect, largest: f32) -> Rect {
     Rect::from_center_size(room.center(), Vec2::splat(side))
 }
 
+/// The widest the cover grows outside full screen: YouTube Music's 800.
+/// Darky keeps its theme's 400. Dynamic Background's theme has 400 too, as
+/// a setting for its user to change (`$album-art-size`); here the cover
+/// fills its side of the page, as 400 stood small in a large window (605
+/// at the owner's 1707 by 1019, 408 at 1280 by 820).
+pub(super) fn largest_cover() -> f32 {
+    if theme::darky() { 400.0 } else { 800.0 }
+}
+
 /// The video in `room`: 16:9, as large as fits, centred.
 pub(super) fn video_in(room: Rect) -> Rect {
     let width = room.width().min(room.height() * 16.0 / 9.0).max(0.0);
@@ -353,10 +363,8 @@ fn picture(app: &App, ui: &egui::Ui, places: &Places, entry: &Entry) {
         f32::INFINITY
     } else if theme::catalog_player() {
         catalog_limit(places.room.width())
-    } else if theme::darky() {
-        400.0
     } else {
-        800.0
+        largest_cover()
     };
     let art = cover_in(places.room, largest);
     let corners = CornerRadius::same(if theme::lucid() {
@@ -1053,20 +1061,55 @@ mod tests {
         theme::set(theme::Theme::YouTubeMusic);
     }
 
+    /// At 1280 by 820 the columns are those measured in the browser. Darky's
+    /// cover is its theme's 400; Dynamic Background's fills its column.
     #[test]
     fn dynamic_and_darky_match_the_browser_player_columns() {
-        for look in [theme::Theme::DynamicBackground, theme::Theme::Darky] {
+        for (look, at, side) in [
+            (theme::Theme::DynamicBackground, pos2(296., 202.), 408.),
+            (theme::Theme::Darky, pos2(300., 206.), 400.),
+        ] {
             theme::set(look);
             let area = Rect::from_min_max(
                 pos2(240., theme::top_bar_height()),
                 pos2(1280., 820. - theme::player_bar_height()),
             );
             let p = places(1280., area, false);
-            let cover = cover_in(p.room, 400.);
-            assert_eq!(cover.min, pos2(300., 206.));
+            let cover = cover_in(p.room, largest_cover());
+            assert_eq!(cover, Rect::from_min_size(at, Vec2::splat(side)));
             assert_eq!(p.panel.left(), 760.);
             assert_eq!(p.panel.width(), 464.);
             assert!(p.switch.bottom() < cover.top());
+        }
+        theme::set(theme::Theme::YouTubeMusic);
+    }
+
+    /// Dynamic Background's cover grows with the window, up to YouTube
+    /// Music's 800, and stays clear of the switch over it and of the panel
+    /// beside it. (At the theme's own 400 it stood small in the owner's
+    /// window, 1707 by 1019.) A low window makes it smaller, never cut.
+    #[test]
+    fn dynamic_backgrounds_cover_grows_with_the_window() {
+        theme::set(theme::Theme::DynamicBackground);
+        for (width, height, side) in [
+            (960.0, 650.0, 264.0),
+            (1280.0, 820.0, 408.0),
+            (1707.0, 1019.0, 605.5),
+            (1707.0, 700.0, 416.0),
+            (2560.0, 1440.0, 800.0),
+        ] {
+            let area = Rect::from_min_max(
+                pos2(240.0, theme::top_bar_height()),
+                pos2(width, height - theme::player_bar_height()),
+            );
+            let p = places(width, area, false);
+            let cover = cover_in(p.room, largest_cover());
+            assert!((cover.width() - side).abs() < 0.01, "{width}: {cover:?}");
+            assert!((cover.width() - cover.height()).abs() < 0.01, "{width}");
+            assert!(area.contains_rect(cover), "{width}");
+            assert!(cover.top() >= p.switch.bottom() + 16.0, "{width}");
+            assert!(cover.right() + 48.0 <= p.panel.left(), "{width}");
+            assert!((cover.center().x - p.switch.center().x).abs() < 0.01);
         }
         theme::set(theme::Theme::YouTubeMusic);
     }

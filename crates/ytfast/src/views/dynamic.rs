@@ -302,9 +302,9 @@ pub fn notice(app: &App, ui: &egui::Ui) {
 }
 
 /// The player page: the background again (it rises over the page without
-/// a seam), the cover at most 400 (corners 20, the theme's shadow) on the
-/// left, and the tabs Up next, Lyrics and Related on the right, with Better
-/// Lyrics' lyrics as the theme sets them.
+/// a seam), the cover (as large as its side of the page, corners 20, the
+/// theme's shadow) on the left, and the tabs Up next, Lyrics and Related on
+/// the right, with Better Lyrics' lyrics as the theme sets them.
 pub fn player_page(app: &App, ui: &mut egui::Ui) {
     let area = ui.max_rect();
     dynamic::paint_again(ui.painter(), area);
@@ -328,13 +328,16 @@ pub fn player_page(app: &App, ui: &mut egui::Ui) {
         return super::glassy::page(app, ui, entry);
     }
 
-    // The same places as every look's: the Song and Video switch at the
-    // top, and under it the cover (as large as YouTube Music's; any in full
-    // screen) or the video in its place, with the theme's corners and
-    // shadow.
+    // The Song and Video switch at the top of the left column, and under it
+    // the cover (as large as the column, any size in full screen) or the
+    // video in its place, with the theme's corners and shadow.
     let places = super::now_playing::places(ui.ctx().content_rect().width(), area, app.fullscreen);
     let panel = places.panel;
-    let largest = if app.fullscreen { f32::INFINITY } else { 400.0 };
+    let largest = if app.fullscreen {
+        f32::INFINITY
+    } else {
+        super::now_playing::largest_cover()
+    };
     let corners = CornerRadius::same(dynamic::RADIUS_ART_LG);
     video::switch(app, ui, places.switch);
     if video::shown(app) {
@@ -813,18 +816,21 @@ mod tests {
 
     #[test]
     fn the_player_page_keeps_cover_and_panel_apart_and_inside() {
+        use super::super::now_playing::{cover_in, largest_cover, places};
+        crate::theme::set(crate::theme::Theme::DynamicBackground);
         for (window, width, height) in [
             (960.0, 720.0, 464.0),
             (1280.0, 1040.0, 684.0),
             (1920.0, 1680.0, 1000.0),
         ] {
             let area = Rect::from_min_size(pos2(240.0, 64.0), vec2(width, height));
-            let places = super::super::now_playing::places(window, area, false);
-            let art = super::super::now_playing::cover_in(places.room, 800.0);
+            let places = places(window, area, false);
+            let art = cover_in(places.room, largest_cover());
             assert!(area.contains_rect(art) && area.contains_rect(places.panel));
             assert!(area.contains_rect(places.switch));
             assert!(art.right() + 24.0 <= places.panel.left());
             assert!((art.width() - art.height()).abs() < 0.01);
         }
+        crate::theme::set(crate::theme::Theme::YouTubeMusic);
     }
 }

@@ -1239,6 +1239,23 @@ Version numbers live in `Cargo.toml`, `packaging/macos/Info.plist` and
 
 ## Current state
 
+1.19.1 (22 December 2026), at the owner's word ("Make it bigger", to a
+drawing of it at their window's size): in Dynamic Background, the look
+the owner wears, the cover on the player page fills its side of the page.
+1.19.0 had drawn it at 400, the theme's default for a setting of its
+user's (`$album-art-size`). That was compared with the original at 1280 ×
+820 only, and stood small in the owner's window (1707 by 1019): 400, where
+1.18.6 drew 735. It is 605 there now, 408 at 1280 × 820, and at most 800
+(`now_playing::largest_cover`). The wider column for Up next and the
+lyrics stays, and Darky and Better-YTM keep their themes' 400. Look at a
+change of a look at the owner's window size too, in the look they wear.
+Formatting, Clippy and 552 tests passed, nine ignored (the three tests of
+the new size, one of them on a drawn window, fail with 400), on the
+owner's Windows laptop. Looked at there in the demo out of the way: Up
+next and Lyrics at 1707 by 1019 and Up next at 960 by 650; the video
+mode, full screen and Darky are as they were. Not yet tested: with the
+owner's account (real covers), and the Mac.
+
 1.19.0 brings the Better Lyrics catalog and explicit badges to the desktop app.
 The owner now prioritizes matching each original over keeping one layout.
 Offer YouTube Music, Apple Music Refine, Glassy Blur, Dynamic Background,
