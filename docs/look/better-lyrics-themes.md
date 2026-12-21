@@ -1,17 +1,40 @@
 # Better Lyrics themes
 
+## Browse themes
+
+Open Settings → Appearance → Browse themes. Search by name or creator.
+The [Better Lyrics catalog](https://github.com/better-lyrics/themes) is an
+offline snapshot in `crates/ytfast/assets/better-lyrics.json` with 32 entries.
+Each Source link opens the creator's repository. No browser scripts, remote
+fonts or shaders run inside the app.
+
+- Four native themes change the layout.
+- The 24 partial styles apply only the details listed on each row. Their
+  effect depends on the underlying layout. Cadence uses its dark palette.
+  Material 3 and Spotlight dim inactive lyrics to 20%.
+- Expressive, Impatient, ModernPlayer and P3R BL Theme have source links
+  only. Their distinctive effects need more native work.
+
+The selected style ID is saved separately from a pasted import. Only one
+set of overrides is active at a time. The catalog does not update itself.
+
+Song rows, cards and the player bar use YouTube Music's explicit rating
+for the E badge. A song started from a card retains its rating even when
+the card has no menu. YTFast does not scan lyrics.
+
 ## Reference appearances
 
-Settings offers YouTube Music, Apple Music Refine and Glassy Blur.
-Choosing a built-in appearance switches off any imported overrides.
-Older Premium, Dynamic Background and Darky settings fall back to YouTube
-Music. The retired variants remain in the code for compatibility.
+Settings offers YouTube Music and four native Better Lyrics layouts.
+Choosing any of these turns off overrides and keeps the local import saved.
+Older Premium settings fall back to YouTube Music.
 
 | Appearance | Source | Layout |
 |---|---|---|
 | YouTube Music | [Web player](https://music.youtube.com/) | Near-black canvas, 64-point top bar, 240-point expanded guide, full-width bottom bar and text tabs |
 | Apple Music Refine | [ankit008-mishra](https://github.com/better-lyrics/themes/tree/master/themes/apple-music-v3) | Dark floating capsules, centred cover, icon tabs, 58-point lyrics and song details under the cover in full screen |
 | Glassy Blur | [ankit008-mishra](https://github.com/better-lyrics/themes/tree/master/themes/glassy-blur) | Translucent navigation, inset entries, top-aligned cover capped at 55% of window height, icon tabs and 50-point lyrics |
+| Dynamic Background | [chengggit](https://github.com/better-lyrics/themes/tree/master/themes/dynamic-background) | Artwork wash, 40-point search field, text tabs and rounded cover |
+| Darky | [ankit008-mishra](https://github.com/better-lyrics/themes/tree/master/themes/darky) | Dark navigation, 56-point top bar, 64-point player and floating icon tabs |
 
 The native layouts draw their own approximations of browser blur, colour
 filters and text shaping. The Windows window controls need room on the
@@ -451,24 +474,11 @@ still). Measured at 1280:
   right as YouTube Music's.
 - **Player page:** as Glassy Blur's.
 
-Not offered in Settings since 1.13.1 (`Theme::OFFERED`), at the owner's
-word: it is still its first version (1.11.0), two designs side by side (a
-flat black Home, a pale player page). Its code stays, and settings that
-named it wear YouTube Music's look. Not done again yet (10 November
-2026). Its file is plain CSS but for two
-nested hover rules, 4042 lines in several layers, later ones overriding
-earlier ones, so it must be measured on the page: YouTube Music sends a
-browser without a window (headless) a robot check, and the other ways
-show a browser window on the owner's screen. Its CSS changes much more
-than 1.11.0 drew: the top bar 56 high and the player bar 64
-(`--ytmusic-nav-bar-height`, `--ytmusic-player-bar-height`); the player
-page's tabs a small pill of 30 wide icons (white@0.15, r 8, 30 high) at
-the panel's lower right; the cover at most 400 high; in full screen the
-cover 600 (550 up to 1700 wide, 500 up to 1590, 450 up to 1400, 400 up
-to 1279, 350 up to 1170, 300 up to 1024) with the song's name and
-artists (`2rem`) centred under it, and the panel 55%; the lyrics `3rem`,
-`5rem` from 1279 wide, a second singer's lines at the right. Its store
-pictures show only full screen.
+The Windows preview restores Darky. In signed-out Chrome at 1280 × 820,
+Darky and Dynamic Background both placed a 400-point cover at (300, 206)
+and a 464-point queue at x = 760. The native player uses those measurements.
+Darky's icon strip is 30 points high and sits 20 points above the player.
+Full-screen breakpoints, animation and browser filters remain approximate.
 
 ## In YTFast
 
@@ -514,5 +524,3 @@ pictures show only full screen.
 - Saved as YouTube Music's look with `Settings::store_look` (the theme's
   ID in the store), so a build without these looks still reads the
   settings.
-- Darky: its code keeps to the one layout too, but Settings does not
-  offer it.

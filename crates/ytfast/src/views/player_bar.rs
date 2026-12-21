@@ -700,14 +700,16 @@ fn middle_group(app: &App, ui: &mut egui::Ui, bar: Rect, from: f32, to: f32, ent
     let parts = byline_parts(track);
     let under_width = if line.is_empty() {
         let joined = parts
+            .parts
             .iter()
             .map(|(text, _)| text.as_str())
             .collect::<Vec<_>>()
             .join(" \u{2022} ");
         ui.fonts_mut(|f| {
-            f.layout_no_wrap(joined, theme::regular(size), PALETTE.secondary)
-                .size()
-                .x
+            parts.badge
+                + f.layout_no_wrap(joined, theme::regular(size), PALETTE.secondary)
+                    .size()
+                    .x
         })
     } else {
         ui.fonts_mut(|f| {
@@ -800,7 +802,12 @@ fn art_width(thumb: Option<&ytfast_core::read::Thumb>, height: f32) -> f32 {
 
 /// The byline's parts: the artists (a link to the artist) and the album
 /// (a link to it), as each is known.
-fn byline_parts(track: &ytfast_core::read::Track) -> Vec<(String, Option<Route>)> {
+struct Byline {
+    parts: Vec<(String, Option<Route>)>,
+    badge: f32,
+}
+
+fn byline_parts(track: &ytfast_core::read::Track) -> Byline {
     let mut parts = Vec::new();
     if !track.artists.is_empty() {
         let to = track.artist_id.clone().map(|id| Route::browse(id, None));
@@ -810,7 +817,10 @@ fn byline_parts(track: &ytfast_core::read::Track) -> Vec<(String, Option<Route>)
         let to = track.album_id.clone().map(|id| Route::browse(id, None));
         parts.push((album.clone(), to));
     }
-    parts
+    Byline {
+        parts,
+        badge: if track.explicit() { 20.0 } else { 0.0 },
+    }
 }
 
 /// "Artist • Album", each name a link (underlined under the pointer), cut
@@ -819,7 +829,7 @@ fn byline(
     app: &App,
     ui: &mut egui::Ui,
     at: egui::Pos2,
-    parts: &[(String, Option<Route>)],
+    byline: &Byline,
     width: f32,
     size: f32,
     color: Color32,
@@ -828,7 +838,11 @@ fn byline(
     let line_height = size * 1.2;
     let mut x = at.x;
     let end = at.x + width;
-    for (index, (text, to)) in parts.iter().enumerate() {
+    if byline.badge > 0.0 && width >= byline.badge {
+        widgets::explicit_badge(ui, pos2(x, at.y + (line_height - 16.0) / 2.0));
+        x += byline.badge;
+    }
+    for (index, (text, to)) in byline.parts.iter().enumerate() {
         if index > 0 {
             let dot = ui.painter().text(
                 pos2(x, at.y + line_height / 2.0),

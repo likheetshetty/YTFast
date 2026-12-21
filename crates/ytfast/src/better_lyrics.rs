@@ -91,7 +91,7 @@ pub const GLASSY_BACKGROUND: Recipe = Recipe {
 
 /// How strongly Darky's background shows (the shader's 0.57 over the
 /// cover's 0.30).
-pub const GLASSY_OPACITY: f32 = 0.7;
+pub const GLASSY_OPACITY: f32 = 0.30;
 
 /// A new song's background comes in over this long (`--anim-bg-duration`).
 const FADE: f64 = 0.3;

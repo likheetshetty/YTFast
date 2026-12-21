@@ -56,6 +56,12 @@ pub fn show(app: &App, ui: &mut egui::Ui) {
         places.panel
     };
 
+    let mut panel = panel;
+    if theme::darky() {
+        darky_tabs(app, ui, entry, area);
+        panel.min.y += 48.;
+        panel.max.y -= 58.;
+    }
     let mut ui = ui.new_child(
         UiBuilder::new()
             .max_rect(panel)
@@ -68,18 +74,82 @@ pub fn show(app: &App, ui: &mut egui::Ui) {
     ui.spacing_mut().item_spacing.y = 0.0;
     if theme::premium() {
         premium_tabs(app, &mut ui, entry);
-    } else {
+    } else if !theme::darky() {
         tabs(app, &mut ui, entry);
     }
     match app.np_tab {
         NpTab::UpNext => queue_panel::list(app, &mut ui),
+        NpTab::Lyrics if theme::darky() => {
+            super::glassy::lyrics(app, &mut ui, entry, app.fullscreen, &super::glassy::GLASSY)
+        }
         NpTab::Lyrics => lyrics(app, &mut ui, entry),
         NpTab::Related => related(app, &mut ui, entry),
     }
 }
 
-/// The player page's places in YouTube Music's look and Dynamic
-/// Background (they differ only in how they draw them).
+/// Darky's segmented strip sits 20 points above the player.
+fn darky_tabs(app: &App, ui: &mut egui::Ui, entry: &Entry, area: Rect) {
+    let bar = Rect::from_min_max(
+        pos2(area.left(), area.bottom() - 50.),
+        pos2(area.right() - 20., area.bottom() - 20.),
+    );
+    ui.painter()
+        .rect_filled(bar, 8, Color32::from_white_alpha(38));
+    let width = bar.width() / 3.;
+    for (i, (tab, icon, label)) in [
+        (NpTab::UpNext, Icon::GlassyQueue, "Up next"),
+        (NpTab::Lyrics, Icon::GlassyLyrics, "Lyrics"),
+        (NpTab::Related, Icon::GlassyRelated, "Related"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let cell = Rect::from_min_size(
+            bar.min + vec2(width * i as f32, 0.),
+            vec2(width, bar.height()),
+        );
+        let selected = app.np_tab == tab;
+        let enabled = selected
+            || tab != NpTab::Lyrics
+            || !matches!(app.lyrics.get(&entry.track.video_id), Some(State::Missing));
+        let response = ui.interact(
+            cell,
+            ui.id().with(("darky-tab", label)),
+            if enabled {
+                Sense::click()
+            } else {
+                Sense::hover()
+            },
+        );
+        response.widget_info(|| {
+            egui::WidgetInfo::selected(egui::WidgetType::Button, enabled, selected, label)
+        });
+        theme::pointing_or_not(ui, &response, enabled);
+        if selected || response.hovered() {
+            ui.painter().rect_filled(
+                cell,
+                6,
+                Color32::from_white_alpha(if selected { 38 } else { 20 }),
+            );
+        }
+        theme::paint_icon(
+            ui,
+            icon,
+            cell,
+            22.,
+            if enabled {
+                PALETTE.text
+            } else {
+                PALETTE.disabled
+            },
+        );
+        if enabled && response.clicked() {
+            app.act(Action::NowPlayingTab(tab));
+        }
+    }
+}
+
+/// Player geometry inside the page.
 pub(super) struct Places {
     /// The Song and Video switch's row: at the top of the room left of
     /// the panel, always at the same height, as YouTube Music's.
@@ -93,6 +163,13 @@ pub(super) struct Places {
 /// The player page's places in `area` (the window `window` wide): YouTube
 /// Music's, or in full screen [`fullscreen_places`].
 pub(super) fn places(window: f32, area: Rect, fullscreen: bool) -> Places {
+    if !fullscreen && (theme::darky() || theme::current() == theme::Theme::DynamicBackground) {
+        let mut p = places_sharing(window, area, StorePanel::Half);
+        // Centre the 400px cover on the whole column while keeping the switch clear.
+        let extra = p.room.top() - p.switch.top();
+        p.room.max.y -= extra.min((p.room.height() - 400.).max(0.));
+        return p;
+    }
     let (main, panel) = if fullscreen {
         fullscreen_places(area)
     } else {
@@ -210,9 +287,15 @@ fn picture(app: &App, ui: &egui::Ui, places: &Places, entry: &Entry) {
         cover_click(app, ui, place);
         return;
     }
-    let largest = if app.fullscreen { f32::INFINITY } else { 800.0 };
+    let largest = if app.fullscreen {
+        f32::INFINITY
+    } else if theme::darky() {
+        400.0
+    } else {
+        800.0
+    };
     let art = cover_in(places.room, largest);
-    let corners = CornerRadius::same(8);
+    let corners = CornerRadius::same(if theme::darky() { 12 } else { 8 });
     let thumb = entry.track.thumbnail.as_ref();
     if !widgets::big_picture(app, ui, art, thumb, corners) {
         ui.painter()
@@ -703,8 +786,8 @@ fn lines(app: &App, ui: &mut egui::Ui, lyrics: &Lyrics, video_id: &str) {
         // The edge between a word's sung part and the rest: softer when
         // its time is estimated.
         let feather = font.size * if lyrics.timed_words { 0.5 } else { 0.9 };
-        let sung = if premium { PREMIUM_SUNG } else { SUNG };
-        let coming = if premium { 0.5 } else { COMING };
+        let sung = crate::import_theme::inactive(if premium { PREMIUM_SUNG } else { SUNG });
+        let coming = crate::import_theme::inactive(if premium { 0.5 } else { COMING });
         for (i, line) in lyrics.lines.iter().enumerate() {
             let goal = match current {
                 Some(c) if c == i => LIT,
@@ -858,6 +941,24 @@ pub(super) fn related_in(app: &App, ui: &mut egui::Ui, entry: &Entry, look: &pag
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dynamic_and_darky_match_the_browser_player_columns() {
+        for look in [theme::Theme::DynamicBackground, theme::Theme::Darky] {
+            theme::set(look);
+            let area = Rect::from_min_max(
+                pos2(240., theme::top_bar_height()),
+                pos2(1280., 820. - theme::player_bar_height()),
+            );
+            let p = places(1280., area, false);
+            let cover = cover_in(p.room, 400.);
+            assert_eq!(cover.min, pos2(300., 206.));
+            assert_eq!(p.panel.left(), 760.);
+            assert_eq!(p.panel.width(), 464.);
+            assert!(p.switch.bottom() < cover.top());
+        }
+        theme::set(theme::Theme::YouTubeMusic);
+    }
 
     #[test]
     fn glassy_video_uses_the_wider_picture_column() {

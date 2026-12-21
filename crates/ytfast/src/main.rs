@@ -10,6 +10,7 @@ mod app;
 mod audio_thread;
 mod backend;
 mod better_lyrics;
+mod catalog;
 mod colors;
 mod demo;
 mod discord;

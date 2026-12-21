@@ -1048,14 +1048,20 @@ pub fn track_row_in(
     } else {
         let under = described(track, style.under);
         if under.is_empty() {
+            let badge = if track.explicit() && space >= 20.0 {
+                explicit_badge(ui, pos2(text_left, rect.center().y - 8.0));
+                20.0
+            } else {
+                0.0
+            };
             line_at(
                 ui,
-                text_left,
+                text_left + badge,
                 single,
                 &track.title,
                 title_font,
                 title_color,
-                space,
+                space - badge,
             );
         } else {
             let (title_top, under_top) =
@@ -1139,7 +1145,7 @@ fn tick_box(app: &App, ui: &egui::Ui, rect: Rect, id: egui::Id, track: &Track, c
 }
 
 /// YouTube's "E" for explicit: 16 across, white@0.70, `at` its top left.
-fn explicit_badge(ui: &egui::Ui, at: egui::Pos2) {
+pub(super) fn explicit_badge(ui: &egui::Ui, at: egui::Pos2) {
     let spot = Rect::from_min_size(at, Vec2::splat(16.0));
     theme::paint_icon(ui, Icon::Explicit, spot, 16.0, PALETTE.secondary);
 }

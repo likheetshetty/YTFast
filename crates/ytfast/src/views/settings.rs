@@ -12,8 +12,10 @@ use crate::app::{Action, App, Auth, Dialog, MOST_CROSSFADE, Setting};
 use crate::theme::{self, PALETTE, Theme};
 
 pub fn show(app: &App, ui: &mut egui::Ui) {
+    let catalog = ui.id().with("theme-catalog");
+    let browsing = ui.data(|d| d.get_temp::<bool>(catalog)).unwrap_or(false);
     egui::ScrollArea::vertical()
-        .id_salt("settings")
+        .id_salt(("settings", browsing))
         .auto_shrink([false, false])
         .show(ui, |ui| {
             // One column in the middle of the page, as much room either
@@ -32,7 +34,11 @@ pub fn show(app: &App, ui: &mut egui::Ui) {
                     .layout(Layout::top_down(Align::Min)),
                 |ui| {
                     ui.set_width(width);
-                    contents(app, ui);
+                    if browsing {
+                        store(app, ui, catalog);
+                    } else {
+                        contents(app, ui, catalog);
+                    }
                 },
             );
         });
@@ -41,13 +47,31 @@ pub fn show(app: &App, ui: &mut egui::Ui) {
 /// Everything Settings shows, from its title down: the look, playback,
 /// updates, the account and about, each a short section of one-line
 /// settings.
-fn contents(app: &App, ui: &mut egui::Ui) {
+fn contents(app: &App, ui: &mut egui::Ui, catalog: egui::Id) {
     let (above, size, below) = (20.0, 30.0, 18.0);
     ui.add_space(above);
     theme::label(ui, "Settings", theme::bold(size), PALETTE.text);
     ui.add_space(below);
 
-    heading(ui, "Appearance");
+    ui.horizontal(|ui| {
+        heading(ui, "Appearance");
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if theme::pill_button(ui, "Browse themes", false).clicked() {
+                ui.data_mut(|d| d.insert_temp(catalog, true));
+            }
+        });
+    });
+    if let Some(item) = app
+        .settings
+        .catalog_style
+        .as_deref()
+        .and_then(crate::catalog::find)
+    {
+        text(
+            ui,
+            &format!("{} details on {}", item.title, app.settings.theme.words().0),
+        );
+    }
     looks(app, ui);
     importer(app, ui);
 
@@ -234,6 +258,94 @@ fn switch(app: &App, ui: &mut egui::Ui, title: &str, about: &str, on: bool, whic
             }
         });
     });
+}
+
+fn store(app: &App, ui: &mut egui::Ui, id: egui::Id) {
+    use crate::catalog::ENTRIES;
+    ui.add_space(20.);
+    ui.horizontal(|ui| {
+        theme::label(ui, "Better Lyrics", theme::bold(28.), PALETTE.text);
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if theme::pill_button(ui, "Back to Settings", false).clicked() {
+                ui.data_mut(|d| d.insert_temp(id, false));
+            }
+        });
+    });
+    ui.add_space(10.);
+    text(
+        ui,
+        "Native themes change the full layout. Partial styles apply only the listed details to your current layout and keep your local import saved.",
+    );
+    ui.add_space(14.);
+    let input = id.with("query");
+    let mut query = ui
+        .data_mut(|d| d.remove_temp::<String>(input))
+        .unwrap_or_default();
+    ui.add(
+        egui::TextEdit::singleline(&mut query)
+            .hint_text("Search themes or creators")
+            .desired_width(f32::INFINITY)
+            .margin(egui::Margin::same(10)),
+    );
+    let filter = query.trim().to_lowercase();
+    ui.data_mut(|d| d.insert_temp(input, query));
+    let mut last = "";
+    for item in ENTRIES.iter().filter(|e| e.matches(&filter)) {
+        let native = item.native();
+        let group = if native.is_some() {
+            "Native themes"
+        } else if item.style.is_some() {
+            "Partial styles"
+        } else {
+            "Source only"
+        };
+        if group != last {
+            ui.add_space(18.);
+            heading(ui, group);
+            last = group;
+        }
+        ui.push_id(item.id, |ui| {
+            let width = ui.available_width();
+            ui.horizontal(|ui| {
+                ui.vertical(|ui| {
+                    ui.set_width((width - 158.).max(120.));
+                    theme::label(ui, item.title, theme::medium(16.), PALETTE.text);
+                    text(ui, &format!("{}  ·  v{}", item.by, item.version));
+                    if let Some(style) = item.style {
+                        text(ui, &style.summary());
+                    }
+                });
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    let active = if let Some(t) = native {
+                        app.settings.theme == t
+                            && !app.settings.use_import
+                            && app.settings.catalog_style.is_none()
+                    } else {
+                        app.settings.catalog_style.as_deref() == Some(item.id)
+                    };
+                    if active {
+                        theme::label(ui, "Active", theme::medium(14.), PALETTE.text);
+                    } else if (native.is_some() || item.style.is_some())
+                        && theme::pill_button(ui, "Apply", true).clicked()
+                    {
+                        app.act(
+                            native
+                                .map(Action::SetTheme)
+                                .unwrap_or(Action::CatalogStyle(item.id)),
+                        );
+                    }
+                    ui.hyperlink_to("Source", format!("https://github.com/{}", item.repo));
+                });
+            });
+            ui.add_space(6.);
+            ui.separator();
+            ui.add_space(6.);
+        });
+    }
+    if last.is_empty() {
+        ui.add_space(20.);
+        text(ui, "No matching themes. Try a title or creator.");
+    }
 }
 
 /// A drop is read off the window thread. Preview before replacing a saved look.
@@ -497,11 +609,15 @@ fn looks(app: &App, ui: &mut egui::Ui) {
                         if look_button(
                             ui,
                             choice,
-                            choice == worn && !app.settings.use_import,
+                            choice == worn
+                                && !app.settings.use_import
+                                && app.settings.catalog_style.is_none(),
                             width,
                         )
                         .clicked()
-                            && (choice != worn || app.settings.use_import)
+                            && (choice != worn
+                                || app.settings.use_import
+                                || app.settings.catalog_style.is_some())
                         {
                             app.act(Action::SetTheme(choice));
                         }

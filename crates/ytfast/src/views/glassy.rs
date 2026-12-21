@@ -161,6 +161,11 @@ const SCALE: f32 = 0.95;
 const AT: f32 = 0.37;
 /// Words not being sung: white at 20% (`--blyrics-lyric-inactive-color`).
 const INACTIVE: f32 = 0.2;
+
+fn line_brightness(lit: f32) -> f32 {
+    let inactive = crate::import_theme::inactive(INACTIVE);
+    inactive + (1.0 - inactive) * lit
+}
 /// How far a word sits below its place until it is sung
 /// (`translateY(3px)`), and how long after its own length it takes to rise
 /// (`calc(var(--blyrics-duration) + 200ms)`, from 0.05 s before it starts).
@@ -396,7 +401,13 @@ fn tabs(app: &App, ui: &mut egui::Ui, entry: &Entry, style: &Style) {
 
 /// The lyrics in the panel (in full screen, without a word while they are
 /// looked for or when there are none).
-fn lyrics(app: &App, ui: &mut egui::Ui, entry: &Entry, full_screen: bool, style: &Style) {
+pub(super) fn lyrics(
+    app: &App,
+    ui: &mut egui::Ui,
+    entry: &Entry,
+    full_screen: bool,
+    style: &Style,
+) {
     let message = |ui: &mut egui::Ui, words: &str, spinning: bool| {
         ui.add_space(48.0);
         ui.horizontal(|ui| {
@@ -631,7 +642,7 @@ fn lines(app: &App, ui: &mut egui::Ui, lyrics: &Lyrics, video_id: &str, style: &
                         painter.galley(at, shaped.drawn, Color32::WHITE);
                     }
                     _ => {
-                        let alpha = opacity * (INACTIVE + (1.0 - INACTIVE) * lit);
+                        let alpha = opacity * (line_brightness(lit));
                         // Words not sung sit 3 lower (as the look has it).
                         let drop = if style.rise_always || lyrics.timed_words {
                             DROP * SCALE * (1.0 - lit)
@@ -696,7 +707,7 @@ fn lines(app: &App, ui: &mut egui::Ui, lyrics: &Lyrics, video_id: &str, style: &
 /// it at the quiet share there too: 11% in Apple Music Refine, which
 /// nobody could read beside a line 58 high.)
 fn under_share(k: usize, lit: f32, under: f32) -> f32 {
-    let quiet = INACTIVE * under;
+    let quiet = crate::import_theme::inactive(INACTIVE) * under;
     let most = if k == 0 { 0.78 } else { 0.62 };
     quiet + (most - quiet) * lit.clamp(0.0, 1.0)
 }
@@ -749,7 +760,7 @@ fn sung_line(galley: &Arc<Galley>, words: &[Word], sung: Sung) -> (SungLine, boo
                 words,
                 position,
                 white(1.0),
-                white(INACTIVE),
+                white(crate::import_theme::inactive(INACTIVE)),
                 feather,
             ),
             lyric_lines::sung(
@@ -762,7 +773,7 @@ fn sung_line(galley: &Arc<Galley>, words: &[Word], sung: Sung) -> (SungLine, boo
             ),
         )
     } else {
-        let share = INACTIVE + (1.0 - INACTIVE) * lit;
+        let share = line_brightness(lit);
         (recolor(galley, white(share)), recolor(galley, white(lit)))
     };
     if !rises {

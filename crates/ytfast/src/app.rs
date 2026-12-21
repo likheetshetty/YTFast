@@ -66,6 +66,7 @@ pub struct Settings {
     /// Only validated values, never the stylesheet or its path.
     pub imported_style: Option<crate::import_theme::Style>,
     pub use_import: bool,
+    pub catalog_style: Option<String>,
     /// Download new versions in the background and install them on a
     /// restart (`update`).
     pub auto_update: bool,
@@ -143,6 +144,7 @@ impl Default for Settings {
             store_look: None,
             imported_style: None,
             use_import: false,
+            catalog_style: None,
             auto_update: true,
             skip_disliked: true,
             confirm_close: true,
@@ -614,6 +616,7 @@ pub enum Action {
     /// Wear another look (Settings, Theme).
     SetTheme(crate::theme::Theme),
     ImportStyle(crate::import_theme::Style),
+    CatalogStyle(&'static str),
     UseImport(bool),
     /// Look for a new version now (Settings).
     CheckForUpdates,
@@ -4730,16 +4733,29 @@ impl App {
             }
             Action::SetTheme(theme) => {
                 self.settings.theme = theme;
+                self.settings.catalog_style = None;
                 self.settings.use_import = false;
                 self.styled = None;
             }
+            Action::CatalogStyle(id) => {
+                if let Some(item) = crate::catalog::find(id)
+                    && item.style.is_some()
+                {
+                    self.settings.catalog_style = Some(id.to_owned());
+                    self.settings.use_import = false;
+                    self.styled = None;
+                    self.notify(format!("Applied {} details", item.title));
+                }
+            }
             Action::ImportStyle(style) => {
+                self.settings.catalog_style = None;
                 self.settings.imported_style = Some(style);
                 self.settings.use_import = true;
                 self.styled = None;
                 self.notify("Theme applied");
             }
             Action::UseImport(on) => {
+                self.settings.catalog_style = None;
                 self.settings.use_import = on;
                 self.styled = None;
             }
@@ -5849,7 +5865,14 @@ impl eframe::App for App {
         let custom = self
             .settings
             .imported_style
-            .filter(|_| self.settings.use_import);
+            .filter(|_| self.settings.use_import)
+            .or_else(|| {
+                self.settings
+                    .catalog_style
+                    .as_deref()
+                    .and_then(crate::catalog::find)
+                    .and_then(|item| item.style)
+            });
         crate::import_theme::set(custom);
         if self.styled != Some(self.settings.theme) {
             crate::theme::restyle(&ctx);
@@ -12901,30 +12924,13 @@ mod tests {
             .collect()
     }
 
-    /// Switching between YouTube Music's look and Dynamic Background
-    /// changes colours, corners, glass and fonts, never where things are
-    /// (the owner found things moving around, 11 October 2026; Premium
-    /// keeps a layout of its own, at their word). Every named part YouTube
-    /// Music's look draws on these screens, at three window sizes, is in
-    /// Dynamic Background too, at the same place and size. Both are drawn
-    /// here in Roboto: Dynamic Background's Inter, on Roboto's lines, sets
-    /// words a little wider (up to 12 along a row of chips), so a card's
-    /// title may take a second line there (as on YouTube Music, a card is
-    /// as tall as its words). The lyrics are left out: each look sets them
-    /// in its own size.
+    /// Dynamic Background shares the browsing grid. Its player columns
+    /// follow Better Lyrics and are measured separately.
     #[test]
-    fn dynamic_background_puts_things_where_youtube_music_does() {
+    fn dynamic_background_preserves_youtube_music_browsing_positions() {
         use crate::theme::Theme;
         let screens = [
-            "home",
-            "album",
-            "playlist",
-            "artist",
-            "search",
-            "library",
-            "settings",
-            "player-upnext",
-            "player-related",
+            "home", "album", "playlist", "artist", "search", "library", "settings",
         ];
         let mut wrong = Vec::new();
         for size in [
@@ -13036,13 +13042,13 @@ mod tests {
         w.h.act(Action::Navigate(Route::Settings));
         w.settle();
         assert!(w.shows("YouTube Music"));
-        // Better Lyrics' two; Darky is not offered until it is done again.
+        // The four native Better Lyrics layouts.
         for name in ["Apple Music Refine", "Glassy Blur"] {
             assert!(w.shows(name), "{name}");
         }
-        assert!(!w.shows("Darky"));
+        assert!(w.shows("Darky"));
         assert!(!w.shows("Premium"));
-        assert!(!w.shows("Dynamic Background"));
+        assert!(w.shows("Dynamic Background"));
         assert!(w.says("YouTube Music's own look."));
         assert!(w.shows("Even out loudness"));
         assert!(!w.shows("Start songs the fast way"));
@@ -13054,6 +13060,25 @@ mod tests {
         assert_eq!(w.h.app.settings.theme, Theme::GlassyBlur);
         assert!(w.shows("Moving background"));
         crate::theme::set(Theme::YouTubeMusic);
+    }
+
+    #[test]
+    fn catalog_switching_preserves_a_local_import() {
+        use crate::theme::Theme;
+        let mut w = Window::new(Theme::YouTubeMusic);
+        let local = crate::import_theme::parse(":root { --accent: #80ccff; }").unwrap();
+        w.h.act(Action::ImportStyle(local));
+        w.h.act(Action::CatalogStyle("cadence"));
+        assert!(!w.h.app.settings.use_import);
+        assert_eq!(w.h.app.settings.imported_style, Some(local));
+        let saved = serde_json::to_string(w.h.app.settings.for_saving()).unwrap();
+        let restored = serde_json::from_str::<Settings>(&saved).unwrap().loaded();
+        assert_eq!(restored.catalog_style.as_deref(), Some("cadence"));
+        w.h.act(Action::SetTheme(Theme::Darky));
+        assert_eq!(w.h.app.settings.catalog_style, None);
+        w.h.act(Action::UseImport(true));
+        assert!(w.h.app.settings.use_import);
+        assert_eq!(w.h.app.settings.theme, Theme::Darky);
     }
 
     #[test]

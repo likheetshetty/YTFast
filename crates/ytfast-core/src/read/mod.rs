@@ -463,7 +463,7 @@ pub(crate) fn track(row: &Value) -> Option<Track> {
         .flat_map(|c| c.split(" \u{2022} "))
         .find(|part| is_count(part))
         .map(str::to_string);
-    let explicit = row.get("badges").is_some_and(is_explicit);
+    let explicit = explicit_on(row);
     let menu = menu_of(row);
     let more = (rank.is_some() || count.is_some() || explicit || menu.is_some()).then(|| {
         Box::new(TrackMore {
@@ -640,8 +640,6 @@ impl Byline {
     }
 }
 
-/// "1.2M plays", "35K views": not an artist or an album. The words are
-/// English: requests ask YouTube for English (`Session::context`).
 /// Whether badges (`badges`, `subtitleBadges`) hold YouTube's explicit "E".
 fn is_explicit(badges: &Value) -> bool {
     badges.as_array().is_some_and(|all| {
@@ -651,6 +649,12 @@ fn is_explicit(badges: &Value) -> bool {
                 == Some("MUSIC_EXPLICIT_BADGE")
         })
     })
+}
+
+fn explicit_on(row: &Value) -> bool {
+    ["badges", "subtitleBadges"]
+        .iter()
+        .any(|key| row.get(*key).is_some_and(is_explicit))
 }
 
 /// Whether badges (`subtitleBadges`) hold YouTube's "Pinned" (a pin, KEEP:
@@ -665,6 +669,8 @@ fn is_pinned(badges: &Value) -> bool {
     })
 }
 
+/// "1.2M plays", "35K views": not an artist or an album. The words are
+/// English: requests ask YouTube for English (`Session::context`).
 fn is_count(part: &str) -> bool {
     let lower = part.to_ascii_lowercase();
     lower.ends_with(" plays")

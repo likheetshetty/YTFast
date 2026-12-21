@@ -947,10 +947,10 @@ mod tests {
         let older: OlderSettings = serde_json::from_str(&saved).expect("an older build reads it");
         assert!(matches!(older.theme, OlderTheme::YouTubeMusic));
         assert_eq!(older.volume, 0.3);
-        // Retired looks fall back to the original without losing settings.
+        // The original background flag still selects the native store theme.
         let again: Settings = serde_json::from_str(&saved).expect("settings load");
-        assert_eq!(again.loaded().theme, Theme::YouTubeMusic);
-        // Retired Premium uses the same fallback.
+        assert_eq!(again.loaded().theme, Theme::DynamicBackground);
+        // Premium still falls back to the original.
         for theme in [Theme::Premium, Theme::YouTubeMusic] {
             let plain = Settings {
                 theme,
@@ -960,8 +960,7 @@ mod tests {
             let again: Settings = serde_json::from_str(&saved).expect("settings load");
             assert_eq!(again.loaded().theme, Theme::YouTubeMusic);
         }
-        // Better Lyrics' looks are saved the same way, and read back;
-        // Darky, no longer offered, as YouTube Music's.
+        // Store looks round-trip through the compatible settings format.
         for look in [Theme::AppleMusicRefine, Theme::GlassyBlur, Theme::Darky] {
             let mut worn = Settings {
                 theme: look,
@@ -973,14 +972,9 @@ mod tests {
                 serde_json::from_str(&saved).expect("an older build reads it");
             assert!(matches!(older.theme, OlderTheme::YouTubeMusic));
             let again: Settings = serde_json::from_str(&saved).expect("settings load");
-            let worn = if look == Theme::Darky {
-                Theme::YouTubeMusic
-            } else {
-                look
-            };
-            assert_eq!(again.loaded().theme, worn);
+            assert_eq!(again.loaded().theme, look);
         }
-        assert!(!Theme::OFFERED.contains(&Theme::Darky));
+        assert!(Theme::OFFERED.contains(&Theme::Darky));
         let older_file = r#"{"volume":0.5,"theme":"Premium"}"#;
         let again = serde_json::from_str::<Settings>(older_file)
             .expect("settings load")

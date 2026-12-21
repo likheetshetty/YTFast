@@ -9,6 +9,7 @@ pub const LIMIT: usize = 512 * 1024;
 pub struct Style {
     pub accent: Option<[u8; 3]>,
     pub background: Option<[u8; 3]>,
+    pub inactive_percent: Option<u8>,
     pub lyric: Option<[u8; 3]>,
     pub size: Option<u8>,
     pub corners: Option<u8>,
@@ -29,6 +30,7 @@ impl Style {
             (self.accent.is_some(), "accent"),
             (self.background.is_some(), "background"),
             (self.lyric.is_some(), "lyric colour"),
+            (self.inactive_percent.is_some(), "inactive opacity"),
             (self.size.is_some(), "lyric size"),
             (self.corners.is_some(), "controls"),
             (self.art.is_some(), "artwork"),
@@ -65,6 +67,11 @@ pub fn lyric_size(default: f32) -> f32 {
     active()
         .size
         .map_or(default, |v| f32::from(v.clamp(18, 64)))
+}
+pub fn inactive(default: f32) -> f32 {
+    active()
+        .inactive_percent
+        .map_or(default, |p| f32::from(p.min(100)) / 100.)
 }
 pub fn lyric_color() -> Color32 {
     active().lyric.map_or(Color32::WHITE, color)
@@ -209,6 +216,10 @@ pub fn parse(source: &str) -> Result<Style, &'static str> {
             "--background",
         ])
         .filter(|rgb| rgb.iter().all(|v| *v <= 70)),
+        inactive_percent: get("--blyrics-inactive-opacity")
+            .and_then(|v| v.trim().parse::<f32>().ok())
+            .filter(|v| (0.0..=1.0).contains(v))
+            .map(|v| (v * 100.).round() as u8),
         lyric: first_color(&["--blyrics-lyric-active-color", "--blyrics-ui-text-color"])
             .filter(|[r, g, b]| u32::from(*r) * 3 + u32::from(*g) * 6 + u32::from(*b) >= 1500),
         size: first_size(&["$lyrics-font-size", "--blyrics-font-size"])
@@ -237,6 +248,12 @@ mod tests {
         assert_eq!(s.accent, Some([171, 205, 239]));
         assert_eq!(s.lyric, Some([255; 3]));
         assert_eq!(s.face, Some(Typeface::SanFrancisco));
+    }
+    #[test]
+    fn inactive_opacity_accepts_only_a_unit_share() {
+        let style = parse(":root {--blyrics-inactive-opacity: 0.2;}").unwrap();
+        assert_eq!(style.inactive_percent, Some(20));
+        assert!(parse(":root {--blyrics-inactive-opacity: 2;}").is_err());
     }
     #[test]
     fn invalid_and_unsafe_inputs_leave_no_style() {

@@ -288,9 +288,10 @@ impl Card {
             artist_id: menu.and_then(|m| m.artist.clone()),
             album_id: menu.and_then(|m| m.album.clone()),
             like: menu.and_then(|m| m.like),
-            more: self.menu.clone().map(|menu| {
+            more: (self.look.explicit || self.menu.is_some()).then(|| {
                 Box::new(super::TrackMore {
-                    menu: Some(menu),
+                    explicit: self.look.explicit,
+                    menu: self.menu.clone(),
                     ..super::TrackMore::default()
                 })
             }),
@@ -920,7 +921,7 @@ fn two_row_card(row: &Value) -> Option<Card> {
         look: CardLook {
             wide: row.get("aspectRatio").and_then(Value::as_str)
                 == Some("MUSIC_TWO_ROW_ITEM_THUMBNAIL_ASPECT_RATIO_RECTANGLE_16_9"),
-            explicit: row.get("subtitleBadges").is_some_and(super::is_explicit),
+            explicit: super::explicit_on(row),
             pinned: row.get("subtitleBadges").is_some_and(super::is_pinned),
             play_centered: row.get("thumbnailOverlay").is_some_and(play_centered),
             ..CardLook::default()
@@ -989,6 +990,8 @@ fn top_result(shelf: &Value) -> Option<Item> {
                 .and_then(|c| c.get("musicVideoType"))
                 .and_then(Value::as_str),
         );
+        let explicit = super::explicit_on(shelf);
+        let menu = super::menu_of(shelf);
         return Some(Item::Track(Track {
             video_id: video_id.clone(),
             set_video_id: None,
@@ -1003,9 +1006,10 @@ fn top_result(shelf: &Value) -> Option<Item> {
             playable: true,
             // Its own menu: the card holds other songs' rows too.
             like: shelf.get("menu").and_then(super::song::menu_rating),
-            more: super::menu_of(shelf).map(|menu| {
+            more: (explicit || menu.is_some()).then(|| {
                 Box::new(super::TrackMore {
-                    menu: Some(menu),
+                    explicit,
+                    menu,
                     ..super::TrackMore::default()
                 })
             }),
@@ -1382,6 +1386,7 @@ fn panel_track(primary: &Value, pair: Option<&Value>, as_song: bool) -> Option<T
         .and_then(Value::as_str)
         .map(str::to_string);
     let menu = super::menu_of(video);
+    let explicit = super::explicit_on(video);
     Some(Track {
         video_id: video.get("videoId")?.as_str()?.to_string(),
         set_video_id: primary
@@ -1402,8 +1407,9 @@ fn panel_track(primary: &Value, pair: Option<&Value>, as_song: bool) -> Option<T
         album_id: links.album_id,
         playable: true,
         like: super::song::row_rating(video),
-        more: (counterpart.is_some() || menu.is_some()).then(|| {
+        more: (explicit || counterpart.is_some() || menu.is_some()).then(|| {
             Box::new(super::TrackMore {
+                explicit,
                 counterpart,
                 segments,
                 menu,
@@ -1565,6 +1571,12 @@ mod tests {
         assert_eq!(song.artists, "Zhamira");
         assert!(song.thumbnail.is_some());
         assert_eq!(song.thumbnail, video.thumbnail);
+        let mut marked = video.clone();
+        marked.menu = None;
+        marked.look.explicit = true;
+        assert!(marked.song().unwrap().explicit());
+        marked.look.explicit = false;
+        assert!(!marked.song().unwrap().explicit());
         // An album's card opens its page.
         let Item::Card(album) = &page.sections[1].items[0] else {
             panic!("a card")
@@ -1628,6 +1640,17 @@ mod tests {
         }}]));
         assert!(!explicit.look.pinned);
         assert!(explicit.look.explicit);
+    }
+
+    #[test]
+    fn explicit_queue_badges_survive_without_a_menu() {
+        let mut row = serde_json::json!({"videoId":"example","title":{"simpleText":"Test"}});
+        assert!(!panel_track(&row, None, true).unwrap().explicit());
+        for key in ["badges", "subtitleBadges"] {
+            row[key] = serde_json::json!([{"musicInlineBadgeRenderer":{"icon":{"iconType":"MUSIC_EXPLICIT_BADGE"}}}]);
+            assert!(panel_track(&row, None, true).unwrap().explicit());
+            row[key] = serde_json::Value::Null;
+        }
     }
 
     #[test]

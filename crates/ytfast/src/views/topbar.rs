@@ -231,7 +231,7 @@ fn youtube_music_places(
     // The search box: at most 480, 42 high, in the bar's middle (from y 11).
     let room = if badge > 0.0 { badge + 8.0 } else { 0.0 };
     let width = (arrows.left() - room - 16.0 - search_left).clamp(120.0, 480.0);
-    let height = if theme::glassy_blur() { 40.0 } else { 42.0 };
+    let height = if theme::dynamic() { 40.0 } else { 42.0 };
     let field = Rect::from_min_size(
         pos2(search_left, bar.center().y - height / 2.0),
         vec2(width, height),
@@ -529,7 +529,7 @@ fn search_box(app: &App, ui: &mut egui::Ui, rect: Rect) {
     } else {
         PALETTE.field
     };
-    let round = if premium { 12 } else { 8 };
+    let round = if premium || theme::darky() { 12 } else { 8 };
     let corners = if open {
         CornerRadius {
             nw: round,

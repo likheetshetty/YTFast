@@ -57,7 +57,13 @@ impl Theme {
     ];
 
     /// Older looks remain readable so saved settings migrate safely.
-    pub const OFFERED: [Self; 3] = [Self::YouTubeMusic, Self::AppleMusicRefine, Self::GlassyBlur];
+    pub const OFFERED: [Self; 5] = [
+        Self::YouTubeMusic,
+        Self::AppleMusicRefine,
+        Self::GlassyBlur,
+        Self::DynamicBackground,
+        Self::Darky,
+    ];
 
     /// Its ID in Better Lyrics' theme store, for a look from there: how it
     /// is saved (`Settings::store_look`).
@@ -66,7 +72,8 @@ impl Theme {
             Self::AppleMusicRefine => Some("apple-music-v3"),
             Self::GlassyBlur => Some("glassy-blur"),
             Self::Darky => Some("darky"),
-            Self::YouTubeMusic | Self::Premium | Self::DynamicBackground => None,
+            Self::DynamicBackground => Some("dynamic-background"),
+            Self::YouTubeMusic | Self::Premium => None,
         }
     }
 
@@ -322,7 +329,13 @@ const YOUTUBE_MUSIC: Palette = Palette {
 
 /// The bar across the top: 64 (Premium 72).
 pub fn top_bar_height() -> f32 {
-    if premium() { 72.0 } else { 64.0 }
+    if premium() {
+        72.0
+    } else if darky() {
+        56.0
+    } else {
+        64.0
+    }
 }
 
 /// The player bar: 72 (Premium 96, floating inside it; Apple Music
@@ -330,6 +343,8 @@ pub fn top_bar_height() -> f32 {
 pub fn player_bar_height() -> f32 {
     if premium() {
         96.0
+    } else if darky() {
+        64.0
     } else if apple_refine() {
         80.0
     } else {

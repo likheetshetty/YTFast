@@ -334,7 +334,7 @@ pub fn player_page(app: &App, ui: &mut egui::Ui) {
     // shadow.
     let places = super::now_playing::places(ui.ctx().content_rect().width(), area, app.fullscreen);
     let panel = places.panel;
-    let largest = if app.fullscreen { f32::INFINITY } else { 800.0 };
+    let largest = if app.fullscreen { f32::INFINITY } else { 400.0 };
     let corners = CornerRadius::same(dynamic::RADIUS_ART_LG);
     video::switch(app, ui, places.switch);
     if video::shown(app) {
@@ -596,7 +596,8 @@ fn lines(app: &App, ui: &mut egui::Ui, lyrics: &Lyrics, video_id: &str) {
         let origin = ui.min_rect().top();
         ui.add_space(20.0);
         let width = (ui.available_width() - 24.0).max(0.0);
-        let size = (width / 11.25).clamp(24.0, 40.0);
+        let size = crate::import_theme::lyric_size((width / 11.25).clamp(24.0, 40.0))
+            .min((width / 7.7).max(24.0));
         let font = fastframe_fonts::Weight::SemiBold.font_id(size);
         let small = fastframe_fonts::Weight::Medium.font_id((size * 0.5).clamp(14.0, 20.0));
         let feather = size * if lyrics.timed_words { 0.5 } else { 0.9 };
@@ -642,10 +643,10 @@ fn lines(app: &App, ui: &mut egui::Ui, lyrics: &Lyrics, video_id: &str) {
             } else {
                 match current {
                     Some(c) if c == i => (LIT, 0.0),
-                    Some(c) if i < c => (SUNG, BLURRED),
-                    Some(c) if i == c + 1 => (NEXT, 0.0),
-                    None if i == 0 => (NEXT, 0.0),
-                    _ => (REST, BLURRED),
+                    Some(c) if i < c => (crate::import_theme::inactive(SUNG), BLURRED),
+                    Some(c) if i == c + 1 => (crate::import_theme::inactive(NEXT), 0.0),
+                    None if i == 0 => (crate::import_theme::inactive(NEXT), 0.0),
+                    _ => (crate::import_theme::inactive(REST), BLURRED),
                 }
             };
             let blur = if manual { 0.0 } else { blur };
@@ -663,7 +664,7 @@ fn lines(app: &App, ui: &mut egui::Ui, lyrics: &Lyrics, video_id: &str) {
                         if current == Some(i) && !line.words.is_empty() && blur < 0.02 =>
                     {
                         let white = |share: f32| {
-                            Color32::from_white_alpha((share.clamp(0.0, 1.0) * 255.0) as u8)
+                            crate::import_theme::lyric_color().gamma_multiply(share.clamp(0., 1.))
                         };
                         let lit = super::lyric_lines::sung(
                             &galley,
@@ -721,7 +722,7 @@ fn soft_text(
     blur: f32,
 ) {
     let painter = ui.painter();
-    let white = |share: f32| Color32::from_white_alpha((share.clamp(0.0, 1.0) * 255.0) as u8);
+    let white = |share: f32| crate::import_theme::lyric_color().gamma_multiply(share.clamp(0., 1.));
     if blur < 0.02 {
         painter.galley_with_override_text_color(at, galley.clone(), white(bright));
         return;
