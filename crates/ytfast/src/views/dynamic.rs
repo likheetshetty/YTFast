@@ -330,8 +330,14 @@ pub fn player_page(app: &App, ui: &mut egui::Ui) {
 
     // The Song and Video switch at the top of the left column, and under it
     // the cover (as large as the column, any size in full screen) or the
-    // video in its place, with the theme's corners and shadow.
-    let places = super::now_playing::places(ui.ctx().content_rect().width(), area, app.fullscreen);
+    // video, with the theme's corners and shadow. The column is wider while
+    // the switch says Video.
+    let window = ui.ctx().content_rect().width();
+    let places = if video::chosen(app) && !app.fullscreen {
+        super::now_playing::video_places(window, area)
+    } else {
+        super::now_playing::places(window, area, app.fullscreen)
+    };
     let panel = places.panel;
     let largest = if app.fullscreen {
         f32::INFINITY

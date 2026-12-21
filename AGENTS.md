@@ -1294,6 +1294,18 @@ workflow.
 
 ## Current state
 
+1.19.2 (22 December 2026), at the owner's word ("Make videos bigger", to
+pictures of a trial at their window's size): in Dynamic Background a music
+video gets a wider column, as Glassy Blur and Lucid give theirs. It is 811
+by 456 in the owner's window (1707 by 1019), where 1.19.0 and 1.19.1 drew
+605 by 341 and 1.18.6 drew 793 by 446. Up next and the lyrics are 495 wide
+beside it (669 beside a cover; the lyrics keep their 40). The page follows
+the switch (`video::chosen`, `now_playing::video_places`): wide while it
+says Video, the cover's columns for a song without a video, and the
+picture's middle at one height in both. In a small window the panel keeps
+250, the room its tabs need (a video is 350 by 197 at 960 by 650).
+TESTED
+
 1.19.1 (22 December 2026), at the owner's word ("Make it bigger", to a
 drawing of it at their window's size): in Dynamic Background, the look
 the owner wears, the cover on the player page fills its side of the page.

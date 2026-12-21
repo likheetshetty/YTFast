@@ -61,7 +61,11 @@ its coordinates moved by slow waves.
   column, at most 800: 605 in a window of 1707 by 1019, 408 in one of
   1280 by 820. The theme's own size is 400, a setting for its user
   (`$album-art-size`); 1.19.0 drew it at 400 in every window, which stood
-  small in a large one (`now_playing::largest_cover`). Corners 20 and the
+  small in a large one (`now_playing::largest_cover`). While the switch
+  says Video, the left column is wider, as Glassy Blur's (from 1.19.2): the
+  panel takes 37% of the width inside the margins, at least 250, and half
+  the gap stays between them, so a video is 811 by 456 in a window of 1707
+  by 1019 (`now_playing::video_places`). Corners 20 and the
   theme's shadow, the tabs in white. Lyrics as Better Lyrics sets them in
   the theme: Inter 40
   semibold (smaller in a narrow window), the line being sung white with a

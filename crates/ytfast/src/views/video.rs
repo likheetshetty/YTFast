@@ -41,6 +41,12 @@ pub fn shown(app: &App) -> bool {
         )
 }
 
+/// Whether the switch says Video: in the video mode, unless the song
+/// playing is known to have no video.
+pub fn chosen(app: &App) -> bool {
+    app.video_mode && app.has_video() != Some(false)
+}
+
 /// The switch's row over `picture` (Premium's cover or video).
 pub fn row_above(picture: Rect) -> Rect {
     Rect::from_min_size(
@@ -68,7 +74,7 @@ pub fn switch(app: &App, ui: &egui::Ui, row: Rect) {
     let offered = app.has_video() != Some(false);
     for (index, (name, video)) in [("Song", false), ("Video", true)].into_iter().enumerate() {
         let enabled = offered || !video;
-        let chosen = (app.video_mode && offered) == video;
+        let chosen = self::chosen(app) == video;
         let rect = Rect::from_min_size(
             pos2(bar.left() + 4.0 + index as f32 * HALF, bar.top() + 4.0),
             vec2(HALF, SWITCH_HEIGHT - 8.0),

@@ -209,19 +209,14 @@ pub(super) fn places(window: f32, area: Rect, fullscreen: bool) -> Places {
                 panel,
             };
         }
-        let mut p = places_sharing(window, area, StorePanel::Half);
-        let extra = p.room.top() - p.switch.top();
+        let p = places_sharing(window, area, StorePanel::Half);
         let size = catalog_limit(p.room.width());
-        p.room.max.y -= extra.min((p.room.height() - size).max(0.));
-        return p;
+        return centred_on_the_column(p, size);
     }
     if !fullscreen && (theme::darky() || theme::current() == theme::Theme::DynamicBackground) {
-        let mut p = places_sharing(window, area, StorePanel::Half);
-        // Centre the cover on the whole column while keeping the switch clear.
-        let extra = p.room.top() - p.switch.top();
+        let p = places_sharing(window, area, StorePanel::Half);
         let size = p.room.width().min(largest_cover());
-        p.room.max.y -= extra.min((p.room.height() - size).max(0.));
-        return p;
+        return centred_on_the_column(p, size);
     }
     let (main, panel) = if fullscreen {
         fullscreen_places(area)
@@ -241,6 +236,33 @@ pub(super) fn places(window: f32, area: Rect, fullscreen: bool) -> Places {
         room,
         panel,
     }
+}
+
+/// `places` with what is `height` tall centred on the whole column, not
+/// only on the room under the switch, as far as it stays clear of the
+/// switch.
+fn centred_on_the_column(mut places: Places, height: f32) -> Places {
+    let over = places.room.top() - places.switch.top();
+    places.room.max.y -= over.min((places.room.height() - height).max(0.0));
+    places
+}
+
+/// What the three tabs over the panel need in a small window, in Dynamic
+/// Background (their words and the space around them are 244 wide).
+const TABS_ROOM: f32 = 250.0;
+
+/// [`places`] in Dynamic Background (not in full screen) while the switch
+/// says Video: the video gets the wider column that Glassy Blur and Lucid
+/// give theirs, 811 at the owner's window, where the cover's column leaves
+/// it 605 (793 before 1.19.0). Its middle is where the cover's is.
+pub(super) fn video_places(window: f32, area: Rect) -> Places {
+    let mut p = places_sharing(window, area, StorePanel::GlassyVideo);
+    let short = (TABS_ROOM - p.panel.width()).max(0.0);
+    p.panel.min.x -= short;
+    p.room.max.x -= short;
+    p.switch.max.x -= short;
+    let height = video_in(p.room).height();
+    centred_on_the_column(p, height)
 }
 
 /// [`places`] (not in full screen) with the panel `share` of what is
@@ -1110,6 +1132,49 @@ mod tests {
             assert!(cover.top() >= p.switch.bottom() + 16.0, "{width}");
             assert!(cover.right() + 48.0 <= p.panel.left(), "{width}");
             assert!((cover.center().x - p.switch.center().x).abs() < 0.01);
+        }
+        theme::set(theme::Theme::YouTubeMusic);
+    }
+
+    /// While the switch says Video, Dynamic Background gives the video the
+    /// wider column, its middle where the cover's is, clear of the switch
+    /// and of the panel. In a small window the panel keeps the room its
+    /// tabs need; a low window makes the video smaller, never cut.
+    #[test]
+    fn dynamic_backgrounds_video_takes_the_wider_column() {
+        theme::set(theme::Theme::DynamicBackground);
+        for (width, height, side, panel) in [
+            (960.0, 650.0, 350.0, 250.0),
+            (1280.0, 820.0, 556.64, 343.36),
+            (1707.0, 1019.0, 811.57, 495.43),
+            (1707.0, 640.0, 632.89, 495.43),
+            (2560.0, 1440.0, 1292.64, 787.36),
+        ] {
+            let area = Rect::from_min_max(
+                pos2(240.0, theme::top_bar_height()),
+                pos2(width, height - theme::player_bar_height()),
+            );
+            let p = video_places(width, area);
+            let video = video_in(p.room);
+            assert!((video.width() - side).abs() < 0.01, "{width}: {video:?}");
+            assert!(
+                (p.panel.width() - panel).abs() < 0.01,
+                "{width}: {:?}",
+                p.panel
+            );
+            assert!(area.contains_rect(video) && area.contains_rect(p.panel));
+            assert!(video.top() >= p.switch.bottom() + 16.0 - 0.01, "{width}");
+            assert!(video.right() + 24.0 <= p.panel.left() + 0.01, "{width}");
+            assert!((video.center().x - p.switch.center().x).abs() < 0.01);
+            // The cover's middle: nothing moves up or down between Song
+            // and Video.
+            let song = places(width, area, false);
+            let cover = cover_in(song.room, largest_cover());
+            assert!((video.center().y - cover.center().y).abs() < 0.01);
+            assert_eq!(p.switch.y_range(), song.switch.y_range());
+            // Wider than beside the cover's panel, but for a low window,
+            // whose height sets it.
+            assert!(video.width() >= video_in(song.room).width() - 0.01);
         }
         theme::set(theme::Theme::YouTubeMusic);
     }

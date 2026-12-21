@@ -9828,6 +9828,75 @@ mod tests {
         crate::theme::set(crate::theme::Theme::YouTubeMusic);
     }
 
+    /// In Dynamic Background the player page follows the switch: a wider
+    /// column while it says Video, and the cover's own column again for a
+    /// song without a video (the mode stays on) and once Song is chosen.
+    #[test]
+    fn dynamic_backgrounds_player_page_follows_the_switch() {
+        // The cover or the video: the one large part named Play or Pause.
+        fn picture(w: &Window) -> egui::Rect {
+            let large: Vec<egui::Rect> = w
+                .named
+                .iter()
+                .filter(|(name, rect)| {
+                    matches!(name.as_str(), "Play" | "Pause") && rect.width() > 100.0
+                })
+                .map(|(_, rect)| *rect)
+                .collect();
+            assert_eq!(large.len(), 1, "{large:?}");
+            large[0]
+        }
+        let is = |w: &Window, width: f32, height: f32, what: &str| {
+            let size = picture(w).size();
+            let off = (size - egui::vec2(width, height)).abs().max_elem();
+            assert!(off < 0.2, "{what}: {size:?}");
+        };
+        let mut w = Window::new(crate::theme::Theme::DynamicBackground);
+        w.h.play(&["a", "b"]);
+        w.h.app.now_playing = true;
+        w.h.ready();
+        w.settle();
+        is(&w, 408.0, 408.0, "the song's cover");
+        let middle = picture(&w).center().y;
+        let video = w.find("Video", 0);
+        w.click(video.center());
+        w.settle();
+        w.h.answer(Event::SongVideo("a".into(), Ok(Some(pair("a")))));
+        w.h.ready();
+        let (entry, _) = w.h.entry();
+        w.h.answer(Event::Video {
+            entry,
+            result: Ok(None),
+        });
+        w.settle();
+        is(&w, 556.64, 313.11, "its video");
+        assert!((picture(&w).center().y - middle).abs() < 0.2);
+        // The next song has no video: its cover, where a song's is.
+        w.h.answer(Event::SongVideo("b".into(), Ok(None)));
+        let next = w.find("Next", 0);
+        w.click(next.center());
+        w.settle();
+        w.h.ready();
+        w.settle();
+        assert_eq!(w.h.entry().1, "b");
+        assert!(w.h.app.video_mode, "the mode stays on");
+        is(&w, 408.0, 408.0, "a song without a video");
+        // Song again.
+        let previous = w.find("Previous", 0);
+        w.click(previous.center());
+        w.settle();
+        w.h.ready();
+        w.settle();
+        assert_eq!(w.h.entry().1, "a");
+        assert!((picture(&w).width() - 408.0).abs() > 100.0, "wide again");
+        let song = w.find("Song", 0);
+        w.click(song.center());
+        w.h.ready();
+        w.settle();
+        is(&w, 408.0, 408.0, "the song again");
+        crate::theme::set(crate::theme::Theme::YouTubeMusic);
+    }
+
     /// Switching between a song and its music video plays the same music:
     /// a video whose song starts 21 s in is joined 21 s later, and left
     /// 21 s earlier; its own intro leaves the song at its start.
