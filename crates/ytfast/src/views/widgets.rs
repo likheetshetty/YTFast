@@ -183,7 +183,7 @@ fn drawn_radius(rect: Rect, radius: CornerRadius) -> CornerRadius {
 }
 
 /// Apple Music Refine's corners for a small picture in `rect` asked for
-/// with `radius`: 16 for a row's cover (48 to 64 across), 8 for a smaller
+/// with `radius`: 10 at 48 across, 16 above that up to 64, 8 for a smaller
 /// one (28 to 40). A round picture (an artist's) stays round: until 1.14.1
 /// an artist in a list or among the search box's suggestions was a square
 /// with round corners.
@@ -191,6 +191,8 @@ fn refine_radius(rect: Rect, radius: CornerRadius) -> CornerRadius {
     let side = rect.width();
     if f32::from(radius.nw) >= side.min(rect.height()) / 2.0 {
         radius
+    } else if side == 48.0 {
+        CornerRadius::same(10)
     } else if (48.0..=64.0).contains(&side) {
         CornerRadius::same(16)
     } else if (28.0..=40.0).contains(&side) {
@@ -2236,24 +2238,23 @@ fn under_pointer() -> Color32 {
     }
 }
 
-/// One of Explore's big buttons (New releases, Charts, Moods & genres),
-/// as YouTube Music's (`ytmusic-navigation-button-renderer`,
-/// `STYLE_ICON`): `width` × 56, white@0.15 (`#212121` under the pointer),
-/// r 8, padding 8 16; its icon 24 `#aaaaaa`, `gap` after it, its words
-/// bold `size`.
-pub fn big_button(app: &App, ui: &mut egui::Ui, card: &Card, width: f32, gap: f32, size: f32) {
-    let (rect, response) = ui.allocate_exact_size(vec2(width, 56.0), Sense::click());
+/// Explore's tiles stack the icon above a single label on desktop.
+pub fn big_button(app: &App, ui: &mut egui::Ui, card: &Card, width: f32) {
+    let stacked = ui.ctx().content_rect().width() >= 936.0;
+    let height = if stacked { 110.0 } else { 56.0 };
+    let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::click());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &card.title));
     if ui.is_rect_visible(rect) {
         let hover =
             ui.ctx()
                 .animate_bool_with_time(response.id.with("hover"), response.hovered(), 0.2);
-        let icon_color = if theme::dynamic() {
+        let icon_color = if theme::dynamic() && !theme::glassy_blur() {
             super::dynamic::big_button_look(ui, rect, hover)
         } else {
             let fill = lerp_color(PALETTE.field, under_pointer(), hover);
-            ui.painter().rect_filled(rect, CornerRadius::same(8), fill);
-            PALETTE.dim
+            ui.painter()
+                .rect_filled(rect, CornerRadius::same(if stacked { 16 } else { 8 }), fill);
+            PALETTE.text
         };
         let icon = match card.look.icon.as_deref() {
             Some("MUSIC_NEW_RELEASE") => Some(Icon::NewReleases),
@@ -2261,21 +2262,32 @@ pub fn big_button(app: &App, ui: &mut egui::Ui, card: &Card, width: f32, gap: f3
             Some("STICKER_EMOTICON") => Some(Icon::Moods),
             _ => None,
         };
-        let mut x = rect.left() + 16.0;
+        let mut x = rect.left() + if stacked { 20.0 } else { 16.0 };
         if let Some(icon) = icon {
-            let spot = Rect::from_min_size(pos2(x, rect.center().y - 12.0), Vec2::splat(24.0));
-            theme::paint_icon(ui, icon, spot, 24.0, icon_color);
-            x = spot.right() + gap;
+            let spot = Rect::from_min_size(
+                pos2(x, rect.top() + if stacked { 20.0 } else { 15.0 }),
+                Vec2::splat(26.0),
+            );
+            theme::paint_icon(ui, icon, spot, 26.0, icon_color);
+            if !stacked {
+                x = spot.right() + 12.0;
+            }
         }
+        let size = if width < 185.0 { 16.0 } else { 20.0 };
         let words = theme::fit(
             ui,
             &card.title,
-            theme::bold(size),
+            theme::medium(size),
             PALETTE.text,
-            (rect.right() - 16.0 - x).max(0.0),
+            (rect.right() - x - 16.0).max(0.0),
             1,
         );
-        let at = pos2(x, rect.center().y - words.size().y / 2.0);
+        let y = if stacked {
+            rect.top() + 78.0
+        } else {
+            rect.center().y
+        };
+        let at = pos2(x, y - words.size().y / 2.0);
         ui.painter().galley(at, words, PALETTE.text);
         if response.hovered() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
@@ -2299,7 +2311,7 @@ pub fn mood_button(app: &App, ui: &mut egui::Ui, card: &Card, width: f32) {
         let stripe = card.look.stripe.map_or(PALETTE.text, |rgb| {
             Color32::from_rgb((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8)
         });
-        let rest = if theme::dynamic() {
+        let rest = if theme::dynamic() && !theme::glassy_blur() {
             super::dynamic::mood_button_look(ui, rect, stripe, response.hovered())
         } else {
             // The button's round shape twice: its first 6 in the stripe's
@@ -2311,10 +2323,12 @@ pub fn mood_button(app: &App, ui: &mut egui::Ui, card: &Card, width: f32) {
             let first = Rect::from_min_max(rect.min, pos2(rect.left() + 6.0, rect.bottom()));
             let fill = if response.hovered() {
                 under_pointer()
+            } else if theme::glassy_blur() {
+                Color32::from_white_alpha(26)
             } else {
                 PALETTE.field
             };
-            let corners = CornerRadius::same(8);
+            let corners = CornerRadius::same(if theme::glassy_blur() { 16 } else { 8 });
             ui.painter()
                 .with_clip_rect(first.intersect(ui.clip_rect()))
                 .rect_filled(rect, corners, stripe);
@@ -2415,7 +2429,7 @@ mod tests {
         let (cover, round) = (CornerRadius::same(4), CornerRadius::same(255));
         // A row's cover and a suggestion's: 16 and 8.
         assert_eq!(refine_radius(square(56.0), cover), CornerRadius::same(16));
-        assert_eq!(refine_radius(square(48.0), cover), CornerRadius::same(16));
+        assert_eq!(refine_radius(square(48.0), cover), CornerRadius::same(10));
         assert_eq!(refine_radius(square(32.0), cover), CornerRadius::same(8));
         // Other sizes keep what was asked.
         assert_eq!(refine_radius(square(24.0), cover), cover);

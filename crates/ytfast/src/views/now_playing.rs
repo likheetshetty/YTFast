@@ -116,7 +116,7 @@ pub(super) fn places(window: f32, area: Rect, fullscreen: bool) -> Places {
 /// [`places`] (not in full screen) with the panel `share` of what is
 /// inside the margins, as wide as that comes: Better Lyrics' half-wide
 /// panel (`--blyrics-panel-size`).
-pub(super) fn places_sharing(window: f32, area: Rect, share: f32) -> Places {
+pub(super) fn places_sharing(window: f32, area: Rect, share: StorePanel) -> Places {
     let (main, panel) = page_places_sharing(window, area, Some(share));
     let switch = Rect::from_min_size(main.min, vec2(main.width(), video::SWITCH_HEIGHT));
     let room = Rect::from_min_max(
@@ -141,9 +141,15 @@ fn page_places(window: f32, area: Rect) -> (Rect, Rect) {
     page_places_sharing(window, area, None)
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum StorePanel {
+    Half,
+    GlassyVideo,
+}
+
 /// [`page_places`], the panel `share` of the rest when given (as wide as
 /// that comes).
-fn page_places_sharing(window: f32, area: Rect, share: Option<f32>) -> (Rect, Rect) {
+fn page_places_sharing(window: f32, area: Rect, share: Option<StorePanel>) -> (Rect, Rect) {
     let (top, side, gap, youtube_share) = if window >= 1800.0 {
         (64.0, 96.0, 96.0, 0.36)
     } else if window >= 1578.0 {
@@ -155,12 +161,19 @@ fn page_places_sharing(window: f32, area: Rect, share: Option<f32>) -> (Rect, Re
     } else {
         (24.0, 48.0, 48.0, 0.40)
     };
+    // Glassy Blur halves the column gap when the player shows video.
+    let gap = if matches!(share, Some(StorePanel::GlassyVideo)) {
+        gap / 2.0
+    } else {
+        gap
+    };
     let inner = Rect::from_min_max(
         pos2(area.left() + side, area.top() + top),
         pos2(area.right() - side, area.bottom()),
     );
     let panel_width = match share {
-        Some(share) => inner.width() * share,
+        Some(StorePanel::Half) => inner.width() * 0.5,
+        Some(StorePanel::GlassyVideo) => inner.width() * 0.37,
         None => (inner.width() * youtube_share).min(800.0),
     };
     let panel = Rect::from_min_max(pos2(inner.right() - panel_width, inner.top()), inner.max);
@@ -602,12 +615,12 @@ fn lyrics(app: &App, ui: &mut egui::Ui, entry: &Entry) {
 /// How bright a line is: the one being sung, those already sung, and
 /// those still to come (and the words of the one being sung not yet sung).
 const LIT: f32 = 1.0;
-const SUNG: f32 = 0.34;
-const COMING: f32 = 0.5;
+const SUNG: f32 = 0.70;
+const COMING: f32 = 0.78;
 /// What is under a line (in Latin letters, in English), as a share of the
 /// line's brightness.
 const UNDER: f32 = 0.7;
-/// Premium's sung lines, a little brighter.
+/// Premium's larger type uses a stronger fade.
 const PREMIUM_SUNG: f32 = 0.40;
 
 fn lines(app: &App, ui: &mut egui::Ui, lyrics: &Lyrics, video_id: &str) {
@@ -660,13 +673,11 @@ fn lines(app: &App, ui: &mut egui::Ui, lyrics: &Lyrics, video_id: &str) {
         ui.add_space(8.0);
         let mut new_tops = Vec::with_capacity(lyrics.lines.len());
         let width = ui.available_width() - 16.0;
-        // Lines that follow the song are large and bold; plain ones are
-        // set as YouTube Music sets them (14 on lines 19.6 apart).
+        // Keep YouTube Music's typography when word timing is available.
         // Premium: larger (32 bold, 26 in less room; plain ones 18 on 27).
         let premium = theme::premium();
-        let (mut font, gap, line_height) = match (lyrics.synced, premium) {
-            (true, false) => (theme::bold(24.0), 16.0, None),
-            (false, false) => (theme::regular(14.0), 0.0, Some(19.6)),
+        let (mut font, gap, mut line_height) = match (lyrics.synced, premium) {
+            (_, false) => (theme::regular(14.0), 0.0, Some(19.6)),
             (true, true) => (
                 theme::bold(if width >= 480.0 { 32.0 } else { 26.0 }),
                 24.0,
@@ -676,11 +687,13 @@ fn lines(app: &App, ui: &mut egui::Ui, lyrics: &Lyrics, video_id: &str) {
         };
         if lyrics.synced {
             font.size = crate::import_theme::lyric_size(font.size).min((width / 7.7).max(24.));
+            if !premium {
+                line_height = Some(font.size * 1.4);
+            }
         }
         // Under a line, smaller: it in Latin letters, and in English.
         let (small, small_height) = match (lyrics.synced, premium) {
-            (true, false) => (theme::regular(16.0), None),
-            (false, false) => (theme::regular(13.0), Some(18.2)),
+            (_, false) => (theme::regular(13.0), Some(18.2)),
             (true, true) => (
                 theme::regular(if width >= 480.0 { 19.0 } else { 16.0 }),
                 None,
@@ -691,11 +704,12 @@ fn lines(app: &App, ui: &mut egui::Ui, lyrics: &Lyrics, video_id: &str) {
         // its time is estimated.
         let feather = font.size * if lyrics.timed_words { 0.5 } else { 0.9 };
         let sung = if premium { PREMIUM_SUNG } else { SUNG };
+        let coming = if premium { 0.5 } else { COMING };
         for (i, line) in lyrics.lines.iter().enumerate() {
             let goal = match current {
                 Some(c) if c == i => LIT,
                 Some(c) if i < c => sung,
-                _ if lyrics.synced => COMING,
+                _ if lyrics.synced => coming,
                 _ => 1.0,
             };
             let bright = lyric_lines::ease(ui.ctx(), id.with(("line", i)), goal, 0.35);
@@ -740,7 +754,7 @@ fn lines(app: &App, ui: &mut egui::Ui, lyrics: &Lyrics, video_id: &str) {
                 match clock {
                     // The line being sung, word by word.
                     Some(position) if current == Some(i) && !line.words.is_empty() => {
-                        let unsung = shade(bright.min(COMING));
+                        let unsung = shade(bright.min(coming));
                         let lit = lyric_lines::sung(
                             &galley,
                             &line.words,
@@ -844,6 +858,15 @@ pub(super) fn related_in(app: &App, ui: &mut egui::Ui, entry: &Entry, look: &pag
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn glassy_video_uses_the_wider_picture_column() {
+        let area = Rect::from_min_max(pos2(240., 64.), pos2(1280., 748.));
+        let places = places_sharing(1280., area, StorePanel::GlassyVideo);
+        assert!((places.panel.width() - 343.36).abs() < 0.01);
+        assert!((places.room.width() - 556.64).abs() < 0.01);
+        assert_eq!(places.panel.left() - places.room.right(), 28.);
+    }
 
     /// The switch stays at the top of the room left of the panel, at the
     /// same height whatever the picture (a square cover or a 16:9 video, in

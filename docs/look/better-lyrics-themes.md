@@ -19,6 +19,41 @@ right of the top capsule. YTFast keeps its app mark, native navigation,
 Radar and its own Settings page. The original theme keeps word timing
 and translation where available.
 
+## Chrome comparison on Windows
+
+The 1280 × 820 reference used Chrome at 150% scaling and the Windows demo
+at the same size. The smaller window was 960 × 650. For each route, capture
+YouTube Music first, then inject Better Lyrics' base CSS and the original
+theme compiled with `rics` 0.3.22. Set `blyrics-stylized` on the app and
+`--blyrics-background-img` from the current track when present. Wait for
+fonts and layout to settle. Compare bounding rectangles in CSS pixels with
+the demo's logical coordinates from `tools/look/demo.ps1 list`.
+
+| Area | Current reference at 1280 × 820 |
+|---|---|
+| Home | The first song starts at y=244, or 236 in Glassy Blur. The first card on a five-card shelf is 146.4 wide, or 148.8 in Glassy Blur. |
+| Explore | Desktop tiles are 110 high with a 26 icon above a 20 label and corners of 16. Three or four destinations fit on one row. |
+| Apple Music Refine | Expanded navigation rows are 24 high. The search field is 44 high. The bottom capsule spans 92% of the whole window up to 1200. Its left edge is 51.2 and its bottom edge is 800. |
+| Glassy Blur | The search field is 40 high. Video uses a 37% side panel and a 28 gap. Audio uses a 50% panel and a 56 gap. |
+| Both store menus | Entries are 240 × 34 with icons at the right. Corners are 16 with four points above and below the entries. |
+| Full-screen lyrics | Refine starts at x=512 with a 400 cover. Glassy Blur starts at x=581.6 with a 451 cover. YTFast keeps the title under the art, the mode switch and playback controls. |
+| YouTube Music lyrics | 14 regular with a 19.6 line height. Timed words still highlight. |
+
+The comparison included Home, collapsed navigation, hover, song menu,
+Explore, Moods & genres, album, artist, playlist, suggestions, results,
+Up next, Lyrics, Related, video, full screen and a small window. For demo
+search without taking focus use the pointer steps `over Search`, `click`,
+`text mara`, then `enter`. The demo tool accepts `key -Key F` for full screen.
+
+Chrome was signed out. The browser used compiled styles without extension
+scripts. The two store lyrics panels used sample lead vocals in Better
+Lyrics markup. The demo uses fictional tracks, so cover colours, content,
+queue controls and line timing differ. The native player keeps three tabs
+and its Song and Video switch. YouTube Music's own full screen fills the
+window with art while YTFast keeps the side panel available. Account-only
+pages, extension animation timing and Mac rendering remain unverified.
+The historical measurements below predate this pass.
+
 ## Import a theme
 
 Choose a base in **Settings → Appearance**, then **Import theme**. Drop a

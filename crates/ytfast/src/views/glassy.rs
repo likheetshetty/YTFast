@@ -3,7 +3,7 @@
 //! Dynamic Background's background, `views::dynamic`) and Apple Music
 //! Refine (on its own, darker one, `dynamic::APPLE_REFINE_WASH`). Each look's
 //! cover, icon tabs and lyrics, in SF Pro Display Bold, as its [`Style`]
-//! says; in full screen, each theme's picture in the store. Measured on
+//! says. Full-screen column widths and artwork positions measured on
 //! music.youtube.com wearing the themes as Better Lyrics compiles them
 //! (`docs/look/better-lyrics-themes.md`).
 
@@ -56,16 +56,11 @@ pub(super) struct Style {
     pub full_screen: FullScreenLayout,
 }
 
-/// Full screen, as each theme's picture in the store shows it.
+/// Full-screen columns in the two store stylesheets.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum FullScreenLayout {
-    /// The cover in the lower left corner with the song beside its foot,
-    /// the lyrics in the right 40% (Glassy Blur's, Better Lyrics' older
-    /// "corner" layout).
-    Corner,
-    /// The cover on the left with the song centred under it, the lyrics
-    /// from 59% across (Apple Music Refine's).
-    Under,
+    Glassy,
+    Refine,
 }
 
 /// Glassy Blur's: the cover at most 55% of the window's height at the top
@@ -96,7 +91,7 @@ pub(super) const GLASSY: Style = Style {
     rise_always: true,
     under: 1.0,
     lit_seconds: 0.5,
-    full_screen: FullScreenLayout::Corner,
+    full_screen: FullScreenLayout::Glassy,
 };
 
 /// Apple Music Refine's: the cover as large as YouTube Music makes it,
@@ -129,7 +124,7 @@ pub(super) const APPLE_REFINE: Style = Style {
     rise_always: false,
     under: 0.55,
     lit_seconds: 0.4,
-    full_screen: FullScreenLayout::Under,
+    full_screen: FullScreenLayout::Refine,
 };
 
 /// The look being drawn's.
@@ -144,9 +139,6 @@ pub(super) fn style() -> &'static Style {
 /// Glassy Blur's cover at most 55% of the window's height (`max-width:
 /// 55vh`), on the page and in full screen.
 pub(super) const COVER_SHARE: f32 = 0.55;
-/// Better Lyrics' side panel: half of what is inside the page's margins
-/// (`--blyrics-panel-size: 50%`).
-pub(super) const PANEL_SHARE: f32 = 0.5;
 /// The player bar the player page is laid out over
 /// (`--ytmusic-player-bar-height`), whatever the look draws.
 const PAGE_BAR: f32 = 72.0;
@@ -154,10 +146,6 @@ const PAGE_BAR: f32 = 72.0;
 /// (`#tab-renderer`, measured: 474 beside a panel 464 wide), its scroll bar
 /// hidden.
 const WIDER: f32 = 10.0;
-/// In full screen's corner layout, the lyrics take the right 40% of what
-/// is inside the margins.
-const FULL_SCREEN_PANEL: f32 = 0.4;
-
 /// The lyrics' lines are 1.333 times their size apart, with `2rem` above
 /// and below each line and `0.25em` at its sides.
 const LINE_SPACING: f32 = 1.333;
@@ -208,8 +196,12 @@ pub(super) fn page(app: &App, ui: &mut egui::Ui, entry: &Entry) {
             area.bottom() + (theme::player_bar_height() - PAGE_BAR).max(0.0),
         ),
     );
-    // YouTube Music's places with Better Lyrics' half-wide panel.
-    let places = now_playing::places_sharing(window.width(), area, PANEL_SHARE);
+    let share = if theme::glassy_blur() && video::shown(app) {
+        now_playing::StorePanel::GlassyVideo
+    } else {
+        now_playing::StorePanel::Half
+    };
+    let places = now_playing::places_sharing(window.width(), area, share);
     video::switch(app, ui, places.switch);
     let (art, room) = cover_places(&places, area, window, style);
     picture(app, ui, entry, art, room, style);
@@ -913,11 +905,7 @@ fn blurred(painter: &Painter, at: Pos2, galley: &Arc<Galley>, alpha: f32, sigma:
     }
 }
 
-/// The player page in full screen, as the theme's picture in the store
-/// shows it (Better Lyrics' "corner" layout): margins of 64 (48 in a window
-/// under 1280), the cover 55% of the screen's height in the lower left
-/// corner, the song's name (25) and artist (20, at 70%) beside its foot,
-/// the lyrics in the right 40% with no tabs.
+/// Full-screen player with the lyrics alongside the cover.
 fn full_screen(
     app: &App,
     ui: &mut egui::Ui,
@@ -926,19 +914,12 @@ fn full_screen(
     window: Rect,
     style: &Style,
 ) {
-    let places = match style.full_screen {
-        FullScreenLayout::Corner => full_screen_places(area, window),
-        FullScreenLayout::Under => under_places(area, window),
-    };
+    let video = video::shown(app);
+    let places = full_screen_places(area, window, style.full_screen, video);
     video::switch(app, ui, places.switch);
     picture(app, ui, entry, places.cover, places.cover, style);
-    if !video::shown(app) {
-        match style.full_screen {
-            FullScreenLayout::Corner => {
-                song_beside(ui, entry, places.cover, places.panel.left() - 40.0);
-            }
-            FullScreenLayout::Under => song_under(ui, entry, places.cover),
-        }
+    if !video {
+        song_under(ui, entry, places.cover);
     }
     let mut panel = ui.new_child(
         UiBuilder::new()
@@ -947,39 +928,6 @@ fn full_screen(
     );
     panel.spacing_mut().item_spacing.y = 0.0;
     lyrics(app, &mut panel, entry, true, style);
-}
-
-/// Apple Music Refine's places in full screen, as its picture in the store
-/// shows them (a 1534 by 862 window): the cover 55.7% of the window's height
-/// across, 5.2% of its width from the left and 20.7% of its height from the
-/// top, the song's name and artist centred under it, the lyrics from 59%
-/// across to the margin on the right.
-pub(super) fn under_places(area: Rect, window: Rect) -> FullScreen {
-    let left = window.left() + (window.width() * 0.052).clamp(48.0, 120.0);
-    let panel_left = window.left() + window.width() * 0.59;
-    let panel = Rect::from_min_max(
-        pos2(panel_left, area.top() + 48.0),
-        pos2(area.right() - (left - window.left()), area.bottom()),
-    );
-    // Room under the cover for the song's name and artist.
-    let below = 90.0;
-    let side = (window.height() * 0.557)
-        .min(panel_left - left - 48.0)
-        .min(area.height() - 48.0 - below)
-        .max(0.0);
-    let top = (window.top() + window.height() * 0.207)
-        .max(area.top() + 48.0)
-        .min(area.bottom() - side - below);
-    let cover = Rect::from_min_size(pos2(left, top), vec2(side, side));
-    let switch = Rect::from_min_size(
-        pos2(cover.left(), cover.top() - video::SWITCH_ROOM),
-        vec2(cover.width(), video::SWITCH_HEIGHT),
-    );
-    FullScreen {
-        switch,
-        cover,
-        panel,
-    }
 }
 
 /// The song's name (25, white: the theme's `2.5rem`) and its artists (15
@@ -1022,68 +970,56 @@ pub(super) struct FullScreen {
     pub panel: Rect,
 }
 
-/// The places in full screen for the player page's `area` in `window`.
-pub(super) fn full_screen_places(area: Rect, window: Rect) -> FullScreen {
-    let side = if window.width() >= 1280.0 { 64.0 } else { 48.0 };
-    let inner = area.shrink(side);
-    let panel = Rect::from_min_max(
-        pos2(
-            inner.right() - inner.width() * FULL_SCREEN_PANEL,
-            inner.top(),
+/// Use the page's horizontal padding and the themes' fullscreen panel
+/// percentages. Refine reserves a 400-point artwork column before shrinking
+/// the panel. Glassy caps the art at 55vh and centres it in its column.
+fn full_screen_places(
+    area: Rect,
+    window: Rect,
+    layout: FullScreenLayout,
+    video: bool,
+) -> FullScreen {
+    let pad = match window.width() as u32 {
+        1800.. => 96.,
+        1578.. => 64.,
+        1150.. => 56.,
+        _ => 48.,
+    };
+    let inner = area.shrink2(vec2(pad, 0.));
+    let (share, gap, limit, center) = match (layout, video) {
+        (FullScreenLayout::Refine, false) => (0.66, pad, 400., window.center().y),
+        (FullScreenLayout::Glassy, false) => (
+            0.55,
+            0.,
+            window.height() * COVER_SHARE,
+            window.center().y - 32.,
         ),
-        pos2(inner.right(), area.bottom()),
-    );
-    // The cover's foot sits a little above the margin (the store picture:
-    // 150 above the screen's foot at 1080, the player bar's 72 included).
-    let bottom = inner.bottom() - 16.0;
-    let room = (panel.left() - inner.left() - 200.0).max(0.0);
-    let side_length = (window.height() * COVER_SHARE)
-        .min(room)
-        .min(bottom - inner.top() - video::SWITCH_ROOM)
-        .max(0.0);
-    let cover = Rect::from_min_max(
-        pos2(inner.left(), bottom - side_length),
-        pos2(inner.left() + side_length, bottom),
-    );
-    let switch = Rect::from_min_size(
-        pos2(cover.left(), cover.top() - video::SWITCH_ROOM),
-        vec2(cover.width(), video::SWITCH_HEIGHT),
+        (FullScreenLayout::Glassy, true) => (0.36, 0., inner.width(), inner.center().y),
+        (FullScreenLayout::Refine, true) => (0.25, pad, inner.width(), inner.center().y),
+    };
+    let mut column = inner.width() * (1. - share) - gap;
+    if layout == FullScreenLayout::Refine && !video {
+        column = column.max(400_f32.min(inner.width() * 0.5));
+    }
+    let panel = Rect::from_min_max(pos2(inner.left() + column + gap, inner.top()), inner.max);
+    let below = if video { 0. } else { 90. };
+    let height = (inner.height() - video::SWITCH_ROOM - below).max(0.);
+    let width = column
+        .min(limit)
+        .min(if video { height * 16. / 9. } else { height });
+    let h = if video { width * 9. / 16. } else { width };
+    let y = (center - h / 2.)
+        .min(inner.bottom() - below - h)
+        .max(inner.top() + video::SWITCH_ROOM);
+    let cover = Rect::from_min_size(
+        pos2(inner.left() + (column - width) / 2., y),
+        vec2(width, h),
     );
     FullScreen {
-        switch,
+        switch: video::row_above(cover),
         cover,
         panel,
     }
-}
-
-/// The song's name (25, white) and its artists (20, at 70%) beside the
-/// cover's foot, 25 to its right (`#blyrics-song-info`), one line each, cut
-/// at `right`.
-fn song_beside(ui: &egui::Ui, entry: &Entry, cover: Rect, right: f32) {
-    let left = cover.right() + 25.0;
-    let width = (right - left).max(0.0);
-    if width < 40.0 {
-        return;
-    }
-    let line = |text: &str, size: f32, color: Color32| {
-        let mut job = egui::text::LayoutJob::simple_singleline(
-            text.to_string(),
-            fastframe_fonts::Weight::Bold.font_id(size),
-            color,
-        );
-        job.wrap.max_width = width;
-        job.wrap.max_rows = 1;
-        job.wrap.break_anywhere = true;
-        ui.fonts_mut(|f| f.layout_job(job))
-    };
-    let artist = line(&entry.track.artists, 20.0, PALETTE.secondary);
-    let title = line(&entry.track.title, 25.0, PALETTE.text);
-    let artist_top = cover.bottom() - artist.size().y - 2.0;
-    let title_top = artist_top - title.size().y - 2.0;
-    ui.painter()
-        .galley(pos2(left, title_top), title, PALETTE.text);
-    ui.painter()
-        .galley(pos2(left, artist_top), artist, PALETTE.secondary);
 }
 
 #[cfg(test)]
@@ -1152,7 +1088,8 @@ mod tests {
     fn places_at_1920() -> (now_playing::Places, Rect, Rect) {
         let window = Rect::from_min_size(Pos2::ZERO, vec2(1920.0, 1080.0));
         let area = Rect::from_min_max(pos2(240.0, 64.0), pos2(1920.0, 1008.0));
-        let places = now_playing::places_sharing(window.width(), area, PANEL_SHARE);
+        let places =
+            now_playing::places_sharing(window.width(), area, now_playing::StorePanel::Half);
         (places, area, window)
     }
 
@@ -1173,7 +1110,8 @@ mod tests {
         // On a laptop's window it is as large as fits under the switch.
         let window = Rect::from_min_size(Pos2::ZERO, vec2(1280.0, 820.0));
         let area = Rect::from_min_max(pos2(240.0, 64.0), pos2(1280.0, 748.0));
-        let places = now_playing::places_sharing(window.width(), area, PANEL_SHARE);
+        let places =
+            now_playing::places_sharing(window.width(), area, now_playing::StorePanel::Half);
         let (art, room) = cover_places(&places, area, window, &APPLE_REFINE);
         assert_eq!(art.width(), room.width().min(room.height()));
         assert_eq!(art.center(), room.center());
@@ -1184,7 +1122,8 @@ mod tests {
         // At 1280 by 820: 64 under the column's top (the switch, and 32).
         let window = Rect::from_min_size(Pos2::ZERO, vec2(1280.0, 820.0));
         let area = Rect::from_min_max(pos2(240.0, 64.0), pos2(1280.0, 748.0));
-        let places = now_playing::places_sharing(window.width(), area, PANEL_SHARE);
+        let places =
+            now_playing::places_sharing(window.width(), area, now_playing::StorePanel::Half);
         let (art, room) = cover_places(&places, area, window, &GLASSY);
         assert_eq!(art.top(), places.switch.top() + 64.0);
         assert_eq!(art.top(), room.top());
@@ -1270,38 +1209,31 @@ mod tests {
     }
 
     #[test]
-    fn apple_music_refines_full_screen_puts_the_song_under_the_cover() {
-        // Its store picture, a window 1534 by 862: the cover 480 across at
-        // (80, 178), the lyrics from 905 across.
-        let window = Rect::from_min_size(Pos2::ZERO, vec2(1534.0, 862.0));
-        let area = Rect::from_min_size(Pos2::ZERO, vec2(1534.0, 790.0));
-        let places = under_places(area, window);
-        assert!((places.cover.width() - 480.0).abs() < 1.0, "{places:?}");
-        assert!((places.cover.left() - 80.0).abs() < 1.0, "{places:?}");
-        assert!((places.cover.top() - 178.0).abs() < 1.0, "{places:?}");
-        assert!((places.panel.left() - 905.0).abs() < 1.0, "{places:?}");
-        assert!(places.switch.bottom() <= places.cover.top());
-        // Room under the cover for the song's name and artist.
-        assert!(places.cover.bottom() + 90.0 <= area.bottom());
-    }
-
-    #[test]
-    fn full_screen_puts_the_cover_low_left_and_the_lyrics_right() {
-        // A 1920 by 1080 screen, the player bar's 72 under the page.
-        let window = Rect::from_min_size(Pos2::ZERO, vec2(1920.0, 1080.0));
-        let area = Rect::from_min_size(Pos2::ZERO, vec2(1920.0, 1008.0));
-        let places = full_screen_places(area, window);
-        // The store picture: the cover 594 at 64 from the left, its foot
-        // about 150 above the screen's.
-        assert!((places.cover.width() - 594.0).abs() < 0.01);
-        assert_eq!(places.cover.left(), 64.0);
-        assert!((places.cover.bottom() - (1080.0 - 150.0)).abs() <= 4.0);
-        // The lyrics in the right 40% of what is inside the margins.
-        assert!((places.panel.left() - (1920.0 - 64.0 - 0.4 * 1792.0)).abs() < 0.01);
-        assert_eq!(places.panel.right(), 1920.0 - 64.0);
-        assert!(places.cover.right() + 200.0 <= places.panel.left());
-        // The switch over the cover.
-        assert!(places.switch.bottom() <= places.cover.top());
+    fn full_screen_columns_follow_the_browser_and_keep_the_song_visible() {
+        for (layout, left, top, width, panel) in [
+            (FullScreenLayout::Refine, 56., 210., 400., 512.),
+            (FullScreenLayout::Glassy, 93.3, 152.5, 451., 581.6),
+        ] {
+            for size in [vec2(1280., 820.), vec2(960., 600.), vec2(1920., 1080.)] {
+                let window = Rect::from_min_size(Pos2::ZERO, size);
+                let area = Rect::from_min_size(Pos2::ZERO, size - vec2(0., 80.));
+                for video in [false, true] {
+                    let p = full_screen_places(area, window, layout, video);
+                    assert!(area.expand(0.01).contains_rect(p.switch));
+                    assert!(p.switch.bottom() <= p.cover.top() + 0.01);
+                    assert!(p.cover.right() <= p.panel.left() + 0.01);
+                    assert!(
+                        p.cover.bottom() + if video { 0. } else { 90. } <= area.bottom() + 0.01
+                    );
+                    if size.x == 1280. && !video {
+                        assert!((p.cover.width() - width).abs() < 0.01);
+                        assert!((p.cover.left() - left).abs() < 0.01);
+                        assert!((p.cover.top() - top).abs() < 0.01);
+                        assert!((p.panel.left() - panel).abs() < 0.01);
+                    }
+                }
+            }
+        }
     }
 
     /// Related in the store looks' panel keeps a song's name readable: its

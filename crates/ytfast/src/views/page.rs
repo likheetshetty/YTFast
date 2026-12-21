@@ -381,7 +381,7 @@ fn is_chip_row(route: &Route, section: &Section) -> bool {
         })
 }
 
-/// Explore's three big buttons: buttons with icons.
+/// Explore's big buttons: buttons with icons.
 fn is_big_buttons(section: &Section) -> bool {
     section.items.iter().any(|i| match i {
         Item::Card(card) => card.thumbnail.is_none() && card.look.icon.is_some(),
@@ -544,8 +544,8 @@ pub fn sections(app: &App, ui: &mut egui::Ui, route: &Route, page: &Page, look: 
         section_block(app, ui, route, section, index, look);
         if index + 1 < count && section.top.is_none() {
             let after = if is_chip_row(route, section) {
-                // The chips' 8 and their margin of 6 (`chip-cloud`).
-                14.0
+                // Glassy Blur removes the chip cloud's eight points of padding.
+                if theme::glassy_blur() { 6.0 } else { 14.0 }
             } else if is_big_buttons(section) {
                 // Explore's buttons: 56 under them.
                 56.0
@@ -2377,33 +2377,22 @@ fn section_block(
         match section.shape {
             // Moods and genres: buttons. One row that scrolls sideways at
             // the top of Home, wrapped elsewhere.
-            // Explore's three big buttons: equal columns, 24 apart (16
-            // under 1150, one column under 936), 32 above them.
+            // The web shelf can include Podcasts as a fourth tile.
             _ if is_big_buttons(section) => {
                 let window = ui.ctx().content_rect().width();
-                let (columns, gap) = if window < 936.0 {
-                    (1.0, 16.0)
-                } else if window < 1150.0 {
-                    (3.0, 16.0)
+                let columns = if window < 936.0 {
+                    1.0
                 } else {
-                    (3.0, 24.0)
+                    cards.len().clamp(1, 4) as f32
                 };
+                let gap = if window < 1150.0 { 16.0 } else { 24.0 };
                 let full = ui.available_width();
                 let width = (full - gap * (columns - 1.0)) / columns;
-                // The words: a 45th of the content up to 1363 wide, then 24;
-                // the icon's gap 8 under 1150, 12, then 16 from 1364.
-                let (size, icon_gap) = if window >= 1364.0 {
-                    (24.0, 16.0)
-                } else if window >= 1150.0 {
-                    (full / 45.0, 12.0)
-                } else {
-                    (full / 45.0, 8.0)
-                };
                 ui.add_space(if window >= 1578.0 { 40.0 } else { 32.0 });
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing = vec2(gap, gap);
                     for card in &cards {
-                        widgets::big_button(app, ui, card, width, icon_gap, size);
+                        widgets::big_button(app, ui, card, width);
                     }
                 });
             }
@@ -2461,11 +2450,6 @@ fn section_block(
                             widgets::chip(app, ui, card);
                         }
                     });
-                    // The chips' row scrolls sideways as a shelf does
-                    // (`ytmusic-chip-cloud-renderer`).
-                    if !theme::premium() {
-                        ui.add_space(CHROME_SCROLL_BAR);
-                    }
                 } else {
                     // Elsewhere (over Liked Music's songs, measured signed
                     // in): one row, 32 high, 12 apart, that scrolls
@@ -2551,7 +2535,12 @@ fn section_block(
                 );
             }
         });
-        ui.add_space(look.carousel_foot);
+        // Home's song grid leaves four points before the next shelf's margin.
+        if *route == Route::Home {
+            ui.add_space(4.0);
+        } else {
+            ui.add_space(look.carousel_foot);
+        }
         return;
     }
     let style = look.rows;

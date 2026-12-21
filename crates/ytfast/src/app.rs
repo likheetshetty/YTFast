@@ -12405,7 +12405,7 @@ mod tests {
     fn a_lyric_clicked_after_scrolling_glides_there_from_where_it_was() {
         use crate::lyrics::State;
         use crate::theme::Theme;
-        let texts: Vec<String> = (0..40).map(|n| format!("Line number {n}")).collect();
+        let texts: Vec<String> = (0..90).map(|n| format!("Line number {n}")).collect();
         let timed: Vec<(u64, &str)> = texts
             .iter()
             .enumerate()
@@ -12423,14 +12423,14 @@ mod tests {
             w.h.app
                 .lyrics
                 .insert("a".into(), State::Ready(timed_lyrics(&timed)));
-            // The sixth line being sung (a third of the way down), paused.
+            // Start far enough into the song to scroll even with 14-point lyrics.
             w.h.app.audio_status.entry = Some(w.h.entry().0);
-            w.h.app.audio_status.position = 21.5;
+            w.h.app.audio_status.position = 45.5;
             // The player page risen, and at rest.
             for _ in 0..4 {
                 w.settle();
             }
-            let sung = w.find("Line number 5", 0);
+            let sung = w.find("Line number 11", 0);
             // Scrolled by hand, a long way down.
             for _ in 0..5 {
                 w.wheel(sung.center(), -200.0);
@@ -12438,7 +12438,7 @@ mod tests {
             w.frame(Vec::new());
             w.frame(Vec::new());
             // A line further down, on screen.
-            let (name, before) = (8..40)
+            let (name, before) = (14..90)
                 .map(|n| format!("Line number {n}"))
                 .map(|name| {
                     let rect = w.find(&name, 0);
@@ -12450,7 +12450,7 @@ mod tests {
             assert!(
                 w.h.commands()
                     .iter()
-                    .any(|c| matches!(c, Command::Seek(to) if *to > 21.5)),
+                    .any(|c| matches!(c, Command::Seek(to) if *to > 45.5)),
                 "{theme:?}: the song jumps to the line"
             );
             // The frame after the click, then until the lyrics rest.
@@ -12679,13 +12679,7 @@ mod tests {
                 w.settle();
                 let bar = middle_of_bar(&w);
                 assert!(
-                    (bar - if look == Theme::AppleMusicRefine {
-                        640.0 + if mini { 36.0 } else { 120.0 }
-                    } else {
-                        640.0
-                    })
-                    .abs()
-                        < 0.5,
+                    (bar - 640.0).abs() < 0.5,
                     "{look:?}, menu closed {mini}: the bar's middle is {bar}"
                 );
             }
@@ -13234,7 +13228,11 @@ mod tests {
     #[test]
     fn refine_progress_follows_the_floating_player() {
         use crate::theme::Theme;
-        for size in [egui::vec2(1707.0, 1019.0), egui::vec2(1000.0, 700.0)] {
+        for size in [
+            egui::vec2(1707.0, 1019.0),
+            egui::vec2(1000.0, 700.0),
+            egui::vec2(MIN_WINDOW_SIZE[0], MIN_WINDOW_SIZE[1]),
+        ] {
             let parts = keyed(parts_of(Theme::AppleMusicRefine, "home", size, false));
             let part = |role: &str, name: &str| {
                 parts
@@ -13251,9 +13249,9 @@ mod tests {
             };
             // Accessibility bounds are snapped to logical pixels.
             let line = part("Slider", "Position in the song");
-            let pill = crate::better_lyrics::apple_refine_player_bar(egui::Rect::from_min_max(
-                egui::pos2(240., 0.),
-                size.to_pos2(),
+            let pill = crate::better_lyrics::apple_refine_player_bar(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                size,
             ));
             assert!(
                 (line.center().x - pill.center().x).abs() <= 0.51,
@@ -13277,8 +13275,8 @@ mod tests {
                     key.0 == "Button" && key.1 == "Like" && pill.contains(rect.center())
                 })
                 .count();
-            // 1707 wide: like stands in the bar. 1000 wide: the name first.
-            assert_eq!(likes, usize::from(size.x > 1100.0), "{size:?}");
+            // Like fits even at the minimum supported window width.
+            assert_eq!(likes, 1, "{size:?}");
         }
     }
 }

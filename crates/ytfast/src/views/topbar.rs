@@ -231,14 +231,18 @@ fn youtube_music_places(
     // The search box: at most 480, 42 high, in the bar's middle (from y 11).
     let room = if badge > 0.0 { badge + 8.0 } else { 0.0 };
     let width = (arrows.left() - room - 16.0 - search_left).clamp(120.0, 480.0);
-    let field = Rect::from_min_size(pos2(search_left, bar.center().y - 21.0), vec2(width, 42.0));
+    let height = if theme::glassy_blur() { 40.0 } else { 42.0 };
+    let field = Rect::from_min_size(
+        pos2(search_left, bar.center().y - height / 2.0),
+        vec2(width, height),
+    );
     (avatar, arrows, field)
 }
 
 /// Apple Music Refine's places in its capsule: the account 26 with its
 /// right 13.6 in from the capsule's (`padding-right`), back and forward 8
 /// before it, the search box from 350.7 in (the theme's measured 382.3 at
-/// 1280), up to 12 before them, at most 1000, 43.3 high, on the capsule's
+/// 1280), up to 12 before them, at most 1000, 44 high, on the capsule's
 /// middle line.
 fn refine_places(capsule: Rect, name_right: f32, badge: f32) -> (Rect, Rect, Rect) {
     let y = capsule.center().y;
@@ -252,7 +256,7 @@ fn refine_places(capsule: Rect, name_right: f32, badge: f32) -> (Rect, Rect, Rec
         .min(arrows.left() - room - 132.)
         .max(name_right + 12.0);
     let width = (arrows.left() - room - 12.0 - left).clamp(120.0, 1000.0);
-    let field = Rect::from_min_size(pos2(left, y - 21.65), vec2(width, 43.3));
+    let field = Rect::from_min_size(pos2(left, y - 22.0), vec2(width, 44.0));
     (avatar, arrows, field)
 }
 
@@ -1093,6 +1097,7 @@ mod tests {
             let bar = Rect::from_min_size(pos2(0., 0.), vec2(width, 64.));
             let capsule = crate::better_lyrics::apple_refine_top_bar(bar, 138.);
             let (avatar, arrows, field) = refine_places(capsule, capsule.left() + 172., 80.);
+            assert_eq!(field.height(), 44.);
             assert_eq!(capsule.height(), 54.);
             assert!(capsule.width() <= 1400. && capsule.right() <= width - 146.);
             assert!(capsule.contains_rect(field) && capsule.contains_rect(avatar));

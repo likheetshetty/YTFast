@@ -140,6 +140,9 @@ enum Step {
     /// Turns its wheel where it is: what is under it moves this far, in
     /// points (up, with a `y` under 0: what was below comes into sight).
     Wheel(egui::Vec2),
+    /// Feed the demo's focused text field without taking desktop focus.
+    Text(String),
+    Enter(bool),
     /// Leaves the window.
     Off,
 }
@@ -280,6 +283,8 @@ impl Driver {
             (x.is_finite() && y.is_finite()).then_some((x, y))
         };
         let steps = match (verb, rest.trim()) {
+            ("text", words) if !words.is_empty() => vec![Step::Text(words.to_owned())],
+            ("enter", "") => vec![Step::Enter(true), Step::Enter(false)],
             ("off", "") => vec![Step::Off],
             ("down", "") => vec![Step::Button(Primary, true)],
             ("up", "") => vec![Step::Button(Primary, false)],
@@ -354,6 +359,14 @@ impl Driver {
                     Vec::new()
                 }
             },
+            Step::Text(text) => vec![egui::Event::Text(text)],
+            Step::Enter(pressed) => vec![egui::Event::Key {
+                key: egui::Key::Enter,
+                physical_key: None,
+                pressed,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
             Step::Off => {
                 self.pointer = None;
                 vec![egui::Event::PointerGone]

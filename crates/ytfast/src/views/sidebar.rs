@@ -416,7 +416,7 @@ fn showing(app: &App, route: &Route) -> bool {
         || (*route == Route::Radar && app.route == Route::Stats)
 }
 
-/// Home, Explore, Library: an icon and a name, 48 high. With `glides`,
+/// Home, Explore, Library: an icon and a name, 24 high in Refine and 48 elsewhere. With `glides`,
 /// the fill of the page showing is left to [`paint_glide`]: its place is
 /// returned.
 fn nav_item(
@@ -427,7 +427,8 @@ fn nav_item(
     route: Route,
     glides: bool,
 ) -> Option<Rect> {
-    let (slot, _) = ui.allocate_exact_size(vec2(ui.available_width(), 48.0), Sense::hover());
+    let height = if theme::apple_refine() { 24.0 } else { 48.0 };
+    let (slot, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
     let premium = theme::premium();
     // Glassy Blur: 8 further in at each side (`margin: 0 8px`).
     let rect = slot.shrink2(if premium {

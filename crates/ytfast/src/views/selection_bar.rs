@@ -20,19 +20,8 @@ pub fn show(app: &App, ui: &egui::Ui) {
     } else {
         33.0
     };
-    let size = vec2(396.0, 70.0);
-    let menu = if app.fullscreen {
-        0.0
-    } else {
-        super::sidebar::width(app)
-    };
-    let rect = Rect::from_min_size(
-        pos2(
-            middle(window, menu) - size.x / 2.0,
-            window.bottom() - foot - size.y,
-        ),
-        size,
-    );
+    let rect = placement(window, foot);
+    let size = rect.size();
     egui::Area::new(egui::Id::new("selection-bar"))
         .order(egui::Order::Foreground)
         .fixed_pos(rect.min)
@@ -112,17 +101,12 @@ pub fn show(app: &App, ui: &egui::Ui) {
         });
 }
 
-/// The bar's middle, across: the window's, as YouTube Music's. Apple Music
-/// Refine's is its one middle line, the middle of what is right of the
-/// menu (`menu` wide), where its player bar's pill and its short messages
-/// stand: in the window's middle the bar stood 120 left of the pill under
-/// it.
-fn middle(window: Rect, menu: f32) -> f32 {
-    if theme::apple_refine() {
-        (window.left() + menu + window.right()) / 2.0
-    } else {
-        window.center().x
-    }
+/// Like the player, the selection bar stays centred when the guide changes.
+fn placement(window: Rect, foot: f32) -> Rect {
+    Rect::from_center_size(
+        pos2(window.center().x, window.bottom() - foot - 35.),
+        vec2(396., 70.),
+    )
 }
 
 /// One of the bar's buttons: a 40 spot, its icon 24 `#aaa`, white@0.20
@@ -147,23 +131,14 @@ fn paint_button(ui: &egui::Ui, response: &egui::Response, icon: Icon) {
 mod tests {
     use super::*;
 
-    /// The bar for ticked songs stands in the window's middle, as YouTube
-    /// Music's; in Apple Music Refine it stands over the player bar's pill,
-    /// on the look's middle line, with the menu open, closed or gone.
     #[test]
-    fn apple_music_refines_bar_for_ticked_songs_stands_over_its_player_bar() {
-        let window = Rect::from_min_size(pos2(0.0, 0.0), vec2(1707.0, 1019.0));
-        theme::set(theme::Theme::YouTubeMusic);
-        assert_eq!(middle(window, 240.0), 853.5);
-        theme::set(theme::Theme::AppleMusicRefine);
-        for menu in [theme::GUIDE_MINI_WIDTH, 240.0, 0.0] {
-            let page = Rect::from_min_max(pos2(menu, 64.0), window.max);
-            let pill = crate::better_lyrics::apple_refine_player_bar(page);
-            assert!(
-                (middle(window, menu) - pill.center().x).abs() < 0.01,
-                "{menu}: {pill:?}"
-            );
+    fn selection_stays_centred_above_the_floating_player() {
+        for width in [960., 1280., 1707.] {
+            let window = Rect::from_min_size(pos2(0., 0.), vec2(width, 820.));
+            let pill = crate::better_lyrics::apple_refine_player_bar(window);
+            let selection = placement(window, 96.);
+            assert!((selection.center().x - pill.center().x).abs() < 0.01);
+            assert_eq!(selection.bottom() + 16., pill.top());
         }
-        theme::set(theme::Theme::YouTubeMusic);
     }
 }

@@ -208,7 +208,7 @@ fn floating(ui: &egui::Ui) -> Rect {
 }
 
 /// Apple Music Refine's player bar, a pill floating over the page (20 from
-/// the window's foot, 60 high, 92% of the area right of the menu, at most
+/// the window's foot, 60 high, 92% of the window, at most
 /// 1200, centred in it; `better_lyrics::APPLE_REFINE_GLASS`). Returns its
 /// rectangle.
 fn refine_floating(app: &App, ui: &egui::Ui) -> Rect {
@@ -227,7 +227,7 @@ fn refine_floating(app: &App, ui: &egui::Ui) -> Rect {
     }
     // Under the player page, its veil carries on to the window's foot.
     crate::better_lyrics::apple_refine_veil_beside(app, ui.painter(), area);
-    let pill = crate::better_lyrics::apple_refine_player_bar(area);
+    let pill = crate::better_lyrics::apple_refine_player_bar(panel);
     crate::better_lyrics::APPLE_REFINE_PLAYER.paint(ui.painter(), pill);
     pill
 }

@@ -67,7 +67,7 @@ param(
     [string]$Exe,
     [string]$Names,
     [string]$Text,
-    [ValidateSet('Return', 'Escape', 'Right', 'Left', 'Up', 'Down', 'Space', 'Tab', 'End', 'Home', 'PageDown', 'PageUp')][string]$Key,
+    [ValidateSet('Return', 'Escape', 'Right', 'Left', 'Up', 'Down', 'Space', 'Tab', 'End', 'Home', 'PageDown', 'PageUp', 'F')][string]$Key,
     [string]$Name,
     [double]$Width = 1280,
     [double]$Height = 820,
@@ -287,7 +287,7 @@ function Save-Film([System.Diagnostics.Process]$demo, [string]$name, [int]$frame
 }
 
 # One step of the demo's made-up pointer ("over Name", "at 520,300",
-# "down", "up", "click", "menu", "wheel 0,-300", "off"), and time for the
+# "down", "up", "click", "menu", "wheel 0,-300", "text mara", "enter", "off"), and time for the
 # frames it takes.
 function Send-Pointer([System.Diagnostics.Process]$demo, [string]$what) {
     if (-not (Test-Pointer)) { throw 'this demo has no pointer of its own: it needs a build from 1.14.1, started out of the way' }
@@ -379,7 +379,7 @@ function Send-Key([System.Diagnostics.Process]$demo, [uint32]$vk) {
     Start-Sleep -Milliseconds 30
 }
 
-$keys = @{ Return = 0x0D; Escape = 0x1B; Right = 0x27; Left = 0x25; Up = 0x26; Down = 0x28; Space = 0x20; Tab = 0x09; End = 0x23; Home = 0x24; PageDown = 0x22; PageUp = 0x21 }
+$keys = @{ F = 0x46; Return = 0x0D; Escape = 0x1B; Right = 0x27; Left = 0x25; Up = 0x26; Down = 0x28; Space = 0x20; Tab = 0x09; End = 0x23; Home = 0x24; PageDown = 0x22; PageUp = 0x21 }
 
 function Save-Shot([System.Diagnostics.Process]$demo, [string]$name) {
     New-Item -ItemType Directory -Force $shots | Out-Null

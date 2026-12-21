@@ -349,13 +349,14 @@ pub const GUIDE_MINI_WIDTH: f32 = 72.0;
 /// the page's own scroll bar floats in it.
 const SCROLL_BAR: f32 = 12.0;
 
-/// The room kept at a page's right when its content is centred: YouTube
-/// Music's scroll bar room. None in Apple Music Refine: its pages stand on
-/// one middle line with its search box, its player bar and its player
-/// page, the middle of what is right of the menu (their widths stay
-/// YouTube Music's; the page's own scroll bar floats in the margin).
+/// Both store themes centre the page without a scrollbar offset.
+/// Refine retains the narrower shelf width, Glassy Blur uses all of it.
 pub fn centring_room() -> f32 {
-    if apple_refine() { 0.0 } else { SCROLL_BAR }
+    if apple_refine() || glassy_blur() {
+        0.0
+    } else {
+        SCROLL_BAR
+    }
 }
 
 /// Where a page's content stands, as YouTube Music places it
@@ -388,10 +389,12 @@ impl Grid {
             let width = (area - margin * 2.0 - SCROLL_BAR).min(1440.0);
             return Self::centred(window, area, width);
         }
+        // Glassy Blur hides Chrome's scrollbar, freeing the full shelf width.
+        let gutter = if glassy_blur() { 0.0 } else { SCROLL_BAR };
         let width = if window >= 1150.0 {
-            (area - 200.0 - SCROLL_BAR).min(1478.0)
+            (area - 200.0 - gutter).min(1478.0)
         } else if window >= 616.0 {
-            area - 112.0 - SCROLL_BAR
+            area - 112.0 - gutter
         } else {
             window - 32.0
         };
@@ -1255,10 +1258,10 @@ pub fn menu_edge() -> Color32 {
 /// corners 2, 16 above and below the entries, and no shadow.
 /// Premium: the menu colour, corners 12, 6 all round.
 pub fn menu_frame() -> egui::Frame {
-    if dynamic() {
+    if dynamic() && !glassy_blur() {
         return crate::dynamic::menu_frame();
     }
-    if apple_refine() {
+    if apple_refine() || glassy_blur() {
         return crate::better_lyrics::apple_refine_menu_frame();
     }
     if premium() {
@@ -1292,10 +1295,10 @@ pub fn context_menu(response: &Response) -> egui::Popup<'_> {
 
 /// Sets a menu's width and spacing. Call it first inside a menu.
 pub fn menu(ui: &mut egui::Ui) {
-    if dynamic() {
+    if dynamic() && !glassy_blur() {
         crate::dynamic::glass_behind(ui, crate::dynamic::RADIUS_PANEL_LG);
     }
-    if apple_refine() {
+    if apple_refine() || glassy_blur() {
         crate::better_lyrics::apple_refine_menu_glass(ui);
     }
     ui.set_width(MENU_WIDTH);
@@ -1316,7 +1319,7 @@ pub fn menu_choice(ui: &mut egui::Ui, chosen: bool, text: &str) -> Response {
 }
 
 fn menu_entry(ui: &mut egui::Ui, icon: Option<Icon>, text: &str) -> Response {
-    if apple_refine() {
+    if apple_refine() || glassy_blur() {
         return refine_menu_entry(ui, icon, text);
     }
     let (rect, response) =
@@ -1397,7 +1400,7 @@ fn entry_fill_shape(row: Rect, plain: Color32) -> (Rect, CornerRadius, Color32) 
     }
 }
 
-/// Apple Music Refine's menu entry: 34 high, padding 0 14, its words
+/// Both store themes' menu entries: 34 high, padding 0 14, its words
 /// (14/500 white) at the left and its icon at the right (`flex-direction:
 /// row-reverse`), white@0.12 under the pointer: 6 in from each side with
 /// corners 8, as the search box's suggestions (from edge to edge, the
@@ -2087,6 +2090,21 @@ mod tests {
     }
 
     #[test]
+    fn store_shelves_and_menus_match_chrome_at_1280() {
+        for (look, left, width) in [
+            (Theme::AppleMusicRefine, 106.0, 828.0),
+            (Theme::GlassyBlur, 100.0, 840.0),
+        ] {
+            set(look);
+            let grid = Grid::new(1280.0, 1040.0);
+            assert_eq!((grid.left, grid.width), (left, width));
+            assert_eq!(menu_frame().inner_margin, egui::Margin::symmetric(0, 4));
+            assert_eq!(menu_frame().corner_radius, CornerRadius::same(16));
+        }
+        set(Theme::YouTubeMusic);
+    }
+
+    #[test]
     fn page_grid_is_youtube_musics() {
         // (window, menu) → (content's left in the window, its width), as
         // measured at 1280 and worked out from the stylesheet elsewhere.
@@ -2456,7 +2474,7 @@ mod tests {
     }
 
     /// Apple Music Refine's pages stand on the middle line of what is
-    /// right of the menu, where its search box and player bar float and
+    /// right of the menu, where its search box floats and
     /// its player page is laid out: as wide as YouTube Music's at every
     /// window width, with the same room at either side.
     #[test]

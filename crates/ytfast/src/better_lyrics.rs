@@ -385,7 +385,7 @@ pub const APPLE_REFINE_GLASS: Floating = Floating {
 };
 
 /// Where Apple Music Refine's player bar floats: 20 from the window's foot,
-/// 60 high, 92% of the area right of the menu (`area`), at most 1200,
+/// 60 high, 92% of the window (`area`), at most 1200,
 /// centred in it.
 pub fn apple_refine_player_bar(area: Rect) -> Rect {
     let width = (area.width() * 0.92).min(1200.0);
@@ -594,11 +594,11 @@ mod tests {
 
     #[test]
     fn the_player_bar_floats_as_the_theme_measured() {
-        // The player bar: 92% of the 1040 right of the menu, centred in it,
+        // The player bar: 92% of the whole window, centred in it,
         // 20 from the foot.
-        let area = Rect::from_min_max(egui::pos2(240.0, 0.0), egui::pos2(1280.0, 820.0));
+        let area = Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1280.0, 820.0));
         let pill = apple_refine_player_bar(area);
-        assert!((pill.left() - 281.6).abs() < 0.1 && (pill.width() - 956.8).abs() < 0.1);
+        assert!((pill.left() - 51.2).abs() < 0.1 && (pill.width() - 1177.6).abs() < 0.1);
         assert_eq!((pill.bottom(), pill.height()), (800.0, 60.0));
     }
 

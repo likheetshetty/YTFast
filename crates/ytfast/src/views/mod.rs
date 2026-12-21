@@ -222,8 +222,7 @@ pub fn show(app: &App, ui: &mut egui::Ui) {
 }
 
 /// Apple Music Refine's short message: a pill of the look's glass with
-/// white words, 12 above the player bar's pill and on its middle line (the
-/// middle of what is right of the menu, where the search box stands too),
+/// white words, 12 above the player bar on the same vertical axis,
 /// coming and going as YouTube Music's but rising 24. (YouTube Music's own
 /// is a near-white box at the window's left, over the menu's glass.)
 fn refine_notice(app: &App, ui: &egui::Ui) {
@@ -259,7 +258,7 @@ fn refine_notice(app: &App, ui: &egui::Ui) {
         .order(egui::Order::Foreground)
         .anchor(
             egui::Align2::CENTER_BOTTOM,
-            egui::vec2(guide / 2.0, -lift - 12.0 + drop),
+            egui::vec2(0.0, -lift - 12.0 + drop),
         )
         .interactable(false)
         .show(ui.ctx(), |ui| {
