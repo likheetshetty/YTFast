@@ -152,6 +152,10 @@ tools/look/           measuring YouTube Music in a browser (measure.js),
                       button names (demo.ps1)
 tools/update/         the updater rehearsed on one computer, without
                       GitHub (rehearse.ps1)
+.github/workflows/    what GitHub runs: the checks and builds of each
+                      push (ci.yml), the releases (release.yml,
+                      check-release.yml), and each day the newest yt-dlp
+                      tried with the fast way (fast-way.yml)
 ```
 
 The app is modelled on [Spotifast](https://github.com/crmne/spotifast) and
@@ -1205,13 +1209,16 @@ cargo test --workspace
 On Linux the audio library needs ALSA headers: `sudo apt-get install
 libasound2-dev`.
 
-The solver's test runs only when `YTFAST_TEST_DENO` names a Deno program
-and `YTFAST_TEST_EJS` a folder with yt-dlp's `core.min.js` and
+Two of the solver's tests run only when `YTFAST_TEST_DENO` names a Deno
+program and `YTFAST_TEST_EJS` a folder with yt-dlp's `core.min.js` and
 `lib.min.js` (in the yt-dlp download, under
 `_internal/yt_dlp_ejs/yt/solver`); two more of its tests need Deno
-alone. On the owner's laptops both are among YTFast's helpers (the
-data folder's `helpers/deno` and `helpers/yt-dlp`): run these tests
-with them after any change to the solver, and when songs start slowly.
+alone. Without the variables they do nothing and pass. On the owner's
+laptops both are among YTFast's helpers (the data folder's
+`helpers/deno` and `helpers/yt-dlp`): run these tests with them
+(`cargo test -p ytfast-core solver::tests`) after any change to the
+solver, and when songs start slowly. GitHub runs them every day with the
+newest yt-dlp (below, "The daily check of the fast way").
 
 The video test that decodes a real video (`decodes_a_real_video_in_time`
 in `video.rs`) runs only when `YTFAST_TEST_VIDEO` names a YouTube H.264
@@ -1236,6 +1243,54 @@ artifacts, each with its HOW-TO-RUN guide. A release offers the same two,
 
 Version numbers live in `Cargo.toml`, `packaging/macos/Info.plist` and
 `packaging/windows/ytfast.rc`: change them together.
+
+## The daily check of the fast way
+
+YTFast downloads each new yt-dlp by itself, so a new yt-dlp can stop the
+fast way with no change in YTFast (from 8 December 2026 each song took
+about 5 seconds to start, for ten days). The workflow "Fast song start"
+(`.github/workflows/fast-way.yml`) looks for this on GitHub each day at
+21:52 UTC, and by hand with `gh workflow run "Fast song start"`:
+
+- "Look for a new yt-dlp" asks which release is the newest, as YTFast
+  does. If that version passed before, the run ends here, green, after a
+  few seconds. GitHub's cache remembers what passed, by the version and
+  by the fingerprint of `solver.rs`, `helpers.rs` and the workflow, so a
+  change to one of these is tried again too.
+- "Try the newest yt-dlp" downloads that release and the Deno of
+  `helpers.rs`, with the same SHA-256 checks as YTFast, and runs
+  `solver::tests` with yt-dlp's own scripts. Then it spoils the core
+  script and runs them again: both tests that use the scripts must fail
+  now. If one passes, the run is red, because it did not use them.
+
+It needs no secret, no account and no song, and it never asks YouTube.
+So it cannot see a change that YouTube makes to its own player. The
+three downloads (Windows, Mac, Linux) hold the same two scripts, so one
+Linux machine is enough.
+
+**When it is red**, the run's page says which of two things happened.
+
+"Songs start slowly with yt-dlp ...": the fast way does not work with
+that version, and YTFast finds each song with yt-dlp meanwhile.
+
+1. Read in the run's summary which test failed, and why.
+2. Get the same failure on a laptop: the solver's tests with the two
+   variables ("Before you push") and that version's scripts.
+3. If only `yt_dlps_core_prepares_a_player` fails, because the core did
+   not find the puzzles, the core can look for something that the
+   stand-in player in that test does not have. Try YouTube's own player
+   on the laptop first (it needs no account). If that works, songs are
+   not slow, and only the stand-in must change.
+4. Else correct `JOIN` or `SERVER` in `solver.rs`. The older shapes must
+   work too: a computer can still have an older yt-dlp. Add the new
+   shape to `both_shapes_of_yt_dlps_scripts_load`.
+5. Push, and run the check by hand: it must be green. Then release a new
+   version: the correction reaches the owner only with that.
+
+"The check could not do its work": a download, the build or the check
+itself failed. This says nothing about the songs. If the next day's run
+is green, there is nothing to do. If it is red too, correct the
+workflow.
 
 ## Current state
 

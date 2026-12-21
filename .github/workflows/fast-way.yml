@@ -1,0 +1,196 @@
+# Tries yt-dlp's newest release every day, so that the owner knows on the
+# same day when it stops the fast way in which YTFast starts songs.
+#
+# YTFast downloads each new yt-dlp by itself, and the fast way runs the
+# solver scripts that come inside it (AGENTS.md, "Songs are found the fast
+# way"). yt-dlp 2026.12.06 changed the shape of these scripts: each song
+# took about 5 seconds to start, and nobody knew why for ten days. This
+# check gets the newest yt-dlp and runs the solver's tests with its
+# scripts. AGENTS.md ("The daily check of the fast way") says what to do
+# when it is red.
+#
+# It needs no secret, no account and no song, and it asks YouTube nothing.
+# Each action is pinned to the full commit of its release, as in ci.yml.
+name: Fast song start
+
+on:
+  schedule:
+    # Each day at 21:52 UTC. At a full hour GitHub can be late or leave a
+    # run out.
+    - cron: "52 21 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # Keep in step with rust-toolchain.toml.
+  RUST_TOOLCHAIN: "1.98.0"
+
+# Named, so that a command that fails before a pipe fails the step.
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  newest:
+    name: Look for a new yt-dlp
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.newest.outputs.version }}
+      passed: ${{ steps.passed.outputs.cache-hit }}
+      key: ${{ steps.passed.outputs.cache-primary-key }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Ask which yt-dlp is the newest
+        id: newest
+        run: |
+          # The address that YTFast asks too: GitHub answers with the
+          # newest release's (helpers.rs, `latest_yt_dlp_version`).
+          address=$(curl --fail --silent --show-error --retry 5 --retry-all-errors \
+            --output /dev/null --write-out '%{redirect_url}' \
+            https://github.com/yt-dlp/yt-dlp/releases/latest/download/SHA2-256SUMS)
+          version=$(sed -n 's|.*/releases/download/\([0-9A-Za-z.]*\)/SHA2-256SUMS$|\1|p' <<< "$address")
+          if [ -z "$version" ]; then
+            echo "::error title=The check could not do its work::GitHub did not say which yt-dlp is the newest. This says nothing about the songs."
+            exit 1
+          fi
+          echo "The newest yt-dlp is $version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      # A version that passed is remembered in GitHub's cache, by its name
+      # and by the fingerprint of the code that uses its scripts: after a
+      # change of that code, the same yt-dlp is tried again.
+      - name: Look for an earlier good run with it
+        id: passed
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: passed.md
+          key: fast-way-${{ steps.newest.outputs.version }}-${{ hashFiles('crates/ytfast-core/src/solver.rs', 'crates/ytfast-core/src/helpers.rs', '.github/workflows/fast-way.yml') }}
+
+      - name: Nothing new to try
+        if: steps.passed.outputs.cache-hit == 'true'
+        run: tee -a "$GITHUB_STEP_SUMMARY" < passed.md
+
+  try:
+    name: Try the newest yt-dlp
+    needs: newest
+    if: needs.newest.outputs.passed != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      VERSION: ${{ needs.newest.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # The same downloads and the same SHA-256 checks as in helpers.rs:
+      # yt-dlp's against the list in its release, Deno's against the one
+      # written beside its pinned version. The solver scripts are the same
+      # files in the Windows, Mac and Linux downloads.
+      - name: Download yt-dlp and Deno, checked as YTFast checks them
+        run: |
+          source=$PWD/crates/ytfast-core/src/helpers.rs
+          deno_zip=deno-x86_64-unknown-linux-gnu.zip
+          deno_version=$(sed -n 's/^pub const DENO_VERSION: &str = "\([0-9.]*\)";$/\1/p' "$source")
+          deno_sum=$(sed -n "/\"$deno_zip\"/,/deno_sha256/s/.*deno_sha256: \"\([0-9a-f]*\)\".*/\1/p" "$source")
+          if [ -z "$deno_version" ] || [ "${#deno_sum}" != 64 ]; then
+            echo "::error::helpers.rs no longer says YTFast's Deno where this check looks for it"
+            exit 1
+          fi
+          cd "$RUNNER_TEMP"
+          get() {
+            curl --fail --silent --show-error --location --retry 5 --retry-all-errors \
+              --remote-name "https://github.com/$1"
+          }
+          get "yt-dlp/yt-dlp/releases/download/$VERSION/SHA2-256SUMS"
+          get "yt-dlp/yt-dlp/releases/download/$VERSION/yt-dlp_linux.zip"
+          get "denoland/deno/releases/download/v$deno_version/$deno_zip"
+          grep '  yt-dlp_linux.zip$' SHA2-256SUMS | sha256sum --check --strict -
+          echo "$deno_sum  $deno_zip" | sha256sum --check --strict -
+          unzip -q yt-dlp_linux.zip -d yt-dlp
+          unzip -q "$deno_zip" -d deno
+          echo "YTFAST_TEST_DENO=$PWD/deno/deno" >> "$GITHUB_ENV"
+
+      - name: Find the solver's scripts in yt-dlp
+        id: scripts
+        run: |
+          # In _internal/yt_dlp_ejs/yt/solver, or where YTFast would find
+          # them after a move (solver.rs, `find_ejs`).
+          ejs=$(dirname "$(find "$RUNNER_TEMP/yt-dlp" -name core.min.js -print -quit)")
+          sha256sum "$ejs/core.min.js" "$ejs/lib.min.js"
+          echo "YTFAST_TEST_EJS=$ejs" >> "$GITHUB_ENV"
+
+      - name: Install Rust
+        run: rustup toolchain install ${{ env.RUST_TOOLCHAIN }} --profile minimal
+
+      - name: Install audio headers
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev
+
+      - name: Build the solver's tests
+        run: cargo test --locked -p ytfast-core --lib --no-run
+
+      - name: Run the solver's tests with yt-dlp's scripts
+        id: tests
+        run: cargo test --locked -p ytfast-core --lib solver::tests 2>&1 | tee "$RUNNER_TEMP/tests.txt"
+
+      # Without the two variables these tests do nothing and pass. So the
+      # same command runs once more, after yt-dlp's core script is replaced
+      # by one that only stops: both tests that use yt-dlp's scripts must
+      # fail now, or the green step above is worth nothing.
+      - name: Make sure that the tests used yt-dlp's scripts
+        run: |
+          echo 'throw new Error("spoiled on purpose");' > "${YTFAST_TEST_EJS:?is not set}/core.min.js"
+          cargo test --locked -p ytfast-core --lib solver::tests > "$RUNNER_TEMP/spoiled.txt" 2>&1 || true
+          for test in the_solver_program_answers yt_dlps_core_prepares_a_player; do
+            if ! grep -q "solver::tests::$test \.\.\. FAILED" "$RUNNER_TEMP/spoiled.txt"; then
+              cat "$RUNNER_TEMP/spoiled.txt"
+              echo "::error::$test does not use yt-dlp's scripts: it did not fail when they were spoiled"
+              exit 1
+            fi
+          done
+          echo "Both tests fail with a spoiled script, as they must: they use yt-dlp's."
+
+      - name: Note that this yt-dlp passed
+        run: |
+          run=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID
+          echo "yt-dlp $VERSION works with YTFast's fast way: it passed on $(date -u +%F) ([that run]($run))." > passed.md
+          tee -a "$GITHUB_STEP_SUMMARY" < passed.md
+
+      - name: Remember it for the next days
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: passed.md
+          key: ${{ needs.newest.outputs.key }}
+
+      - name: Say what this red run means
+        if: failure()
+        env:
+          SLOW: ${{ steps.scripts.outcome == 'failure' || steps.tests.outcome == 'failure' }}
+        run: |
+          if [ "$SLOW" = true ]; then
+            echo "::error title=Songs start slowly with yt-dlp $VERSION::YTFast's fast way does not work with this yt-dlp. Songs still play, but each one can take about 5 seconds to start."
+            {
+              echo "## Songs start slowly with yt-dlp $VERSION"
+              echo
+              echo "YTFast's fast way does not work with this version of yt-dlp. Songs still play, but each one can take about 5 seconds to start, until a corrected YTFast is released."
+              echo
+              echo "**What to do:** open a new chat in the YTFast folder and write: *The check \"Fast song start\" is red. Correct it.*"
+              echo
+              echo '```'
+              grep -A 3 'panicked at' "$RUNNER_TEMP/tests.txt" | grep -v -e '^note: run with' -e '^$' \
+                || echo "The solver's scripts are not in this yt-dlp."
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::error title=The check could not do its work::This says nothing about the songs. If the run of the next day is green, do nothing."
+            {
+              echo "## The check could not do its work"
+              echo
+              echo "A download, the build or the check itself failed. This says nothing about the songs."
+              echo
+              echo "**What to do:** if the run of the next day is green, do nothing. If it is red too, open a new chat in the YTFast folder and write: *The check \"Fast song start\" cannot do its work. Correct it.*"
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi

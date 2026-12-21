@@ -42,8 +42,9 @@ YTFAST_TEST_VIDEO=path/to/video.mp4 cargo test --release -p ytfast-core decodes_
 - Two checkouts (git worktrees) must not share one `CARGO_TARGET_DIR`:
   cargo names a workspace's crates the same in each, so one checkout's
   crates pass as fresh in the other's build.
-- The compiler is pinned (`rust-toolchain.toml`, 1.98.0). CI names the same
-  version in `RUST_TOOLCHAIN` (`.github/workflows/ci.yml`): change both.
+- The compiler is pinned (`rust-toolchain.toml`, 1.98.0). The workflows name
+  the same version in `RUST_TOOLCHAIN` (`ci.yml`, `release.yml` and
+  `fast-way.yml` in `.github/workflows/`): change all of them together.
 - CI builds with `--locked`, so a dependency change must come with its
   `Cargo.lock` change. It checks formatting on Linux only.
 - A debug build is fine to listen to: dependencies are built optimised even

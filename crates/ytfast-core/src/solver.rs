@@ -535,6 +535,56 @@ mod tests {
         );
     }
 
+    /// yt-dlp's real core prepares a player, and the solver works with what
+    /// it made: the way the app takes with each new player
+    /// (`Direct::load_player`). The test above hands the solver functions
+    /// that are ready, so it still passes when the core gives its answer
+    /// under another name; this one fails then. Runs when
+    /// `YTFAST_TEST_DENO` and `YTFAST_TEST_EJS` are set, as in the daily
+    /// check (`fast-way.yml`); otherwise does nothing.
+    ///
+    /// The player is a stand-in with the shape of YouTube's. The core finds
+    /// its puzzles by the function that sets "alr" to "yes" (since March
+    /// 2026). If the core starts to look for something else, only this test
+    /// fails, and the stand-in needs that too.
+    #[tokio::test]
+    async fn yt_dlps_core_prepares_a_player() {
+        let (Ok(deno), Ok(ejs)) = (
+            std::env::var("YTFAST_TEST_DENO"),
+            std::env::var("YTFAST_TEST_EJS"),
+        ) else {
+            return;
+        };
+        let player = r#"var _yt_player={};(function(g){
+var window=this;
+var U=function(){this.p={}};
+U.prototype.set=function(k,v){this.p[k]=v};
+U.prototype.get=function(k){return this.p[k]};
+U.prototype.clone=function(){return this};
+U.prototype.unlock=function(){var n=this.p.n;n&&(this.p.n=n.split("").reverse().join(""))};
+var F=function(a,b,c){a=new U;a.set("alr","yes");c&&a.set(b,encodeURIComponent(decodeURIComponent(c)+"!"));return a};
+})(_yt_player);"#;
+        let work = tempfile::tempdir().unwrap();
+        let solver = Solver::new(deno.into(), Path::new(&ejs), work.path()).unwrap();
+        let prepared = solver
+            .load("p", PlayerCode::Code(player.into()))
+            .await
+            .expect("yt-dlp's core did not read the stand-in player")
+            .expect("yt-dlp's core did not give the prepared player back");
+        // The app starts the solver again with the prepared player alone.
+        solver.stop().await;
+        solver
+            .load("p", PlayerCode::Preprocessed(prepared))
+            .await
+            .expect("the prepared player did not load");
+        let answers = solver
+            .solve("p", &["abc".into()], &["s".into()])
+            .await
+            .expect("yt-dlp's core did not find the puzzles of the stand-in player");
+        assert_eq!(answers.n["abc"], "cba");
+        assert_eq!(answers.sig["s"], "s!");
+    }
+
     /// yt-dlp's scripts in their two shapes, as small stand-ins: the older
     /// core takes the library's parts as globals and is the function
     /// itself; the newer one (yt-dlp 2026.12.06) asks for them with
