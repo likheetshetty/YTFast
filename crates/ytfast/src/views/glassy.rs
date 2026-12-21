@@ -509,15 +509,82 @@ pub(super) fn line_look(i: usize, current: Option<usize>, synced: bool, plain: b
 /// A click on a line jumps there; the pointer on a line shows it sharp.
 /// Under each line, with Translate on, it in Latin letters (20) and in
 /// English (20, 16 under Latin letters), at 20% (of the look's share).
+pub(super) fn catalog_lyrics(app: &App, ui: &mut egui::Ui, entry: &Entry) {
+    let wide = ui.ctx().content_rect().width() >= 1279.;
+    let (size, lit_seconds) = match theme::current() {
+        theme::Theme::BetterYtm => (42.5, 0.3),
+        theme::Theme::Spotifont => (32.5, 0.15),
+        _ => (if wide { 50. } else { 30. }, 0.4),
+    };
+    let style = Style {
+        size,
+        lit_seconds,
+        wider: 0.,
+        rise_always: !theme::lucid(),
+        ..GLASSY
+    };
+    lyrics(app, ui, entry, app.fullscreen, &style);
+}
+
+fn catalog_line(i: usize, current: Option<usize>, synced: bool, plain: bool) -> LineLook {
+    let mut look = line_look(i, current, synced, plain);
+    if !synced || plain {
+        return look;
+    }
+    if theme::lucid() {
+        look.seconds = 0.4;
+    }
+    if theme::spotifont() || theme::better_ytm() {
+        let past = current.is_some_and(|c| i < c);
+        let fade = past && theme::spotifont();
+        look.opacity = if fade { 0.5 } else { 1. };
+        look.blur = if fade { 5. } else { 0. };
+        look.seconds = if fade { 0.5 } else { 0.3 };
+        look.lit |= past && theme::spotifont();
+    }
+    look
+}
+
+/// Scale a cached line about its left centre without rewrapping or
+/// rasterising a new font size on every animation frame.
+fn scale_line(galley: &Arc<Galley>, scale: f32) -> Arc<Galley> {
+    let mut copy = (**galley).clone();
+    let middle = copy.size().y * 0.5;
+    for placed in &mut copy.rows {
+        placed.pos.x *= scale;
+        placed.pos.y = middle + (placed.pos.y - middle) * scale;
+        let row = Arc::make_mut(&mut placed.row);
+        for v in &mut row.visuals.mesh.vertices {
+            v.pos.x *= scale;
+            v.pos.y *= scale;
+        }
+    }
+    Arc::new(copy)
+}
+
 fn lines(app: &App, ui: &mut egui::Ui, lyrics: &Lyrics, video_id: &str, style: &Style) {
     // The look's size where the panel has room for it (449 wide at 1280,
     // as measured); in a smaller window smaller, so a line stays a few
     // rows of words, not one word a row.
     let size =
         crate::import_theme::lyric_size(style.size).min((ui.available_width() / 7.7).max(24.0));
-    let line_height = size * LINE_SPACING;
-    let pad_x = size * PAD_EM;
-    let id = ui.id().with(("glassy-lyrics", video_id));
+    let scale = if theme::catalog_player() { 1. } else { SCALE };
+    let line_height = size
+        * if theme::spotifont() {
+            1.25
+        } else {
+            LINE_SPACING
+        };
+    let (pad_x, pad_y) = if theme::better_ytm() {
+        (size * 0.4, size * 0.65)
+    } else if theme::spotifont() {
+        (15., 15.)
+    } else {
+        (size * PAD_EM, PAD_Y)
+    };
+    let id = ui
+        .id()
+        .with(("glassy-lyrics", video_id, theme::current().store_id()));
     let now = ui.input(|i| i.time);
     let clock = app.lyrics_clock();
     let current = clock.and_then(|position| lyrics.current(position));
@@ -561,10 +628,10 @@ fn lines(app: &App, ui: &mut egui::Ui, lyrics: &Lyrics, video_id: &str, style: &
         ui.add_space(TOP);
         let width = ui.available_width();
         // Laid out at 95% so the lines wrap where the full size wraps.
-        let inner = (width + style.wider - 2.0 * pad_x).max(0.0) * SCALE;
-        let font = fastframe_fonts::Weight::Bold.font_id(size * SCALE);
-        let latin_font = fastframe_fonts::Weight::Bold.font_id(20.0 * SCALE);
-        let english_font = fastframe_fonts::Weight::Bold.font_id(16.0 * SCALE);
+        let inner = (width + style.wider - 2.0 * pad_x).max(0.0) * scale;
+        let font = fastframe_fonts::Weight::Bold.font_id(size * scale);
+        let latin_font = fastframe_fonts::Weight::Bold.font_id(20.0 * scale);
+        let english_font = fastframe_fonts::Weight::Bold.font_id(16.0 * scale);
         let mut new_middles = Vec::with_capacity(lyrics.lines.len());
         let mut rising = false;
         for (i, line) in lyrics.lines.iter().enumerate() {
@@ -574,7 +641,7 @@ fn lines(app: &App, ui: &mut egui::Ui, lyrics: &Lyrics, video_id: &str, style: &
                 line.text.as_str()
             };
             let galley =
-                lyric_lines::layout_as_browser(ui, text, &font, inner, Some(line_height * SCALE));
+                lyric_lines::layout_as_browser(ui, text, &font, inner, Some(line_height * scale));
             // In Latin letters at 20, in English at 20 (16 under Latin
             // letters), 8 under the line.
             let unders: Vec<&str> = lyric_lines::under(translated, i).collect();
@@ -590,10 +657,10 @@ fn lines(app: &App, ui: &mut egui::Ui, lyrics: &Lyrics, video_id: &str, style: &
                     lyric_lines::layout_as_browser(ui, words, font, inner, None)
                 })
                 .collect();
-            let under_height: f32 = under.iter().map(|g| 8.0 * SCALE + g.size().y).sum();
+            let under_height: f32 = under.iter().map(|g| 8.0 * scale + g.size().y).sum();
             // The line's own box, at full size: its text, what is under it,
             // and 20 above and below.
-            let height = (galley.size().y + under_height) / SCALE + 2.0 * PAD_Y;
+            let height = (galley.size().y + under_height) / scale + 2.0 * pad_y;
             let sense = if line.start.is_some() {
                 Sense::click()
             } else {
@@ -603,7 +670,22 @@ fn lines(app: &App, ui: &mut egui::Ui, lyrics: &Lyrics, video_id: &str, style: &
             lyric_lines::name(&response, text, line.start.is_some());
             new_middles.push(rect.center().y - origin);
             let plain = manual || response.hovered();
-            let look = line_look(i, current, lyrics.synced, plain);
+            let mut look = catalog_line(i, current, lyrics.synced, plain);
+            if theme::spotifont() && !plain && current.is_some_and(|c| c == i + 1) {
+                let end = lyrics.lines[i + 1].start;
+                if let (Some(start), Some(t)) = (end, clock)
+                    && t - start < 0.3
+                {
+                    look.opacity = 1.;
+                    look.blur = 0.;
+                    if playing {
+                        theme::repaint_in(
+                            ui.ctx(),
+                            std::time::Duration::from_secs_f64((start + 0.3 - t).max(0.01)),
+                        );
+                    }
+                }
+            }
             let ctx = ui.ctx();
             let opacity =
                 lyric_lines::ease(ctx, id.with(("opacity", i)), look.opacity, look.seconds);
@@ -619,9 +701,14 @@ fn lines(app: &App, ui: &mut egui::Ui, lyrics: &Lyrics, video_id: &str, style: &
             );
             if opacity > 0.004 && ui.is_rect_visible(rect) {
                 // Drawn at 95% from the box's left middle.
-                let text_top = rect.center().y - (rect.height() / 2.0 - PAD_Y) * SCALE;
-                let at = pos2(rect.left() + pad_x * SCALE, text_top);
+                let text_top = rect.center().y - (rect.height() / 2.0 - pad_y) * scale;
+                let at = pos2(rect.left() + pad_x * scale, text_top);
                 let painter = ui.painter();
+                let galley = if theme::better_ytm() && !plain && lit < 1. {
+                    scale_line(&galley, 0.58 + 0.42 * lit)
+                } else {
+                    galley
+                };
                 let sung_now = current == Some(i) && blur < 0.05;
                 match clock {
                     Some(position) if sung_now && !line.words.is_empty() => {
@@ -633,19 +720,32 @@ fn lines(app: &App, ui: &mut egui::Ui, lyrics: &Lyrics, video_id: &str, style: &
                                 lit,
                                 opacity,
                                 by_word: lyrics.timed_words,
-                                rise: style.rise_always || lyrics.timed_words,
+                                rise: !theme::lucid() && (style.rise_always || lyrics.timed_words),
                                 size,
                             },
                         );
                         rising |= moving;
+                        if theme::catalog_player()
+                            && line.words.iter().any(|w| {
+                                w.end - w.start > 0.6 && (w.start..w.end).contains(&position)
+                            })
+                        {
+                            for offset in
+                                [vec2(1.5, 0.), vec2(-1.5, 0.), vec2(0., 1.5), vec2(0., -1.5)]
+                            {
+                                let mut glow = painter.clone();
+                                glow.set_opacity(0.12);
+                                glow.galley(at + offset, shaped.lit_only.clone(), Color32::WHITE);
+                            }
+                        }
                         bold(painter, at, &shaped.lit_only, None);
                         painter.galley(at, shaped.drawn, Color32::WHITE);
                     }
                     _ => {
                         let alpha = opacity * (line_brightness(lit));
                         // Words not sung sit 3 lower (as the look has it).
-                        let drop = if style.rise_always || lyrics.timed_words {
-                            DROP * SCALE * (1.0 - lit)
+                        let drop = if !theme::lucid() && (style.rise_always || lyrics.timed_words) {
+                            DROP * scale * (1.0 - lit)
                         } else {
                             0.0
                         };
@@ -653,18 +753,18 @@ fn lines(app: &App, ui: &mut egui::Ui, lyrics: &Lyrics, video_id: &str, style: &
                         if blur < 0.05 && lit > 0.99 {
                             bold(painter, at, &galley, Some(alpha));
                         }
-                        blurred(painter, at, &galley, alpha, blur * SCALE);
+                        blurred(painter, at, &galley, alpha, blur * scale);
                     }
                 }
                 let mut y = at.y + galley.size().y;
                 for (k, under) in under.iter().enumerate() {
-                    y += 8.0 * SCALE;
+                    y += 8.0 * scale;
                     blurred(
                         painter,
                         pos2(at.x, y),
                         under,
                         opacity * under_share(k, lit, style.under),
-                        blur * SCALE,
+                        blur * scale,
                     );
                     y += under.size().y;
                 }
@@ -780,24 +880,33 @@ fn sung_line(galley: &Arc<Galley>, words: &[Word], sung: Sung) -> (SungLine, boo
         return (SungLine { drawn, lit_only }, false);
     }
     let mut moving = false;
-    let mut rise = |word: &Word| -> f32 {
+    let rise = |word: &Word, moving: &mut bool| -> f32 {
         let t =
             (position - (word.start - RISE_EARLY)) / (word.end - word.start + RISE_MORE).max(0.01);
         let t = t.clamp(0.0, 1.0) as f32;
         if t > 0.0 && t < 1.0 {
-            moving = true;
+            *moving = true;
         }
         // CSS's `ease`.
         theme::bezier(0.25, 0.1, 0.25, 1.0, t)
     };
     let drops: Vec<f32> = words
         .iter()
-        .map(|w| DROP * SCALE * (1.0 - rise(w)))
+        .map(|w| {
+            if theme::better_ytm() || theme::spotifont() {
+                let duration = if theme::better_ytm() { 1.75 } else { 2. };
+                let t = ((position - w.start) / duration).clamp(0., 1.) as f32;
+                moving |= t > 0. && t < 1.;
+                -size * (0.085 * t + 0.055 * (t * std::f32::consts::PI).sin())
+            } else {
+                DROP * SCALE * (1. - rise(w, &mut moving))
+            }
+        })
         .collect();
     (
         SungLine {
-            drawn: lowered(&drawn, words, &drops),
-            lit_only: lowered(&lit_only, words, &drops),
+            drawn: lowered(&drawn, words, &drops, position, size),
+            lit_only: lowered(&lit_only, words, &drops, position, size),
         },
         moving,
     )
@@ -824,7 +933,13 @@ fn recolor(galley: &Arc<Galley>, color: Color32) -> Arc<Galley> {
 
 /// `galley` with each word moved down by its `drops` (what lies between
 /// words moves with the word before it).
-fn lowered(galley: &Arc<Galley>, words: &[Word], drops: &[f32]) -> Arc<Galley> {
+fn lowered(
+    galley: &Arc<Galley>,
+    words: &[Word],
+    drops: &[f32],
+    position: f64,
+    size: f32,
+) -> Arc<Galley> {
     let mut moved = (**galley).clone();
     for placed in &mut moved.rows {
         let row = Arc::make_mut(&mut placed.row);
@@ -834,8 +949,15 @@ fn lowered(galley: &Arc<Galley>, words: &[Word], drops: &[f32]) -> Arc<Galley> {
         for k in 0..count {
             let glyph = &row.glyphs[k];
             let at = glyph.cluster as usize;
+            let mut wave = 0.;
             let drop = match words.iter().position(|w| (w.from..w.to).contains(&at)) {
                 Some(word) => {
+                    if theme::better_ytm() {
+                        let w = &words[word];
+                        let phase = (at - w.from) as f64 / (w.to - w.from).max(1) as f64;
+                        let t = ((position - w.start - phase * 0.25) / 1.5).clamp(0., 1.);
+                        wave = (t * std::f64::consts::PI).sin() as f32;
+                    }
                     before = drops[word];
                     before
                 }
@@ -847,6 +969,15 @@ fn lowered(galley: &Arc<Galley>, words: &[Word], drops: &[f32]) -> Arc<Galley> {
                 .get(k + 1)
                 .map_or(letters.end, |next| next.first_vertex as usize)
                 .min(letters.end);
+            let center = if wave > 0. {
+                row.visuals
+                    .mesh
+                    .vertices
+                    .get(from..to)
+                    .and_then(|v| Some(v.first()?.pos.lerp(v.last()?.pos, 0.5)))
+            } else {
+                None
+            };
             for vertex in row
                 .visuals
                 .mesh
@@ -854,7 +985,10 @@ fn lowered(galley: &Arc<Galley>, words: &[Word], drops: &[f32]) -> Arc<Galley> {
                 .get_mut(from..to)
                 .unwrap_or_default()
             {
-                vertex.pos.y += drop;
+                if let Some(pivot) = center {
+                    vertex.pos = pivot + (vertex.pos - pivot) * (1. + 0.05 * wave);
+                }
+                vertex.pos.y += drop - 0.045 * size * wave;
             }
         }
     }
@@ -1036,6 +1170,23 @@ fn full_screen_places(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn catalog_lyrics_keep_each_themes_focus_and_clear_on_manual_scroll() {
+        for (look, past, blur, next) in [
+            (theme::Theme::BetterYtm, 1., 0., 0.),
+            (theme::Theme::Lucid, 0., 5., 2.),
+            (theme::Theme::Spotifont, 0.5, 5., 0.),
+        ] {
+            theme::set(look);
+            let line = catalog_line(1, Some(2), true, false);
+            assert_eq!((line.opacity, line.blur), (past, blur));
+            assert_eq!(catalog_line(3, Some(2), true, false).blur, next);
+            assert_eq!(catalog_line(1, Some(2), true, true).blur, 0.);
+            assert!(catalog_line(2, Some(2), true, false).lit);
+        }
+        theme::set(theme::Theme::YouTubeMusic);
+    }
 
     #[test]
     fn the_line_sung_is_sharp_and_the_next_ones_blur_more_and_more() {

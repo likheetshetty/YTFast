@@ -141,6 +141,20 @@ impl Wash {
     pub fn of(look: theme::Theme) -> Self {
         match look {
             theme::Theme::AppleMusicRefine => APPLE_REFINE_WASH,
+            theme::Theme::BetterYtm => Wash {
+                saturate: 1.25,
+                ..DYNAMIC_WASH
+            },
+            theme::Theme::Spotifont => Wash {
+                brightness: 0.24,
+                saturate: 1.,
+                ..DYNAMIC_WASH
+            },
+            theme::Theme::Lucid => Wash {
+                brightness: 0.16,
+                saturate: 1.1,
+                ..DYNAMIC_WASH
+            },
             _ => DYNAMIC_WASH,
         }
     }
@@ -827,6 +841,9 @@ pub fn save_theme<S: serde::Serializer>(
         theme::Theme::DynamicBackground
         | theme::Theme::AppleMusicRefine
         | theme::Theme::GlassyBlur
+        | theme::Theme::BetterYtm
+        | theme::Theme::Lucid
+        | theme::Theme::Spotifont
         | theme::Theme::Darky => theme::Theme::YouTubeMusic.serialize(serializer),
         other => other.serialize(serializer),
     }

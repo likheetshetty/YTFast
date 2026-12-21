@@ -31,6 +31,9 @@ pub enum Theme {
     /// Better Lyrics' "Darky" (ankit008-mishra) over YouTube Music's look
     /// (`crate::better_lyrics`).
     Darky,
+    BetterYtm,
+    Spotifont,
+    Lucid,
 }
 
 /// The font a look sets its words in.
@@ -47,22 +50,28 @@ pub enum Face {
 }
 
 impl Theme {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 9] = [
         Self::YouTubeMusic,
         Self::Premium,
         Self::DynamicBackground,
         Self::AppleMusicRefine,
         Self::GlassyBlur,
         Self::Darky,
+        Self::BetterYtm,
+        Self::Spotifont,
+        Self::Lucid,
     ];
 
     /// Older looks remain readable so saved settings migrate safely.
-    pub const OFFERED: [Self; 5] = [
+    pub const OFFERED: [Self; 8] = [
         Self::YouTubeMusic,
         Self::AppleMusicRefine,
         Self::GlassyBlur,
+        Self::BetterYtm,
         Self::DynamicBackground,
         Self::Darky,
+        Self::Spotifont,
+        Self::Lucid,
     ];
 
     /// Its ID in Better Lyrics' theme store, for a look from there: how it
@@ -71,6 +80,9 @@ impl Theme {
         match self {
             Self::AppleMusicRefine => Some("apple-music-v3"),
             Self::GlassyBlur => Some("glassy-blur"),
+            Self::BetterYtm => Some("wolfthee-theme-bytm"),
+            Self::Spotifont => Some("spotifont"),
+            Self::Lucid => Some("lucid"),
             Self::Darky => Some("darky"),
             Self::DynamicBackground => Some("dynamic-background"),
             Self::YouTubeMusic | Self::Premium => None,
@@ -88,8 +100,8 @@ impl Theme {
     pub fn face(self) -> Face {
         match self {
             Self::DynamicBackground => Face::Inter,
-            Self::AppleMusicRefine | Self::GlassyBlur | Self::Darky => Face::SfPro,
-            Self::YouTubeMusic | Self::Premium => Face::Roboto,
+            Self::AppleMusicRefine | Self::GlassyBlur | Self::Darky | Self::Lucid => Face::SfPro,
+            Self::YouTubeMusic | Self::Premium | Self::BetterYtm | Self::Spotifont => Face::Roboto,
         }
     }
 
@@ -112,6 +124,15 @@ impl Theme {
             Self::GlassyBlur => (
                 "Glassy Blur",
                 "Better Lyrics' theme: the song's colours, Apple Music's lyrics",
+            ),
+            Self::BetterYtm => (
+                "Better-YTM",
+                "Floating controls and lyrics that grow with the music",
+            ),
+            Self::Spotifont => ("Spotifont", "Rounded artwork and softly fading past lines"),
+            Self::Lucid => (
+                "Lucid",
+                "Glass controls, soft artwork and a cascading lyric blur",
             ),
             Self::Darky => (
                 "Darky",
@@ -171,6 +192,19 @@ pub fn glassy() -> bool {
 /// Whether Better Lyrics' Darky is being drawn.
 pub fn darky() -> bool {
     CURRENT.get() == Theme::Darky
+}
+
+pub fn better_ytm() -> bool {
+    current() == Theme::BetterYtm
+}
+pub fn lucid() -> bool {
+    current() == Theme::Lucid
+}
+pub fn spotifont() -> bool {
+    current() == Theme::Spotifont
+}
+pub fn catalog_player() -> bool {
+    better_ytm() || lucid() || spotifont()
 }
 
 /// A theme's colours.
@@ -341,6 +375,9 @@ pub fn top_bar_height() -> f32 {
 /// The player bar: 72 (Premium 96, floating inside it; Apple Music
 /// Refine 80, its pill 60 high and 20 from the foot).
 pub fn player_bar_height() -> f32 {
+    if current() == Theme::BetterYtm {
+        return 96.;
+    }
     if premium() {
         96.0
     } else if darky() {

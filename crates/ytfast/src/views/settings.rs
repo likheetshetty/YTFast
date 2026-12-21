@@ -533,6 +533,9 @@ fn look_button(ui: &mut egui::Ui, choice: Theme, selected: bool, width: f32) -> 
         Theme::DynamicBackground => (0x254957, 0x65cebd, 0xffffff),
         Theme::AppleMusicRefine => (0x582e46, 0xf58996, 0xffffff),
         Theme::GlassyBlur => (0x473d74, 0xbcaaff, 0xffffff),
+        Theme::BetterYtm => (0x101010, 0xbcbcbc, 0xffffff),
+        Theme::Spotifont => (0x212121, 0xbcbcbc, 0xff0033),
+        Theme::Lucid => (0x242730, 0x999bb2, 0xffffff),
         Theme::Darky => (0x030303, 0x777777, 0xffffff),
     };
     let rgb = |v: u32| Color::from_rgb((v >> 16) as u8, (v >> 8) as u8, v as u8);
@@ -586,7 +589,7 @@ fn look_columns(width: f32) -> usize {
 fn look_width(available: f32, count: usize, index: usize) -> f32 {
     let equal = (available + 8.0) / count as f32 - 8.0;
     if count == 3 {
-        equal + [-4.0, 28.0, -24.0][index]
+        equal + [-6.0, 40.0, -34.0][index]
     } else {
         equal
     }

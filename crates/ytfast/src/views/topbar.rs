@@ -31,6 +31,7 @@ pub fn show(app: &App, ui: &mut egui::Ui) {
             // (An album's background, painted behind everything, shows
             // through the bar while the page is at its top.)
             let premium = theme::premium();
+            let glass = app.now_playing && (theme::better_ytm() || theme::lucid());
             // The floating capsule sits above the guide and player veil.
             let refine = theme::apple_refine();
             if refine && !app.settings.mini_guide {
@@ -42,7 +43,7 @@ pub fn show(app: &App, ui: &mut egui::Ui) {
                 let beside = Rect::from_min_max(pos2(bar.left() + guide, bar.top()), bar.max);
                 crate::better_lyrics::apple_refine_veil_beside(app, ui.painter(), beside);
             }
-            if !app.settings.mini_guide && !premium && !refine {
+            if !app.settings.mini_guide && !premium && !refine && !glass {
                 // The open menu is solid from the window's top, behind the
                 // logo too (`#guide-wrapper`). (Premium's is see-through.)
                 let corner = Rect::from_min_max(bar.min, pos2(bar.left() + guide, bar.bottom()));
@@ -52,7 +53,8 @@ pub fn show(app: &App, ui: &mut egui::Ui) {
             // turns `#030303` with a white@0.15 line under it, fading over
             // 0.2 s (`#nav-bar-background`). Premium: the player page's
             // colours show through it.
-            let solid = (app.page_scrolled.get() || (app.now_playing && !premium)) && !refine;
+            let solid =
+                (app.page_scrolled.get() || (app.now_playing && !premium)) && !refine && !glass;
             let shown = ui
                 .ctx()
                 .animate_bool_with_time(ui.id().with("solid"), solid, 0.2);
@@ -76,7 +78,7 @@ pub fn show(app: &App, ui: &mut egui::Ui) {
                     egui::Stroke::new(1.0, PALETTE.divider.gamma_multiply(shown)),
                 );
             }
-            if !app.settings.mini_guide && !refine {
+            if !app.settings.mini_guide && !refine && !glass {
                 // The hairline between the menu and the page carries on
                 // through the bar.
                 ui.painter().vline(
@@ -529,7 +531,13 @@ fn search_box(app: &App, ui: &mut egui::Ui, rect: Rect) {
     } else {
         PALETTE.field
     };
-    let round = if premium || theme::darky() { 12 } else { 8 };
+    let round = if theme::better_ytm() {
+        6
+    } else if premium || theme::darky() || theme::lucid() {
+        12
+    } else {
+        8
+    };
     let corners = if open {
         CornerRadius {
             nw: round,

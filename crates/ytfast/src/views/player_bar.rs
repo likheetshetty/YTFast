@@ -51,11 +51,13 @@ fn soft() -> (Color32, f32) {
 }
 
 pub fn show(app: &App, ui: &mut egui::Ui) {
-    let premium = theme::premium();
+    let premium = theme::premium() || theme::better_ytm();
     // Apple Music Refine: a pill floating over the page.
     let refine = theme::apple_refine();
     // Premium: only the floating bar, whatever is behind showing round it.
-    let fill = if premium || refine {
+    let fill = if theme::lucid() {
+        Color32::from_rgba_unmultiplied(20, 20, 20, if app.now_playing { 110 } else { 218 })
+    } else if premium || refine {
         Color32::TRANSPARENT
     } else if theme::darky() {
         // Darky: `rgba(20, 20, 20, 0.2)` glass over the page's black.
@@ -70,7 +72,15 @@ pub fn show(app: &App, ui: &mut egui::Ui) {
         .show_separator_line(false)
         .frame(Frame::new().fill(fill))
         .show(ui, |ui| {
-            let bar = if premium {
+            let bar = if theme::better_ytm() {
+                let bar = ui.max_rect().shrink2(vec2(16., 8.));
+                ui.painter().rect_filled(
+                    bar,
+                    6.,
+                    Color32::from_black_alpha(if app.now_playing { 65 } else { 180 }),
+                );
+                bar
+            } else if premium {
                 floating(ui)
             } else if refine {
                 refine_floating(app, ui)
@@ -104,9 +114,18 @@ pub fn show(app: &App, ui: &mut egui::Ui) {
             // Premium: the song's line, in the middle column under the
             // buttons.
             let mut track = None;
-            let expand = if premium {
+            let expand = if catalog_transport(ui) {
+                catalog_bar(app, ui, bar, entry);
+                None
+            } else if premium {
                 // Narrower in a narrow window, so the song keeps its name.
-                let share = if narrow { 0.28 } else { 0.36 };
+                let share = if theme::better_ytm() {
+                    0.26
+                } else if narrow {
+                    0.28
+                } else {
+                    0.36
+                };
                 let column = (bar.width() * share).clamp(240.0, 560.0);
                 let middle = Rect::from_center_size(bar.center(), vec2(column, bar.height()));
                 let transport = Rect::from_center_size(
@@ -492,7 +511,7 @@ fn bar_button_with(
 /// Returns where the group ends (16 after the time). Premium: `bar` is the
 /// buttons' own room, 160 wide; the time goes with the song's line.
 fn left_group(app: &App, ui: &mut egui::Ui, bar: Rect) -> f32 {
-    let premium = theme::premium();
+    let premium = theme::premium() || theme::better_ytm() || catalog_transport(ui);
     let y = bar.center().y;
     let previous = Rect::from_min_size(pos2(bar.left() + 8.0, y - 18.0), Vec2::splat(36.0));
     if bar_button(
@@ -536,14 +555,21 @@ fn left_group(app: &App, ui: &mut egui::Ui, bar: Rect) -> f32 {
         } else {
             paused
         };
-        let (glyph_size, disc, ink) = if premium {
+        let (glyph_size, disc, ink) = if catalog_transport(ui) {
+            (26., 48., Color32::WHITE)
+        } else if theme::better_ytm() {
+            (24., 40., Color32::BLACK)
+        } else if premium {
             (26., 42., PALETTE.ink)
         } else if theme::apple_refine() {
             (44., 57.2, PALETTE.text)
         } else {
             (40., 52., PALETTE.text)
         };
-        if premium {
+        if catalog_transport(ui) {
+            ui.painter()
+                .circle_filled(spot.center(), 24., Color32::from_white_alpha(28));
+        } else if premium {
             ui.painter().circle_filled(spot.center(), 21., PALETTE.text);
         }
         let pressed = bar_button_with(ui, spot, disc, ink, name, |ui, color, scale| {
@@ -679,7 +705,7 @@ fn middle_group(app: &App, ui: &mut egui::Ui, bar: Rect, from: f32, to: f32, ent
     // Cover 40, 16, the words, 8, like 36, 2.5, dislike 36, 16, menu 36, 16
     // (Premium: cover 48 r 8 and 12 after it, 8 before and after the menu,
     // at the left of its room).
-    let premium = theme::premium();
+    let premium = theme::premium() || theme::better_ytm();
     let (art_size, art_gap, menu_gap) = if premium {
         (48.0, 12.0, 8.0)
     } else {
@@ -720,7 +746,7 @@ fn middle_group(app: &App, ui: &mut egui::Ui, bar: Rect, from: f32, to: f32, ent
     };
     let words = title.size().x.max(under_width).min(room);
     let group = fixed + words;
-    let left = if premium {
+    let left = if premium || catalog_transport(ui) {
         from
     } else {
         from + ((to - from - group) / 2.0).max(0.0)
@@ -957,6 +983,40 @@ fn thumb_pop(ui: &egui::Ui, which: &str, chosen: bool) -> f32 {
     }
 }
 
+/// The wide web player groups five transport buttons in the centre.
+/// The narrow bar keeps the overflow menu and leaves room for the title.
+fn catalog_transport(ui: &egui::Ui) -> bool {
+    theme::catalog_player() && ui.ctx().content_rect().width() >= 960.
+}
+
+fn catalog_bar(app: &App, ui: &mut egui::Ui, bar: Rect, entry: &Entry) {
+    let center = bar.center();
+    let transport = Rect::from_center_size(center, vec2(160., 48.));
+    let shuffle = Rect::from_center_size(center - vec2(126., 0.), Vec2::splat(36.));
+    let repeat = shuffle.translate(vec2(252., 0.));
+    left_group(app, ui, transport);
+    modes(app, ui, shuffle, repeat);
+    middle_group(app, ui, bar, bar.left() + 16., shuffle.left() - 12., entry);
+    let arrow = Rect::from_center_size(pos2(bar.right() - 24., center.y), Vec2::splat(36.));
+    page_arrow(app, ui, arrow);
+    let sound = arrow.translate(vec2(-44., 0.));
+    volume(app, ui, sound);
+    if app.shown_length() > 0. {
+        let time = format!(
+            "{} / {}",
+            theme::clock(app.shown_position()),
+            theme::clock(app.shown_length())
+        );
+        ui.painter().text(
+            pos2(sound.left() - 124., center.y),
+            Align2::RIGHT_CENTER,
+            time,
+            theme::regular(12.),
+            PALETTE.secondary,
+        );
+    }
+}
+
 /// From the right edge: the arrow (36, 4 in), shuffle, repeat and volume
 /// (36 each, 48 apart, grey `#909090`, white when on), and the volume's
 /// slider (100) left of them.
@@ -982,6 +1042,11 @@ fn controls(app: &App, ui: &mut egui::Ui, shuffle: Rect) {
     let repeat = shuffle.translate(vec2(-48.0, 0.0));
     let volume_button = repeat.translate(vec2(-48.0, 0.0));
 
+    modes(app, ui, shuffle, repeat);
+    volume(app, ui, volume_button);
+}
+
+fn modes(app: &App, ui: &mut egui::Ui, shuffle: Rect, repeat: Rect) {
     // Shuffle is a mode, white and filled while on (YouTube Music's
     // SHUFFLE_FILLED); repeat too (LOOP_ACTIVE, and LOOP_ONE).
     let (glyph, color, name) = if app.settings.shuffle {
@@ -1000,7 +1065,6 @@ fn controls(app: &App, ui: &mut egui::Ui, shuffle: Rect) {
     if bar_button(ui, repeat, glyph, 24.0, 36.0, color, name).clicked() {
         app.act(Action::CycleRepeat);
     }
-    volume(app, ui, volume_button);
 }
 
 /// A narrow window's "…" button (YouTube Music's expand button, ⋮ turned
@@ -1214,7 +1278,7 @@ fn progress_line(app: &App, ui: &mut egui::Ui, bar: Rect) {
     // Premium: `bar` is the line itself, in the accent, 4 thick (6 under
     // the pointer) and rounded, on white@0.16; its knob shows only under
     // the pointer.
-    let premium = theme::premium();
+    let premium = theme::premium() || (theme::better_ytm() && !catalog_transport(ui));
     // Refine places the three-point line inside the capsule.
     let refine = theme::apple_refine();
     let (red, pink) = if premium || crate::import_theme::active().accent.is_some() {

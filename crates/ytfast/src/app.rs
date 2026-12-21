@@ -111,6 +111,14 @@ impl Settings {
         {
             self.theme = look;
         }
+        if let Some(look) = self
+            .catalog_style
+            .as_deref()
+            .and_then(crate::theme::Theme::from_store_id)
+        {
+            self.theme = look;
+            self.catalog_style = None;
+        }
         if !crate::theme::Theme::OFFERED.contains(&self.theme) {
             self.theme = crate::theme::Theme::default();
         }
@@ -5903,7 +5911,10 @@ impl eframe::App for App {
         // Dynamic Background (and Glassy Blur) and Apple Music Refine: the
         // song's cover, blurred and slowly moving, behind everything, in
         // each look's colours (`dynamic::Wash`).
-        if crate::theme::dynamic() || crate::theme::apple_refine() {
+        if crate::theme::dynamic()
+            || crate::theme::apple_refine()
+            || (crate::theme::catalog_player() && self.now_playing)
+        {
             crate::dynamic::paint(self, ui);
         }
 
@@ -13060,6 +13071,27 @@ mod tests {
         assert_eq!(w.h.app.settings.theme, Theme::GlassyBlur);
         assert!(w.shows("Moving background"));
         crate::theme::set(Theme::YouTubeMusic);
+    }
+
+    #[test]
+    fn upgraded_catalog_styles_migrate_to_their_native_layout() {
+        for id in ["lucid", "spotifont", "wolfthee-theme-bytm"] {
+            let mut settings = Settings {
+                catalog_style: Some(id.to_owned()),
+                ..Settings::default()
+            }
+            .loaded();
+            assert_eq!(settings.theme.store_id(), Some(id));
+            assert!(settings.catalog_style.is_none());
+            let saved = serde_json::to_string(settings.for_saving()).unwrap();
+            assert_eq!(
+                serde_json::from_str::<Settings>(&saved)
+                    .unwrap()
+                    .loaded()
+                    .theme,
+                settings.theme
+            );
+        }
     }
 
     #[test]

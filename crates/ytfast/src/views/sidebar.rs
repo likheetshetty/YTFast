@@ -49,7 +49,9 @@ pub fn show(app: &App, ui: &mut egui::Ui) {
         .ctx()
         .animate_bool_with_time(egui::Id::new("guide-solid"), solid, 0.2);
     let refine = theme::apple_refine();
-    let fill = if mini {
+    let fill = if theme::better_ytm() && app.now_playing {
+        egui::Color32::TRANSPARENT
+    } else if mini {
         PALETTE.window().gamma_multiply(shown)
     } else if theme::premium() || refine {
         // Premium: see-through, one background behind the menu and page.
@@ -337,12 +339,22 @@ fn entry_fill(ui: &egui::Ui, rect: Rect, lit: bool, hovered: bool) {
 
 /// The corners and colour of an entry's fill, if it has one.
 fn entry_style(lit: bool, hovered: bool) -> Option<(CornerRadius, egui::Color32)> {
+    if theme::better_ytm() && (lit || hovered) {
+        return Some((
+            CornerRadius::same(6),
+            if lit {
+                egui::Color32::WHITE
+            } else {
+                egui::Color32::from_white_alpha(26)
+            },
+        ));
+    }
     // Glassy Blur and Darky: white@0.15 for the page showing, white@0.10
     // under the pointer, corners 12.
     if theme::apple_refine() {
         return hovered.then(|| (CornerRadius::same(6), egui::Color32::from_white_alpha(20)));
     }
-    if theme::glassy() {
+    if theme::glassy() || theme::lucid() {
         let fill = if lit {
             egui::Color32::from_white_alpha(38)
         } else if hovered {
@@ -433,7 +445,7 @@ fn nav_item(
     // Glassy Blur: 8 further in at each side (`margin: 0 8px`).
     let rect = slot.shrink2(if premium {
         vec2(12.0, 2.0)
-    } else if theme::glassy() {
+    } else if theme::glassy() || theme::lucid() {
         vec2(16.0, 0.0)
     } else {
         vec2(8.0, 0.0)
@@ -461,7 +473,12 @@ fn nav_item(
         Route::LibraryRecent if theme::glassy_blur() => (Icon::GlassyLibrary, 28.0),
         _ => (icon, 24.0),
     };
-    theme::paint_icon(ui, icon, icon_rect, size, PALETTE.text);
+    let ink = if lit && theme::better_ytm() {
+        egui::Color32::BLACK
+    } else {
+        PALETTE.text
+    };
+    theme::paint_icon(ui, icon, icon_rect, size, ink);
     // 16/400, and 500 for the page showing (Premium: 15, the others
     // quieter).
     let size = if premium { 15.0 } else { 16.0 };
@@ -470,7 +487,9 @@ fn nav_item(
     } else {
         theme::regular(size)
     };
-    let color = if premium && !lit {
+    let color = if theme::better_ytm() && lit {
+        egui::Color32::BLACK
+    } else if premium && !lit {
         PALETTE.secondary
     } else {
         PALETTE.text
@@ -516,13 +535,18 @@ fn mini_item(
         Vec2::splat(24.0),
     );
     let icon = if lit { icons.1 } else { icons.0 };
-    theme::paint_icon(ui, icon, icon_rect, 24.0, PALETTE.text);
+    let ink = if lit && theme::better_ytm() {
+        egui::Color32::BLACK
+    } else {
+        PALETTE.text
+    };
+    theme::paint_icon(ui, icon, icon_rect, 24.0, ink);
     ui.painter().text(
         pos2(rect.center().x, rect.top() + 47.0),
         Align2::CENTER_CENTER,
         text,
         theme::medium(10.0),
-        PALETTE.text,
+        ink,
     );
     if response.clicked() {
         app.act(Action::Navigate(route));

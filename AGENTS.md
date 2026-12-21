@@ -1241,9 +1241,11 @@ Version numbers live in `Cargo.toml`, `packaging/macos/Info.plist` and
 
 Windows reference preview, based on 1.18.6, branch `codex/reference-looks`.
 The owner now prioritizes matching each original over keeping one layout.
-Offer YouTube Music, Apple Music Refine, Glassy Blur, Dynamic Background
-and Darky. Settings > Appearance > Browse themes lists the 32-entry
-Better Lyrics snapshot (four native, 24 partial and four source links).
+Offer YouTube Music, Apple Music Refine, Glassy Blur, Dynamic Background,
+Darky, Better-YTM, Spotifont and Lucid. The latter three are native
+versions of the highest ranked partial entries in the Better Lyrics
+store at the time of comparison. Settings > Appearance > Browse themes lists the 32-entry
+Better Lyrics snapshot (seven native, 21 partial and four source links).
 Choosing a built-in look turns off overrides and keeps the local import.
 See docs/look/better-lyrics-themes.md. The E badge follows YouTube Music's
 explicit rating through cards, queue rows and the player bar.
@@ -1261,7 +1263,7 @@ See docs/look/better-lyrics-themes.md for measured differences and limits.
 The Refine player, notices and selection bar now centre across the window.
 Glassy Blur uses a wider video column. Both store looks use the measured
 full-screen lyrics columns. YTFast keeps its controls and song details.
-Formatting, Clippy and 546 tests passed, nine ignored. Mac, account-only
+Formatting, Clippy and 550 tests passed, nine ignored. Mac, account-only
 views, live YTFast playback and the extension's scripts were not tested.
 Local preview only, no release or install.
 

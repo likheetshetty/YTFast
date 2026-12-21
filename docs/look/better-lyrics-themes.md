@@ -8,8 +8,8 @@ offline snapshot in `crates/ytfast/assets/better-lyrics.json` with 32 entries.
 Each Source link opens the creator's repository. No browser scripts, remote
 fonts or shaders run inside the app.
 
-- Four native themes change the layout.
-- The 24 partial styles apply only the details listed on each row. Their
+- Seven native themes change the layout.
+- The 21 partial styles apply only the details listed on each row. Their
   effect depends on the underlying layout. Cadence uses its dark palette.
   Material 3 and Spotlight dim inactive lyrics to 20%.
 - Expressive, Impatient, ModernPlayer and P3R BL Theme have source links
@@ -22,9 +22,29 @@ Song rows, cards and the player bar use YouTube Music's explicit rating
 for the E badge. A song started from a card retains its rating even when
 the card has no menu. YTFast does not scan lyrics.
 
+### Better-YTM, Spotifont and Lucid
+
+These were the highest ranked partial entries at the time of the port.
+The [extension ranking](https://github.com/better-lyrics/better-lyrics/blob/master/src/options/editor/features/themes.ts)
+weights adjusted ratings at 55% and logarithmic installs at 45% using
+[store statistics](https://themes.betterlyrics.org/api/stats). The preview
+does not request these stats. Previously saved partial selections for
+these IDs open the corresponding native layout.
+
+Compared the compiled styles in signed-out Chrome at 1280 × 820 with the
+Windows demo. Browser controls, account data, song artwork and the native
+window frame differ. From 960 points wide, the song sits on the left,
+playback controls in the middle and volume on the right. Smaller windows
+use the compact controls. The extension's scripts were absent. Lyric effects
+are native approximations of theme CSS, with the bundled fonts. Spotifont
+uses Roboto in place of the remote Spotify Mix font. Better-YTM keeps the
+Windows title and search controls above the cover. Native tabs keep Up
+next, Lyrics and Related. The desktop shaders and browser animation
+timelines are not imported.
+
 ## Reference appearances
 
-Settings offers YouTube Music and four native Better Lyrics layouts.
+Settings offers YouTube Music and seven native Better Lyrics layouts.
 Choosing any of these turns off overrides and keeps the local import saved.
 Older Premium settings fall back to YouTube Music.
 
@@ -35,6 +55,9 @@ Older Premium settings fall back to YouTube Music.
 | Glassy Blur | [ankit008-mishra](https://github.com/better-lyrics/themes/tree/master/themes/glassy-blur) | Translucent navigation, inset entries, top-aligned cover capped at 55% of window height, icon tabs and 50-point lyrics |
 | Dynamic Background | [chengggit](https://github.com/better-lyrics/themes/tree/master/themes/dynamic-background) | Artwork wash, 40-point search field, text tabs and rounded cover |
 | Darky | [ankit008-mishra](https://github.com/better-lyrics/themes/tree/master/themes/darky) | Dark navigation, 56-point top bar, 64-point player and floating icon tabs |
+| Better-YTM | [WolftheE](https://github.com/WolftheE/better-ytm) | White selected navigation, central transport, 400-point cover, 42.5-point lyrics, 58% resting scale and a letter wave |
+| Spotifont | [mukeenanyafiq](https://github.com/mukeenanyafiq/spotifont-theme) | 85% cover width, 32.5-point lyrics, 2-second word motion, past lines fading after 300 ms and 60% full-screen panel |
+| Lucid | [drago-oo](https://github.com/drago-oo/lucid-theme) | Rounded glass, cover hover zoom, 800 ms lyric glide, 30/50-point lyrics, progressive blur and 55% full-screen panel |
 
 The native layouts draw their own approximations of browser blur, colour
 filters and text shaping. The Windows window controls need room on the

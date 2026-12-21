@@ -51,14 +51,22 @@ pub fn show(app: &App, ui: &mut egui::Ui) {
     let panel = if theme::premium() {
         premium_cover(app, ui, area, entry)
     } else {
-        let places = places(ui.ctx().content_rect().width(), area, app.fullscreen);
+        let window = ui.ctx().content_rect().width();
+        let places = if theme::lucid() && !app.fullscreen && app.video_mode {
+            places_sharing(window, area, StorePanel::GlassyVideo)
+        } else {
+            places(window, area, app.fullscreen)
+        };
         picture(app, ui, &places, entry);
         places.panel
     };
 
     let mut panel = panel;
-    if theme::darky() {
-        darky_tabs(app, ui, entry, area);
+    if theme::better_ytm() {
+        icon_tabs(app, ui, entry, panel);
+        panel.min.y += 48.;
+    } else if theme::darky() {
+        icon_tabs(app, ui, entry, area);
         panel.min.y += 48.;
         panel.max.y -= 58.;
     }
@@ -74,11 +82,14 @@ pub fn show(app: &App, ui: &mut egui::Ui) {
     ui.spacing_mut().item_spacing.y = 0.0;
     if theme::premium() {
         premium_tabs(app, &mut ui, entry);
-    } else if !theme::darky() {
+    } else if !theme::darky() && !theme::better_ytm() {
         tabs(app, &mut ui, entry);
     }
     match app.np_tab {
         NpTab::UpNext => queue_panel::list(app, &mut ui),
+        NpTab::Lyrics if theme::catalog_player() => {
+            super::glassy::catalog_lyrics(app, &mut ui, entry);
+        }
         NpTab::Lyrics if theme::darky() => {
             super::glassy::lyrics(app, &mut ui, entry, app.fullscreen, &super::glassy::GLASSY)
         }
@@ -87,14 +98,22 @@ pub fn show(app: &App, ui: &mut egui::Ui) {
     }
 }
 
-/// Darky's segmented strip sits 20 points above the player.
-fn darky_tabs(app: &App, ui: &mut egui::Ui, entry: &Entry, area: Rect) {
-    let bar = Rect::from_min_max(
-        pos2(area.left(), area.bottom() - 50.),
-        pos2(area.right() - 20., area.bottom() - 20.),
-    );
-    ui.painter()
-        .rect_filled(bar, 8, Color32::from_white_alpha(38));
+/// Better-YTM uses a compact icon row. Darky docks the strip near the bottom.
+fn icon_tabs(app: &App, ui: &mut egui::Ui, entry: &Entry, area: Rect) {
+    let bar = if theme::better_ytm() {
+        Rect::from_center_size(
+            pos2(area.center().x, area.top() + 24.),
+            vec2(174_f32.min(area.width()), 48.),
+        )
+    } else {
+        let bar = Rect::from_min_max(
+            pos2(area.left(), area.bottom() - 50.),
+            pos2(area.right() - 20., area.bottom() - 20.),
+        );
+        ui.painter()
+            .rect_filled(bar, 8, Color32::from_white_alpha(38));
+        bar
+    };
     let width = bar.width() / 3.;
     for (i, (tab, icon, label)) in [
         (NpTab::UpNext, Icon::GlassyQueue, "Up next"),
@@ -125,7 +144,16 @@ fn darky_tabs(app: &App, ui: &mut egui::Ui, entry: &Entry, area: Rect) {
             egui::WidgetInfo::selected(egui::WidgetType::Button, enabled, selected, label)
         });
         theme::pointing_or_not(ui, &response, enabled);
-        if selected || response.hovered() {
+        if theme::better_ytm() {
+            let focus = ui
+                .ctx()
+                .animate_bool_with_time(response.id.with("focus"), selected, 0.25);
+            let line = Rect::from_center_size(
+                cell.center_bottom() - vec2(0., 1.),
+                vec2(width * focus, 2.),
+            );
+            ui.painter().rect_filled(line, 1, Color32::WHITE);
+        } else if selected || response.hovered() {
             ui.painter().rect_filled(
                 cell,
                 6,
@@ -163,6 +191,30 @@ pub(super) struct Places {
 /// The player page's places in `area` (the window `window` wide): YouTube
 /// Music's, or in full screen [`fullscreen_places`].
 pub(super) fn places(window: f32, area: Rect, fullscreen: bool) -> Places {
+    if theme::catalog_player() {
+        if fullscreen {
+            let ratio = if theme::spotifont() { 0.60 } else { 0.55 };
+            let inner = area.shrink2(vec2(area.width() * 0.04, area.height() * 0.05));
+            let split = inner.right() - inner.width() * ratio;
+            let panel = Rect::from_min_max(pos2(split, inner.top()), inner.max);
+            let mut room = Rect::from_min_max(
+                inner.min,
+                pos2(split - area.width() * 0.035, inner.bottom()),
+            );
+            let switch = Rect::from_min_size(room.min, vec2(room.width(), video::SWITCH_HEIGHT));
+            room.min.y += video::SWITCH_ROOM;
+            return Places {
+                room,
+                switch,
+                panel,
+            };
+        }
+        let mut p = places_sharing(window, area, StorePanel::Half);
+        let extra = p.room.top() - p.switch.top();
+        let size = catalog_limit(p.room.width());
+        p.room.max.y -= extra.min((p.room.height() - size).max(0.));
+        return p;
+    }
     if !fullscreen && (theme::darky() || theme::current() == theme::Theme::DynamicBackground) {
         let mut p = places_sharing(window, area, StorePanel::Half);
         // Centre the 400px cover on the whole column while keeping the switch clear.
@@ -279,6 +331,16 @@ pub(super) fn video_in(room: Rect) -> Rect {
 /// corners (YouTube Music's `#player` keeps its 800 and its r 8 for the
 /// cover: `:not([video-mode])`). A fan's video, which has only its still,
 /// shows it whole in the cover's square, 16:9.
+fn catalog_limit(width: f32) -> f32 {
+    if theme::spotifont() {
+        width * 0.85
+    } else if theme::better_ytm() {
+        400.
+    } else {
+        width
+    }
+}
+
 fn picture(app: &App, ui: &egui::Ui, places: &Places, entry: &Entry) {
     video::switch(app, ui, places.switch);
     if video::shown(app) {
@@ -289,13 +351,32 @@ fn picture(app: &App, ui: &egui::Ui, places: &Places, entry: &Entry) {
     }
     let largest = if app.fullscreen {
         f32::INFINITY
+    } else if theme::catalog_player() {
+        catalog_limit(places.room.width())
     } else if theme::darky() {
         400.0
     } else {
         800.0
     };
     let art = cover_in(places.room, largest);
-    let corners = CornerRadius::same(if theme::darky() { 12 } else { 8 });
+    let corners = CornerRadius::same(if theme::lucid() {
+        16
+    } else if theme::better_ytm() {
+        6
+    } else if theme::darky() {
+        12
+    } else {
+        8
+    });
+    if theme::better_ytm() || theme::lucid() {
+        let shadow = egui::epaint::Shadow {
+            offset: if theme::better_ytm() { [5, 5] } else { [0, 12] },
+            blur: if theme::better_ytm() { 16 } else { 42 },
+            spread: 0,
+            color: Color32::from_black_alpha(70),
+        };
+        ui.painter().add(shadow.as_shape(art, corners));
+    }
     let thumb = entry.track.thumbnail.as_ref();
     if !widgets::big_picture(app, ui, art, thumb, corners) {
         ui.painter()
@@ -637,7 +718,12 @@ fn tabs(app: &App, ui: &mut egui::Ui, entry: &Entry) {
         let words = ui
             .painter()
             .layout_no_wrap(name.to_string(), theme::medium(14.0), color);
-        let rect = Rect::from_min_size(pos2(x, bar.top()), vec2(words.size().x + 24.0, 48.0));
+        let width = if theme::catalog_player() {
+            bar.width() / 3.
+        } else {
+            words.size().x + 24.
+        };
+        let rect = Rect::from_min_size(pos2(x, bar.top()), vec2(width, 48.0));
         x = rect.right();
         let sense = if enabled {
             Sense::click()
@@ -941,6 +1027,31 @@ pub(super) fn related_in(app: &App, ui: &mut egui::Ui, entry: &Entry, look: &pag
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn native_catalog_players_match_browser_artwork_widths() {
+        for (look, expected, share) in [
+            (theme::Theme::BetterYtm, 400., 0.55),
+            (theme::Theme::Spotifont, 346.8, 0.6),
+            (theme::Theme::Lucid, 408., 0.55),
+        ] {
+            theme::set(look);
+            let area = Rect::from_min_max(
+                pos2(240., 64.),
+                pos2(1280., 820. - theme::player_bar_height()),
+            );
+            let p = places(1280., area, false);
+            let cover = cover_in(p.room, catalog_limit(p.room.width()));
+            assert!((cover.width() - expected).abs() < 0.1);
+            assert_eq!(p.panel.left(), 760.);
+            assert!(p.switch.bottom() <= cover.top());
+            assert_eq!(cover.center().x, 500.);
+            let fs = places(1280., area, true);
+            assert!((fs.panel.width() - area.width() * 0.92 * share).abs() < 0.1);
+            assert!(fs.room.right() < fs.panel.left());
+        }
+        theme::set(theme::Theme::YouTubeMusic);
+    }
 
     #[test]
     fn dynamic_and_darky_match_the_browser_player_columns() {

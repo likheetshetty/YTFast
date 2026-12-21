@@ -50,7 +50,7 @@ mod tests {
             }
             assert_ne!(item.style, Some(Style::default()));
         }
-        assert_eq!(ENTRIES.iter().filter(|e| e.native().is_some()).count(), 4);
+        assert_eq!(ENTRIES.iter().filter(|e| e.native().is_some()).count(), 7);
         assert!(find("dynamic-background").unwrap().matches("cheng"));
     }
 }

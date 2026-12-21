@@ -141,16 +141,31 @@ fn picture_at(
     // and every picture a 1 edge of `rgb(175, 175, 175)` at 15%.
     let refine = theme::apple_refine();
     let radius = drawn_radius(rect, radius);
+    let mut zoom = 1.;
+    if theme::lucid() && rect.width() <= 300. && rect.width() >= 32. {
+        let over = ui.rect_contains_pointer(rect);
+        let id = ui.id().with(("lucid-art", url));
+        let t = ui.ctx().animate_bool_with_time(id, over, 0.3);
+        zoom += t * if rect.width() >= 100. { 0.06 } else { 0.15 };
+    }
     let image = egui::Image::new((texture.id(), rect.size())).corner_radius(radius);
     let drawn = match fit {
         Fit::Whole => contain(rect, aspect),
         Fit::Fill => rect,
     };
-    match fit {
-        Fit::Whole => image.paint_at(ui, drawn),
-        Fit::Fill => image
-            .uv(fill_uv(aspect, rect.aspect_ratio()))
-            .paint_at(ui, drawn),
+    let uv = match fit {
+        Fit::Whole => Rect::from_min_max(pos2(0., 0.), pos2(1., 1.)),
+        Fit::Fill => fill_uv(aspect, rect.aspect_ratio()),
+    };
+    image
+        .uv(Rect::from_center_size(uv.center(), uv.size() / zoom))
+        .paint_at(ui, drawn);
+    if zoom > 1. && rect.width() < 100. {
+        ui.painter().rect_filled(
+            drawn,
+            radius,
+            Color32::from_black_alpha(((zoom - 1.) * 340.) as u8),
+        );
     }
     if refine {
         ui.painter().rect_stroke(
@@ -736,7 +751,11 @@ pub fn track_row_in(
     // under the pointer gets the list's own fill.
     // Premium: every row r 8, and the focused one lit and outlined.
     let premium = theme::premium();
-    let radius = if style.album || premium || theme::dynamic() {
+    let radius = if theme::better_ytm() {
+        6
+    } else if theme::lucid() {
+        12
+    } else if style.album || premium || theme::dynamic() {
         8
     } else {
         0
@@ -745,6 +764,13 @@ pub fn track_row_in(
     if playing {
         ui.painter()
             .rect_filled(rect, CornerRadius::same(radius), PALETTE.surface);
+        if queued && theme::better_ytm() {
+            ui.painter().rect_filled(
+                Rect::from_min_size(rect.min, vec2(4., rect.height())),
+                2,
+                Color32::WHITE,
+            );
+        }
     } else if hovered || focused {
         ui.painter()
             .rect_filled(rect, CornerRadius::same(radius), style.hover);

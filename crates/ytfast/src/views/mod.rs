@@ -51,6 +51,12 @@ fn list_foot() -> f32 {
 
 pub fn show(app: &App, ui: &mut egui::Ui) {
     let (album_slot, wash_slot) = backdrop::paint(ui, ui.max_rect());
+    if app.now_playing && theme::catalog_player() {
+        crate::dynamic::paint_again(
+            &ui.ctx().layer_painter(egui::LayerId::background()),
+            ui.max_rect(),
+        );
+    }
     app.backdrop_slot.set(Some(album_slot));
     app.page_backdrop.set(false);
     app.backdrop_at_top.set(0.0);
@@ -168,6 +174,9 @@ pub fn show(app: &App, ui: &mut egui::Ui) {
                     // Apple Music Refine: its background again (the page
                     // rises over the page before it), under a veil darker
                     // to the right.
+                    if theme::catalog_player() && app.now_playing {
+                        crate::dynamic::paint_again(player.painter(), rect);
+                    }
                     if theme::apple_refine() {
                         crate::dynamic::paint_again(player.painter(), rect);
                         crate::better_lyrics::apple_refine_veil(player.painter(), rect, 1.0);

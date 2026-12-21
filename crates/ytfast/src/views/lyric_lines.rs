@@ -121,6 +121,8 @@ pub(super) struct Follower {
     following: bool,
     /// Where the scroll area last drew the lyrics.
     drawn: Option<f32>,
+    // Lucid specifies a timed cubic transition even when the distance changes.
+    glide: Option<(f64, f32, f32)>,
 }
 
 impl Follower {
@@ -130,6 +132,7 @@ impl Follower {
         let dt = ((now - self.at) as f32).clamp(0.0, LONGEST_STEP);
         self.at = now;
         if !follow {
+            self.glide = None;
             self.following = false;
             self.speed = 0.0;
             return None;
@@ -145,6 +148,20 @@ impl Follower {
         if !self.following {
             self.speed = 0.0;
             self.following = true;
+        }
+        if crate::theme::lucid() {
+            let (start, origin, _) = *self.glide.get_or_insert((now, from, target));
+            if self.glide.is_some_and(|(_, _, end)| end != target) {
+                self.glide = Some((now, from, target));
+                self.speed = 1.;
+                self.position = Some(from);
+                return self.position;
+            }
+            let t = ((now - start) / 0.8).clamp(0., 1.) as f32;
+            self.speed = if t < 1. && origin != target { 1. } else { 0. };
+            self.position =
+                Some(origin + (target - origin) * crate::theme::bezier(0.45, 0., 0.15, 1., t));
+            return self.position;
         }
         // A critically damped spring, stepped exactly for any frame rate
         // (as Game Programming Gems 4's SmoothDamp).
@@ -447,6 +464,23 @@ mod tests {
     /// Scrolled by hand, then a line clicked: the lyrics glide from where
     /// they were to the line clicked, without first jumping back to the
     /// line that was being sung, and come to rest there.
+    #[test]
+    fn lucid_uses_an_eight_tenths_glide_and_resumes_from_manual_scroll() {
+        use crate::theme::{self, Theme};
+        theme::set(Theme::Lucid);
+        let mut f = Follower::default();
+        assert_eq!(f.step(0., 0., true), Some(0.));
+        f.step(1., 100., true);
+        let halfway = f.step(1.4, 100., true).unwrap();
+        assert!(halfway > 50. && halfway < 100.);
+        assert!((f.step(1.81, 100., true).unwrap() - 100.).abs() < 0.1);
+        assert!(!f.moving());
+        f.step(2., 100., false);
+        f.drawn_at(300.);
+        assert_eq!(f.step(2.1, 100., true), Some(300.));
+        theme::set(Theme::YouTubeMusic);
+    }
+
     #[test]
     fn a_line_clicked_after_scrolling_glides_there_from_where_it_was() {
         let mut follower = Follower::default();
