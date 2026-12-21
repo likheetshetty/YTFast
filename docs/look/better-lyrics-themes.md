@@ -137,8 +137,9 @@ YouTube Music's):
   (`dynamic::fade`: the background's own pixels, so it shows only where
   something scrolls out).
 - **Font:** SF Pro Display Bold for every word (`* { font-family }`; the
-  Bold face only, so every weight is bold). Line boxes stay YouTube
-  Music's.
+  Bold face only, so every weight is bold). YTFast keeps it for bold
+  words only and sets lighter ones in Inter (21 December 2026: with one
+  weight, nothing stood out). Line boxes stay YouTube Music's.
 - **Background:** the playing song's cover, blurred, behind every page,
   moving on the player page only (`showOnBrowsePages: false`), on Dynamic
   Background's engine (`dynamic::paint`) in its own colours
@@ -344,7 +345,8 @@ On every page it is Dynamic Background's look (YTFast's own, the same
 theme), with:
 
 - **Font:** SF Pro Display Bold for every word (`* { font-family }`
-  important). (The Dynamic Background part asks for "Inter",
+  important); in YTFast for bold words only, Inter for the rest, as in
+  Apple Music Refine. (The Dynamic Background part asks for "Inter",
   "PingFangSC-Regular", "Apple SD Gothic Neo" on most of YouTube Music's
   text, with a higher importance; on a Windows without Inter that text
   falls to the browser's serif. YTFast keeps SF Pro, as the store
@@ -471,11 +473,13 @@ pictures show only full screen.
   (`backdrop::refine_artist_picture`).
 - `theme::Face::SfPro`: Apple's SF Pro Display Bold
   (`assets/fonts/SF-Pro-Display-Bold.otf`, from the copy the themes load,
-  github.com/sahibjotsaggu/San-Francisco-Pro-Fonts) in front of Roboto at
-  every weight, on Roboto's line heights. Apple's font: for the owner's
-  own use only. One weight for every word leaves these two looks without
-  a lighter and a heavier line (a title and the line under it differ in
-  colour only); a font with three weights would give that back.
+  github.com/sahibjotsaggu/San-Francisco-Pro-Fonts) for semibold and bold
+  words, in front of Inter, which sets regular and medium ones; all on
+  Roboto's line heights. Apple's font: for the owner's own use only. The
+  themes' one weight for every word left these two looks without a
+  lighter and a heavier line (a title and the line under it differed in
+  colour only); since 21 December 2026 Inter's lighter weights give that
+  back (Apple's lighter faces are not shipped).
 - Saved as YouTube Music's look with `Settings::store_look` (the theme's
   ID in the store), so a build without these looks still reads the
   settings.

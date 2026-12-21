@@ -28,8 +28,6 @@ pub(super) struct Style {
     /// The words rise into place as they are sung for lyrics timed by the
     /// line too, not only for those timed word by word.
     pub rise_always: bool,
-    /// Before any line is sung, every line at this.
-    pub waiting: f32,
     /// What is under a line (in Latin letters, in English), at this share
     /// of the inactive white.
     pub under: f32,
@@ -39,21 +37,19 @@ pub(super) struct Style {
 }
 
 /// Glassy Blur's: the lyrics 50 (the Dynamic Background part's `:root`
-/// comes after the Apple part's 3rem and 5rem), every word rising as sung,
-/// all lines at 40% before the first (Dynamic Background's `opacity:
-/// 0.4`); the words' colour over 0.5 s.
+/// comes after the Apple part's 3rem and 5rem), every word rising as sung;
+/// the words' colour over 0.5 s.
 pub(super) const GLASSY: Style = Style {
     size: 50.0,
     wider: WIDER,
     rise_always: true,
-    waiting: 0.4,
     under: 1.0,
     lit_seconds: 0.5,
 };
 
 /// Apple Music Refine's: the lyrics `5.8rem` (58), words rising only when
 /// timed word by word (`translateY(0px) !important` for lyrics timed by
-/// the line), every line at full before the first, on lines as wide as
+/// the line), on lines as wide as
 /// the panel less the room Chrome keeps for the scroll bar on Windows;
 /// what is under a line at 55% (`opacity: 0.55`); the words' colour over
 /// 0.4 s.
@@ -61,7 +57,6 @@ pub(super) const APPLE_REFINE: Style = Style {
     size: 58.0,
     wider: -page::CHROME_SCROLL_BAR,
     rise_always: false,
-    waiting: 1.0,
     under: 0.55,
     lit_seconds: 0.4,
 };
@@ -104,10 +99,7 @@ const RISE_EARLY: f64 = 0.05;
 /// The blur of the lines after the one being sung, in points: 2, 3.5, 5,
 /// 6.5, 8, then 9.5 (the theme's "progressive blur").
 const AHEAD_BLUR: [f32; 6] = [2.0, 3.5, 5.0, 6.5, 8.0, 9.5];
-/// Before any line is sung, every line blurred 9.5 (at the look's
-/// `waiting` opacity); a line already sung goes (`opacity: 0`,
-/// `blur(5px)`).
-const WAITING_BLUR: f32 = 9.5;
+/// A line already sung goes (`opacity: 0`, `blur(5px)`).
 const SUNG_BLUR: f32 = 5.0;
 /// Chrome thickens SF Pro Display Bold once more for the theme's
 /// `font-weight: 600` (the font is declared as one plain face): about 0.75
@@ -130,16 +122,12 @@ pub(super) struct LineLook {
 /// How line `i` looks with line `current` being sung: the line sung white
 /// and sharp; those after it at 20%, blurred more the further they are
 /// (2, 3.5, 5, 6.5, 8, then 9.5); those already sung gone. Before any line
-/// is sung, every line at `waiting`, blurred 9.5. Lyrics without times, a
-/// line under the pointer, and every line while scrolled by hand show
-/// sharp.
-pub(super) fn line_look(
-    i: usize,
-    current: Option<usize>,
-    synced: bool,
-    plain: bool,
-    waiting: f32,
-) -> LineLook {
+/// is sung, the first line is the next one: sharp, the lines after it
+/// blurred as after a line sung (the themes blur every line 9.5 then,
+/// which left a block of blurred shapes until the singing began). Lyrics
+/// without times, a line under the pointer, and every line while scrolled
+/// by hand show sharp.
+pub(super) fn line_look(i: usize, current: Option<usize>, synced: bool, plain: bool) -> LineLook {
     if !synced {
         // Without times nothing is being sung: every line white.
         return LineLook {
@@ -178,8 +166,11 @@ pub(super) fn line_look(
             seconds: 0.5,
         },
         None => LineLook {
-            opacity: waiting,
-            blur: WAITING_BLUR,
+            opacity: 1.0,
+            blur: match i {
+                0 => 0.0,
+                _ => AHEAD_BLUR[(i - 1).min(AHEAD_BLUR.len() - 1)],
+            },
             lit: false,
             seconds: 0.5,
         },
@@ -291,7 +282,7 @@ pub(super) fn lines(app: &App, ui: &mut egui::Ui, lyrics: &Lyrics, video_id: &st
             lyric_lines::name(&response, text, line.start.is_some());
             new_middles.push(rect.center().y - origin);
             let plain = manual || response.hovered();
-            let look = line_look(i, current, lyrics.synced, plain, style.waiting);
+            let look = line_look(i, current, lyrics.synced, plain);
             let ctx = ui.ctx();
             let opacity =
                 lyric_lines::ease(ctx, id.with(("opacity", i)), look.opacity, look.seconds);
@@ -610,7 +601,7 @@ mod tests {
 
     #[test]
     fn the_line_sung_is_sharp_and_the_next_ones_blur_more_and_more() {
-        let look = |i| line_look(i, Some(3), true, false, GLASSY.waiting);
+        let look = |i| line_look(i, Some(3), true, false);
         assert_eq!(look(3).opacity, 1.0);
         assert_eq!(look(3).blur, 0.0);
         assert!(look(3).lit);
@@ -621,31 +612,29 @@ mod tests {
         assert!((0..3).all(|i| look(i).opacity == 0.0));
     }
 
+    /// Before the first line is sung, the first line can be read: it is
+    /// the next one, and the lines after it blur more and more, as after a
+    /// line sung. Every line blurred 9.5 left a block of blurred shapes
+    /// until the singing began, which looked broken.
     #[test]
-    fn before_any_line_every_line_waits_blurred() {
-        for i in 0..5 {
-            // Glassy Blur's at 40% (Dynamic Background's), Apple Music
-            // Refine's at full.
-            let look = line_look(i, None, true, false, GLASSY.waiting);
-            assert_eq!(
-                (look.opacity, look.blur, look.lit),
-                (0.4, WAITING_BLUR, false)
-            );
-            let look = line_look(i, None, true, false, APPLE_REFINE.waiting);
-            assert_eq!(
-                (look.opacity, look.blur, look.lit),
-                (1.0, WAITING_BLUR, false)
-            );
-        }
+    fn before_any_line_the_first_line_can_be_read() {
+        let look = |i| line_look(i, None, true, false);
+        assert_eq!(
+            (look(0).opacity, look(0).blur, look(0).lit),
+            (1.0, 0.0, false)
+        );
+        let blurs: Vec<f32> = (1..9).map(|i| look(i).blur).collect();
+        assert_eq!(blurs, [2.0, 3.5, 5.0, 6.5, 8.0, 9.5, 9.5, 9.5]);
+        assert!((1..9).all(|i| look(i).opacity == 1.0 && !look(i).lit));
     }
 
     #[test]
     fn scrolled_by_hand_or_without_times_every_line_shows_sharp() {
         for i in 0..6 {
-            let scrolled = line_look(i, Some(3), true, true, GLASSY.waiting);
+            let scrolled = line_look(i, Some(3), true, true);
             assert_eq!((scrolled.opacity, scrolled.blur), (1.0, 0.0));
             assert_eq!(scrolled.lit, i == 3);
-            let untimed = line_look(i, None, false, false, GLASSY.waiting);
+            let untimed = line_look(i, None, false, false);
             assert_eq!(
                 (untimed.opacity, untimed.blur, untimed.lit),
                 (1.0, 0.0, true)

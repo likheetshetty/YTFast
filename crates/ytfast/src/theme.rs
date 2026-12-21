@@ -41,8 +41,8 @@ pub enum Face {
     Roboto,
     /// Inter on Roboto's lines (Dynamic Background).
     Inter,
-    /// SF Pro Display Bold for every weight, on Roboto's lines (the Better
-    /// Lyrics looks).
+    /// SF Pro Display Bold for bold words and Inter for the rest, on
+    /// Roboto's lines (the Better Lyrics looks).
     SfPro,
 }
 
@@ -754,8 +754,9 @@ pub fn install_in(ctx: &egui::Context, fonts: &mut ScriptFonts) {
 /// Inter at every weight and egui's own fonts (emoji among them), and with
 /// `scripts` the computer's fonts for the scripts Inter does not draw.
 /// Roboto goes in front of Inter, unless `face` says Inter (the Dynamic
-/// Background theme sets everything in Inter, on Roboto's lines); SF Pro
-/// goes in front of Roboto for the Better Lyrics looks.
+/// Background theme sets everything in Inter, on Roboto's lines). The
+/// Better Lyrics looks take Inter on Roboto's lines too, with SF Pro in
+/// front of it for bold words.
 fn font_definitions(
     rendering: fastframe_text::TextRendering,
     scripts: bool,
@@ -769,7 +770,7 @@ fn font_definitions(
         Face::Inter => on_robotos_lines(&mut fonts),
         Face::Roboto => roboto(&mut fonts),
         Face::SfPro => {
-            roboto(&mut fonts);
+            on_robotos_lines(&mut fonts);
             sf_pro(&mut fonts);
         }
     }
@@ -777,13 +778,16 @@ fn font_definitions(
     fonts
 }
 
-/// Apple's SF Pro Display Bold, as the Better Lyrics looks set every word
-/// (their `MySanFrancisco`: the Bold face at every weight), on Roboto's
-/// line heights as Inter is for Dynamic Background (a web page keeps the
-/// line heights its styles set, whatever the font), in front of Roboto at
-/// every weight; Roboto and the rest stay behind it for any letter it
-/// lacks. Apple's font, for the owner's own use only
-/// (THIRD-PARTY-NOTICES.txt). Made once, the first time it is worn.
+/// Apple's SF Pro Display Bold for the Better Lyrics looks' bold words
+/// (semibold and bold: titles, headings, the lyrics), on Roboto's line
+/// heights as Inter is for Dynamic Background (a web page keeps the line
+/// heights its styles set, whatever the font), in front of Inter; Inter
+/// and the rest stay behind it for any letter it lacks. The themes set
+/// every word in this one face (their `MySanFrancisco`), so a song's
+/// artists weighed as much as its name and nothing stood out: regular and
+/// medium words are Inter's, the nearest open font to SF Pro (Apple's
+/// lighter faces are not shipped). Apple's font, for the owner's own use
+/// only (THIRD-PARTY-NOTICES.txt). Made once, the first time it is worn.
 fn sf_pro(fonts: &mut egui::FontDefinitions) {
     static SF_PRO: &[u8] = include_bytes!("../assets/fonts/SF-Pro-Display-Bold.otf");
     static LINED: std::sync::OnceLock<Option<Vec<u8>>> = std::sync::OnceLock::new();
@@ -795,7 +799,10 @@ fn sf_pro(fonts: &mut egui::FontDefinitions) {
         "sf-pro-display-bold".to_owned(),
         Arc::new(egui::FontData::from_static(data)),
     );
-    for weight in fastframe_fonts::Weight::ALL {
+    for weight in [
+        fastframe_fonts::Weight::SemiBold,
+        fastframe_fonts::Weight::Bold,
+    ] {
         fonts
             .families
             .entry(weight.family())
@@ -2171,6 +2178,45 @@ mod tests {
                 .zip(&roboto)
                 .all(|(inter, roboto)| inter.1 > roboto.1)
         );
+    }
+
+    /// The two looks from Better Lyrics' store keep SF Pro Display Bold for
+    /// bold words (titles, headings, the lyrics), but set lighter words in
+    /// Inter, as Dynamic Background does: with the one bold face at every
+    /// weight, a song's artists weighed as much as its name, and nothing
+    /// stood out. Every line stays as tall as in the other looks.
+    #[test]
+    fn the_store_looks_keep_light_words_light() {
+        let rendering = fastframe_text::detect();
+        let measure = |fonts: egui::FontDefinitions, font: egui::FontId| {
+            let ctx = egui::Context::default();
+            ctx.set_fonts(fonts);
+            let mut line = (0.0, 0.0);
+            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                ui.fonts_mut(|f| {
+                    let words =
+                        f.layout_no_wrap("Featured playlists".into(), font.clone(), Color32::WHITE);
+                    line = (f.row_height(&font), words.size().x);
+                });
+            });
+            output.textures_delta.clear();
+            line
+        };
+        let sf_pro = |font| measure(font_definitions(rendering, false, Face::SfPro), font);
+        let inter = |font| measure(font_definitions(rendering, false, Face::Inter), font);
+        let roboto = |font| measure(font_definitions(rendering, false, Face::Roboto), font);
+        for size in [12.0, 14.0, 16.0, 24.0] {
+            let (light, heavy) = (sf_pro(regular(size)), sf_pro(bold(size)));
+            // SF Pro Display is narrow: its bold sets words no wider than
+            // Inter's regular, so tell the faces apart by their widths.
+            assert_ne!(light.1, heavy.1, "at {size}: {light:?} {heavy:?}");
+            assert_eq!(light, inter(regular(size)), "Inter's regular at {size}");
+            assert_eq!(sf_pro(medium(size)), inter(medium(size)));
+            assert_ne!(heavy, inter(bold(size)), "SF Pro's bold at {size}");
+            for font in [regular(size), medium(size), bold(size)] {
+                assert_eq!(sf_pro(font.clone()).0, roboto(font).0, "as tall");
+            }
+        }
     }
 
     #[test]

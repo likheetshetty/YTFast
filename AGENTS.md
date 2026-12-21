@@ -3010,6 +3010,23 @@ tested: songs started in YTFast with the owner's account, and the Mac.
 The owner's installed copy was 1.18.1, which looks for updates only in
 the old repository: it needs this release's installer once.
 
+Then (21 December 2026, no new version yet), at the owner's word, after
+a design review of the five looks from the demo's pictures ("Yes, fix
+those"): two faults of the two looks from Better Lyrics' store. They set
+every word in SF Pro Display Bold, the one face the themes load, so a
+song's artists weighed as much as its name and nothing stood out: bold
+words keep SF Pro, regular and medium ones are Inter's, on Roboto's
+lines as in Dynamic Background (`theme::sf_pro`). And before the first
+lyric line was sung they blurred every line 9.5, a block of shapes that
+looked broken: the first line is now the next one, sharp, and the lines
+after it blur as after a line sung (`glassy::line_look`; Style's
+`waiting` went). Tested on the owner's Windows laptop: the unit tests
+(524; the two new ones fail on the code before), clippy and fmt, and
+both looks' screens in the demo out of the way at 1280 by 820 beside
+1.18.1's pictures (the words lighter, the lyrics readable, no part
+moved; Inter is a little wider, so a long card subtitle can take a
+second line). Not yet tested: with the owner's account, and the Mac.
+
 Where the look still differs from YouTube Music's (the rest is in
 `docs/look/gaps.md`): YouTube Sans is not shipped (Roboto Bold stands in);
 a playlist's rows have no votes (YouTube Music's newer rows do);
