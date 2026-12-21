@@ -1239,7 +1239,7 @@ Version numbers live in `Cargo.toml`, `packaging/macos/Info.plist` and
 
 ## Current state
 
-Windows reference preview, based on 1.18.6, branch `codex/reference-looks`.
+1.19.0 brings the Better Lyrics catalog and explicit badges to the desktop app.
 The owner now prioritizes matching each original over keeping one layout.
 Offer YouTube Music, Apple Music Refine, Glassy Blur, Dynamic Background,
 Darky, Better-YTM, Spotifont and Lucid. The latter three are native
@@ -1265,7 +1265,7 @@ Glassy Blur uses a wider video column. Both store looks use the measured
 full-screen lyrics columns. YTFast keeps its controls and song details.
 Formatting, Clippy and 550 tests passed, nine ignored. Mac, account-only
 views, live YTFast playback and the extension's scripts were not tested.
-Local preview only, no release or install.
+Use the signed GitHub release for normal updates.
 
 Local Windows preview based on 1.18.6, branch `codex/native-themes`.
 Settings imports a limited set of Better Lyrics CSS and Rics declarations
