@@ -3010,7 +3010,7 @@ tested: songs started in YTFast with the owner's account, and the Mac.
 The owner's installed copy was 1.18.1, which looks for updates only in
 the old repository: it needs this release's installer once.
 
-Then (21 December 2026, no new version yet), at the owner's word, after
+Then (21 December 2026, version 1.18.6), at the owner's word, after
 a design review of the five looks from the demo's pictures ("Yes, fix
 those"): two faults of the two looks from Better Lyrics' store. They set
 every word in SF Pro Display Bold, the one face the themes load, so a
