@@ -1312,25 +1312,6 @@ starts it again.
 
 ## Current state
 
-The daily check of the fast way (22 December 2026, no new version), after
-the ten slow days of December: GitHub tries each new yt-dlp with YTFast's
-solver within a day (above, "The daily check of the fast way"). The
-solver's test with yt-dlp's real scripts did not see every fault: it
-stayed green when the core script gave its answer under another name, and
-then no song starts the fast way. The new test
-`yt_dlps_core_prepares_a_player` fails for that. Its stand-in player
-works with each version of the scripts since 13 March 2026. Tested on the
-owner's Windows laptop: formatting, Clippy and 553 tests passed, nine
-ignored; the new test green with the scripts of yt-dlp 2026.12.12 and red
-with three changed copies of them; and the workflow's own steps, red with
-a damaged download, without the two variables and with a test renamed. On
-GitHub: green by hand with yt-dlp 2026.12.12 in 3 minutes; green again in
-17 seconds, as nothing was new; red with the December fault put back (the
-older way to join the scripts, on a temporary branch, deleted since),
-with the words of December. Not yet seen: a scheduled run (`gh run list
---workflow fast-way.yml --event schedule` lists them), a real new yt-dlp
-that breaks the fast way, and GitHub's e-mail in the owner's mailbox.
-
 1.19.2 (22 December 2026), at the owner's word ("Make videos bigger", to
 pictures of a trial at their window's size): in Dynamic Background a music
 video gets a wider column, as Glassy Blur and Lucid give theirs. It is 811
@@ -1364,6 +1345,25 @@ owner's Windows laptop. Looked at there in the demo out of the way: Up
 next and Lyrics at 1707 by 1019 and Up next at 960 by 650; the video
 mode, full screen and Darky are as they were. Not yet tested: with the
 owner's account (real covers), and the Mac.
+
+The daily check of the fast way (22 December 2026, no new version), after
+the ten slow days of December: GitHub tries each new yt-dlp with YTFast's
+solver within a day (above, "The daily check of the fast way"). The
+solver's test with yt-dlp's real scripts did not see every fault: it
+stayed green when the core script gave its answer under another name, and
+then no song starts the fast way. The new test
+`yt_dlps_core_prepares_a_player` fails for that. Its stand-in player
+works with each version of the scripts since 13 March 2026. Tested on the
+owner's Windows laptop: formatting, Clippy and 553 tests passed, nine
+ignored; the new test green with the scripts of yt-dlp 2026.12.12 and red
+with three changed copies of them; and the workflow's own steps, red with
+a damaged download, without the two variables and with a test renamed. On
+GitHub: green by hand with yt-dlp 2026.12.12 in 3 minutes; green again in
+17 seconds, as nothing was new; red with the December fault put back (the
+older way to join the scripts, on a temporary branch, deleted since),
+with the words of December. Not yet seen: a scheduled run (`gh run list
+--workflow fast-way.yml --event schedule` lists them), a real new yt-dlp
+that breaks the fast way, and GitHub's e-mail in the owner's mailbox.
 
 1.19.0 brings the Better Lyrics catalog and explicit badges to the desktop app.
 The owner now prioritizes matching each original over keeping one layout.
