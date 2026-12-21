@@ -1304,7 +1304,12 @@ the switch (`video::chosen`, `now_playing::video_places`): wide while it
 says Video, the cover's columns for a song without a video, and the
 picture's middle at one height in both. In a small window the panel keeps
 250, the room its tabs need (a video is 350 by 197 at 960 by 650).
-TESTED
+Formatting, Clippy and 555 tests passed, nine ignored (one of the two new
+tests presses the switch in a drawn window, and fails without the wider
+column), on the owner's Windows laptop. Looked at there in the demo out of
+the way: a video beside Up next and beside the lyrics at 1707 by 1019, at
+960 by 650, in full screen (as it was), and Song again after it. Not yet
+tested: a real music video with the owner's account, and the Mac.
 
 1.19.1 (22 December 2026), at the owner's word ("Make it bigger", to a
 drawing of it at their window's size): in Dynamic Background, the look
