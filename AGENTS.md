@@ -1250,7 +1250,7 @@ YTFast downloads each new yt-dlp by itself, so a new yt-dlp can stop the
 fast way with no change in YTFast (from 8 December 2026 each song took
 about 5 seconds to start, for ten days). The workflow "Fast song start"
 (`.github/workflows/fast-way.yml`) looks for this on GitHub each day at
-21:52 UTC, and by hand with `gh workflow run "Fast song start"`:
+02:37 UTC, and by hand with `gh workflow run "Fast song start"`:
 
 - "Look for a new yt-dlp" asks which release is the newest, as YTFast
   does. If that version passed before, the run ends here, green, after a
@@ -1292,7 +1292,44 @@ itself failed. This says nothing about the songs. If the next day's run
 is green, there is nothing to do. If it is red too, correct the
 workflow.
 
+**Who gets the e-mail.** GitHub writes to one account about a red daily
+run: the one that last changed the `cron` line, or the one that enabled
+the workflow after that. The commits from the Windows laptop name the
+old, suspended account `Likheet` as their author. So after each change to
+the `cron` line, run `gh workflow disable fast-way.yml` and `gh workflow
+enable fast-way.yml`, signed in as `likheetshetty`: the e-mail then goes
+to that account (done on 22 December 2026). It comes each day until the
+check is green. A red run by hand goes to the account that started it.
+GitHub takes up a changed time slowly: a time 25 minutes after the push
+brought no run.
+
+**When GitHub stops the check.** GitHub stops the scheduled workflows of
+a public repository after 60 days without activity in it. The page
+Actions > "Fast song start" then says that the workflow is disabled and
+has the button "Enable workflow", and `gh workflow list --all` says
+`disabled_inactivity`. The button or `gh workflow enable fast-way.yml`
+starts it again.
+
 ## Current state
+
+The daily check of the fast way (22 December 2026, no new version), after
+the ten slow days of December: GitHub tries each new yt-dlp with YTFast's
+solver within a day (above, "The daily check of the fast way"). The
+solver's test with yt-dlp's real scripts did not see every fault: it
+stayed green when the core script gave its answer under another name, and
+then no song starts the fast way. The new test
+`yt_dlps_core_prepares_a_player` fails for that. Its stand-in player
+works with each version of the scripts since 13 March 2026. Tested on the
+owner's Windows laptop: formatting, Clippy and 553 tests passed, nine
+ignored; the new test green with the scripts of yt-dlp 2026.12.12 and red
+with three changed copies of them; and the workflow's own steps, red with
+a damaged download, without the two variables and with a test renamed. On
+GitHub: green by hand with yt-dlp 2026.12.12 in 3 minutes; green again in
+17 seconds, as nothing was new; red with the December fault put back (the
+older way to join the scripts, on a temporary branch, deleted since),
+with the words of December. Not yet seen: a scheduled run (`gh run list
+--workflow fast-way.yml --event schedule` lists them), a real new yt-dlp
+that breaks the fast way, and GitHub's e-mail in the owner's mailbox.
 
 1.19.2 (22 December 2026), at the owner's word ("Make videos bigger", to
 pictures of a trial at their window's size): in Dynamic Background a music

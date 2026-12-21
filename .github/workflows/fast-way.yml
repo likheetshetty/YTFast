@@ -15,9 +15,9 @@ name: Fast song start
 
 on:
   schedule:
-    # Each day at 21:52 UTC. At a full hour GitHub can be late or leave a
-    # run out.
-    - cron: "52 21 * * *"
+    # Each day at 02:37 UTC: most yt-dlp releases come out between 21:00
+    # and 01:30 UTC. At a full hour GitHub can be late or leave a run out.
+    - cron: "37 2 * * *"
   workflow_dispatch:
 
 permissions:
@@ -28,7 +28,7 @@ env:
   # Keep in step with rust-toolchain.toml.
   RUST_TOOLCHAIN: "1.98.0"
 
-# Named, so that a command that fails before a pipe fails the step.
+# With this name, a step also fails when a command before a pipe fails.
 defaults:
   run:
     shell: bash
@@ -171,26 +171,26 @@ jobs:
           SLOW: ${{ steps.scripts.outcome == 'failure' || steps.tests.outcome == 'failure' }}
         run: |
           if [ "$SLOW" = true ]; then
-            echo "::error title=Songs start slowly with yt-dlp $VERSION::YTFast's fast way does not work with this yt-dlp. Songs still play, but each one can take about 5 seconds to start."
-            {
-              echo "## Songs start slowly with yt-dlp $VERSION"
-              echo
-              echo "YTFast's fast way does not work with this version of yt-dlp. Songs still play, but each one can take about 5 seconds to start, until a corrected YTFast is released."
-              echo
-              echo "**What to do:** open a new chat in the YTFast folder and write: *The check \"Fast song start\" is red. Correct it.*"
+            title="Songs start slowly with yt-dlp $VERSION"
+            means="YTFast's fast way does not work with this yt-dlp. Songs still play, but each one can take about 5 seconds to start, until a corrected YTFast is released."
+            todo="Open a new chat in the YTFast folder and write: The check \"Fast song start\" is red. Correct it."
+          else
+            title="The check could not do its work"
+            means="A download, the build or the check itself failed. This says nothing about the songs."
+            todo="If the run of the next day is green, do nothing. If it is red too, open a new chat in the YTFast folder and write: The check \"Fast song start\" cannot do its work. Correct it."
+          fi
+          echo "::error title=$title::$means $todo"
+          {
+            echo "## $title"
+            echo
+            echo "$means"
+            echo
+            echo "**What to do:** $todo"
+            if [ "$SLOW" = true ]; then
               echo
               echo '```'
               grep -A 3 'panicked at' "$RUNNER_TEMP/tests.txt" | grep -v -e '^note: run with' -e '^$' \
-                || echo "The solver's scripts are not in this yt-dlp."
+                || echo "No test gave a reason: read the red step. Perhaps the solver's scripts are not in this yt-dlp."
               echo '```'
-            } >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "::error title=The check could not do its work::This says nothing about the songs. If the run of the next day is green, do nothing."
-            {
-              echo "## The check could not do its work"
-              echo
-              echo "A download, the build or the check itself failed. This says nothing about the songs."
-              echo
-              echo "**What to do:** if the run of the next day is green, do nothing. If it is red too, open a new chat in the YTFast folder and write: *The check \"Fast song start\" cannot do its work. Correct it.*"
-            } >> "$GITHUB_STEP_SUMMARY"
-          fi
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
