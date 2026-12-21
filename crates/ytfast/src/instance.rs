@@ -120,7 +120,18 @@ impl Asked {
 /// The real app's slot, or the demo's beside it.
 fn slot(demo: bool) -> fastframe_instance::Slot {
     let slot = fastframe_instance::Slot::new(APP_ID);
-    if demo { slot.scoped("demo") } else { slot }
+    if demo && reference_demo() {
+        slot.scoped("reference-demo")
+    } else if demo {
+        slot.scoped("demo")
+    } else {
+        slot
+    }
+}
+
+/// A side-by-side design preview must not send commands to another demo.
+pub fn reference_demo() -> bool {
+    std::env::var_os("YTFAST_REFERENCE_DEMO").is_some()
 }
 
 /// Becomes the YTFast running (keep the guard while it runs), or hands

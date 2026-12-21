@@ -699,6 +699,36 @@ pub fn round_filled(
     }
 }
 
+/// A chip: white@0.10, white@0.20 under the pointer, corners 12; the one
+/// chosen white@0.20 with white words (`btn-highlight`, `accent`).
+pub fn chip(ui: &mut egui::Ui, text: &str, chosen: bool, height: f32) -> Response {
+    let galley = ui
+        .painter()
+        .layout_no_wrap(text.to_string(), theme::regular(14.0), PALETTE.text);
+    let size = vec2(galley.size().x + 24.0, height);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::WidgetType::Button, ui.is_enabled(), chosen, text)
+    });
+    if ui.is_rect_visible(rect) {
+        let lit = ui.ctx().animate_bool_with_time(
+            response.id.with("hover"),
+            chosen || response.hovered(),
+            0.3,
+        );
+        let fill = lerp(PALETTE.surface, PALETTE.surface_hover, lit);
+        ui.painter().rect_filled(
+            rect,
+            CornerRadius::same(crate::import_theme::active().corners.unwrap_or(RADIUS_BTN)),
+            fill,
+        );
+        let at = rect.center() - galley.size() / 2.0;
+        ui.painter()
+            .galley_with_override_text_color(at, galley, PALETTE.text);
+    }
+    response
+}
+
 /// A button with words, 36 high and corners 16: white@0.10 glass with
 /// white words (white@0.20 under the pointer), as the theme draws
 /// YouTube Music's filled, tonal and outlined buttons alike; Subscribe
@@ -724,7 +754,6 @@ pub fn pill(
     let width = width.unwrap_or(galley.size().x + icon_width + 32.0);
     let (rect, response) = ui.allocate_exact_size(vec2(width, 36.0), Sense::click());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, text));
-    theme::pointing(ui, &response);
     if ui.is_rect_visible(rect) {
         let hover = ui.ctx().animate_bool_with_time(
             response.id.with("hover"),
@@ -743,11 +772,15 @@ pub fn pill(
         } else {
             PALETTE.surface
         };
-        ui.painter()
-            .rect_filled(rect, CornerRadius::same(theme::control_radius()), fill);
-        if response.has_focus() {
-            theme::focus_ring(ui, rect, CornerRadius::same(theme::control_radius()));
-        }
+        ui.painter().rect_filled(
+            rect,
+            CornerRadius::same(
+                crate::import_theme::active()
+                    .corners
+                    .unwrap_or(RADIUS_BTN_ALT),
+            ),
+            fill,
+        );
         let content = galley.size().x + icon_width;
         let mut x = rect.center().x - content / 2.0;
         if let Some(icon) = icon {
@@ -914,10 +947,10 @@ mod tests {
         let older: OlderSettings = serde_json::from_str(&saved).expect("an older build reads it");
         assert!(matches!(older.theme, OlderTheme::YouTubeMusic));
         assert_eq!(older.volume, 0.3);
-        // This build reads the theme back.
+        // Retired looks fall back to the original without losing settings.
         let again: Settings = serde_json::from_str(&saved).expect("settings load");
-        assert_eq!(again.loaded().theme, Theme::DynamicBackground);
-        // Premium, and settings saved by an older build, are as they were.
+        assert_eq!(again.loaded().theme, Theme::YouTubeMusic);
+        // Retired Premium uses the same fallback.
         for theme in [Theme::Premium, Theme::YouTubeMusic] {
             let plain = Settings {
                 theme,
@@ -925,7 +958,7 @@ mod tests {
             };
             let saved = serde_json::to_string(&plain).expect("settings save");
             let again: Settings = serde_json::from_str(&saved).expect("settings load");
-            assert_eq!(again.loaded().theme, theme);
+            assert_eq!(again.loaded().theme, Theme::YouTubeMusic);
         }
         // Better Lyrics' looks are saved the same way, and read back;
         // Darky, no longer offered, as YouTube Music's.
@@ -952,7 +985,7 @@ mod tests {
         let again = serde_json::from_str::<Settings>(older_file)
             .expect("settings load")
             .loaded();
-        assert_eq!(again.theme, Theme::Premium);
+        assert_eq!(again.theme, Theme::YouTubeMusic);
         assert!(again.moving_background);
         let _ = OlderTheme::Premium;
     }

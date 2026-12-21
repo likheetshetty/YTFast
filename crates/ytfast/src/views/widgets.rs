@@ -170,22 +170,34 @@ fn picture_at(
 /// out past the round cover's).
 fn drawn_radius(rect: Rect, radius: CornerRadius) -> CornerRadius {
     let side = rect.width().min(rect.height());
-    if f32::from(radius.nw) >= side * 0.5 {
-        return radius;
+    if let Some(corner) = crate::import_theme::active().art
+        && f32::from(radius.nw) < side / 2.
+    {
+        return CornerRadius::same(corner.min((side / 4.) as u8));
     }
-    let default = if side <= 64. {
-        8
-    } else if side <= 200. {
-        12
+    if theme::apple_refine() {
+        refine_radius(rect, radius)
     } else {
-        20
-    };
-    let corner = crate::import_theme::active()
-        .art
-        .unwrap_or(default)
-        .min(24)
-        .min((side / 4.) as u8);
-    CornerRadius::same(corner)
+        radius
+    }
+}
+
+/// Apple Music Refine's corners for a small picture in `rect` asked for
+/// with `radius`: 16 for a row's cover (48 to 64 across), 8 for a smaller
+/// one (28 to 40). A round picture (an artist's) stays round: until 1.14.1
+/// an artist in a list or among the search box's suggestions was a square
+/// with round corners.
+fn refine_radius(rect: Rect, radius: CornerRadius) -> CornerRadius {
+    let side = rect.width();
+    if f32::from(radius.nw) >= side.min(rect.height()) / 2.0 {
+        radius
+    } else if (48.0..=64.0).contains(&side) {
+        CornerRadius::same(16)
+    } else if (28.0..=40.0).contains(&side) {
+        CornerRadius::same(8)
+    } else {
+        radius
+    }
 }
 
 /// The playing song's picture on the player page, whole in `rect`: a
@@ -207,45 +219,21 @@ pub fn big_picture(
     }
 }
 
-/// The playing song's picture in flight between the player bar and the
-/// player page (`now_playing::Flight`), drawn by `painter` in `rect`: the
-/// picture the page shows `large` across, once it has arrived; until then
-/// the small one a row shows (it is there already), which is asked for no
-/// other size on the way. Whether one was drawn.
-pub fn flying_picture(
+/// [`big_picture`], with the quiet placeholder of [`cover`] in its shape
+/// until it arrives.
+pub fn big_cover(
     app: &App,
-    painter: &egui::Painter,
+    ui: &egui::Ui,
     rect: Rect,
     thumb: Option<&Thumb>,
     radius: CornerRadius,
-    large: f32,
-) -> bool {
-    let Some(thumb) = thumb else {
-        return false;
-    };
-    let sized = |points: f32| {
-        let pixels = (points * painter.ctx().pixels_per_point()).ceil() as u32;
-        let size = [60, 120, 226, 360, 544]
-            .into_iter()
-            .find(|s| *s >= pixels)
-            .unwrap_or(544);
-        thumb.sized(size)
-    };
-    let wanted = match thumb.whole_frame() {
-        Some(url) if !app.picture_failed(&url) => url,
-        _ => sized(large),
-    };
-    let Some(texture) = app.picture(&wanted).or_else(|| app.picture(&sized(40.0))) else {
-        return false;
-    };
-    let [width, height] = texture.size();
-    let aspect = width as f32 / height.max(1) as f32;
-    let whole = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
-    painter.add(
-        egui::epaint::RectShape::filled(contain(rect, aspect), radius, Color32::WHITE)
-            .with_texture(texture.id(), whole),
-    );
-    true
+) {
+    if !big_picture(app, ui, rect, thumb, radius) {
+        let place = shape_in(rect, thumb);
+        ui.painter().rect_filled(place, radius, PALETTE.surface);
+        let icon = place.width().min(place.height()) * 0.35;
+        theme::paint_icon(ui, Icon::Music, place, icon, PALETTE.faint);
+    }
 }
 
 /// Where a picture of `thumb`'s shape shows whole in `rect`, as YouTube
@@ -361,14 +349,47 @@ pub enum Under {
 }
 
 impl Row {
-    /// Keep the same row rhythm, artwork and hover treatment across looks.
+    /// The same rows in the theme being drawn: Dynamic Background's are
+    /// YouTube Music's sizes in its own corners. Premium: corners 8 and no
+    /// hairlines between them; an album's and a playlist's songs closer
+    /// together and lit under the pointer; a shelf's songs taller and apart.
     pub fn themed(self) -> Self {
-        Self {
+        if theme::dynamic() {
+            return super::dynamic::row(self);
+        }
+        if !theme::premium() {
+            return self;
+        }
+        let mut row = Self {
             corner: 8,
             line: false,
-            hover: ROW_HOVER,
             ..self
+        };
+        // Up next: the covers larger (48, r 6), the rows 64 high.
+        if self == Self::QUEUE {
+            row = Self {
+                height: 64.0,
+                gap: 2.0,
+                art: 48.0,
+                corner: 6,
+                art_gap: 14.0,
+                ..row
+            };
         }
+        if self == Self::LIST || self == Self::PLAYLIST {
+            row.text_gap = 4.0;
+            row.hover = ROW_HOVER;
+        } else if self == Self::SHELF {
+            row = Self {
+                height: 60.0,
+                gap: 4.0,
+                art: 40.0,
+                art_gap: 16.0,
+                line: false,
+                ..row
+            };
+        }
+        row
     }
 
     /// An album's songs.
@@ -709,19 +730,22 @@ pub fn track_row_in(
     }
     let menu_open = egui::Popup::is_id_open(ui.ctx(), id.with("menu-popup"));
     let hovered = ui.rect_contains_pointer(rect) || menu_open;
-    let radius = theme::control_radius().min(10);
-    let focused = response.has_focus();
+    // The song playing is marked white@0.10 (a list's rows r 8); the row
+    // under the pointer gets the list's own fill.
+    // Premium: every row r 8, and the focused one lit and outlined.
+    let premium = theme::premium();
+    let radius = if style.album || premium || theme::dynamic() {
+        8
+    } else {
+        0
+    };
+    let focused = premium && response.has_focus();
     if playing {
         ui.painter()
             .rect_filled(rect, CornerRadius::same(radius), PALETTE.surface);
     } else if hovered || focused {
         ui.painter()
             .rect_filled(rect, CornerRadius::same(radius), style.hover);
-    }
-    if playing {
-        let mark =
-            Rect::from_center_size(pos2(rect.left() + 2., rect.center().y), egui::vec2(3., 20.));
-        ui.painter().rect_filled(mark, 2, PALETTE.accent());
     }
     if focused {
         ui.painter().rect_stroke(
@@ -794,7 +818,26 @@ pub fn track_row_in(
             // What darkens the cover has the cover's corners as drawn.
             let radius = drawn_radius(art, radius);
             // Darkened by black at 80% (measured), with the play icon 24.
-            if playing || (hovered && playable) {
+            // Premium keeps the cover in sight (black at 35%) with a white
+            // disc and its mark on it, as YouTube Music marks a song under
+            // the pointer; bars while the song sounds.
+            if theme::premium() && (playing || (hovered && playable)) {
+                ui.painter()
+                    .rect_filled(art, radius, Color32::from_black_alpha(90));
+                if playing && sounding && !hovered {
+                    paint_bars(ui, art.center());
+                } else {
+                    let icon = if playing && sounding {
+                        Icon::Pause
+                    } else {
+                        Icon::Play
+                    };
+                    let disc = (art.width() * 0.3).max(11.0);
+                    ui.painter().circle_filled(art.center(), disc, PALETTE.text);
+                    let spot = Rect::from_center_size(art.center(), Vec2::splat(disc * 2.0));
+                    theme::paint_icon(ui, icon, spot, disc * 1.1, Color32::BLACK);
+                }
+            } else if playing || (hovered && playable) {
                 ui.painter()
                     .rect_filled(art, radius, Color32::from_black_alpha(204));
                 if playing {
@@ -1614,14 +1657,13 @@ pub fn card_with_text(app: &App, ui: &mut egui::Ui, card: &Card, size: f32, text
     }
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &card.title));
     let art = Rect::from_min_size(rect.min, vec2(size, height));
-    let radius = drawn_radius(
-        art,
-        if card.round {
-            CornerRadius::same(255)
-        } else {
-            CornerRadius::ZERO
-        },
-    );
+    let radius = if card.round {
+        CornerRadius::same(255)
+    } else if theme::dynamic() {
+        CornerRadius::same(crate::dynamic::RADIUS_ART_LG)
+    } else {
+        CornerRadius::same(8)
+    };
     // Hovered by where the pointer is, not by which widget is on top: the
     // buttons over the cover must not make the card think the pointer
     // left (that made it flicker).
@@ -1678,8 +1720,20 @@ pub fn card_with_text(app: &App, ui: &mut egui::Ui, card: &Card, size: f32, text
     let current = plays_from(app, card);
     let shade = if current { 1.0 } else { lit };
     let mut pressed = false;
-    if shade > 0.0 && !card.round {
-        super::dynamic::card_shade(ui, art, shade, f32::from(radius.nw));
+    if shade > 0.0 && !card.round && theme::dynamic() {
+        super::dynamic::card_shade(ui, art, shade);
+    } else if shade > 0.0 && !card.round {
+        // The gradient over the cover's top third.
+        let mut mesh = egui::Mesh::default();
+        let top = Rect::from_min_size(art.min, vec2(art.width(), art.height() / 3.0));
+        let dark = Color32::from_black_alpha((128.0 * shade) as u8);
+        mesh.colored_vertex(top.left_top(), dark);
+        mesh.colored_vertex(top.right_top(), dark);
+        mesh.colored_vertex(top.right_bottom(), Color32::TRANSPARENT);
+        mesh.colored_vertex(top.left_bottom(), Color32::TRANSPARENT);
+        mesh.add_triangle(0, 1, 2);
+        mesh.add_triangle(0, 2, 3);
+        ui.painter().add(egui::Shape::mesh(mesh));
     }
     if lit > 0.0 && !card.round {
         // ⋮, which opens the card's menu.
@@ -1710,10 +1764,11 @@ pub fn card_with_text(app: &App, ui: &mut egui::Ui, card: &Card, size: f32, text
     }
     // A song's or a video's card: a play icon 48 in the middle, without a
     // disc, shown also without the pointer, as YouTube Music says
-    // (`play_centered`; measured signed in, 8 November 2026), in every
-    // look. (Until 1.15.0 Premium, Dynamic Background and Glassy Blur had
-    // a small button at the corner in its place, under the pointer only.)
-    let always = card.look.play_centered;
+    // (`play_centered`; measured signed in, 8 November 2026). Premium, a
+    // look of YTFast's own, keeps its button at the corner, and so do
+    // Dynamic Background and Glassy Blur (the theme's "Big Persistent Play
+    // Button To Small": 40, 12 from the corner, shown under the pointer).
+    let always = card.look.play_centered && !theme::premium() && !theme::dynamic();
     let centered = card.look.wide || always;
     let shown = if always { 1.0 } else { lit };
     if centered && shown > 0.0 && card.play.is_some() && !card.round {
@@ -2352,24 +2407,38 @@ mod tests {
         assert_eq!(shape_in(square, None), square);
     }
 
+    /// Apple Music Refine gives small covers its own corners, and leaves
+    /// an artist's round picture round, whatever its size.
     #[test]
-    fn all_looks_keep_artists_round_and_use_the_same_cover_sizes() {
+    fn apple_music_refine_keeps_an_artist_round() {
         let square = |side: f32| Rect::from_min_size(pos2(0.0, 0.0), Vec2::splat(side));
         let (cover, round) = (CornerRadius::same(4), CornerRadius::same(255));
-        for look in crate::theme::Theme::OFFERED {
-            crate::theme::set(look);
-            for (side, corners) in [(24., 6), (32., 8), (56., 8), (160., 12), (240., 20)] {
-                assert_eq!(drawn_radius(square(side), round), round);
-                assert_eq!(
-                    drawn_radius(square(side), cover),
-                    CornerRadius::same(corners)
-                );
-            }
-            assert_eq!(
-                drawn_radius(square(32.), CornerRadius::same(16)),
-                CornerRadius::same(16)
-            );
+        // A row's cover and a suggestion's: 16 and 8.
+        assert_eq!(refine_radius(square(56.0), cover), CornerRadius::same(16));
+        assert_eq!(refine_radius(square(48.0), cover), CornerRadius::same(16));
+        assert_eq!(refine_radius(square(32.0), cover), CornerRadius::same(8));
+        // Other sizes keep what was asked.
+        assert_eq!(refine_radius(square(24.0), cover), cover);
+        assert_eq!(
+            refine_radius(square(160.0), CornerRadius::same(6)),
+            CornerRadius::same(6)
+        );
+        // An artist: in a list (56), among the suggestions (32), on a card.
+        for side in [32.0, 40.0, 56.0, 64.0, 160.0] {
+            assert_eq!(refine_radius(square(side), round), round, "{side}");
         }
+        // Round by its own corners too (16 on a picture 32 across).
+        assert_eq!(
+            refine_radius(square(32.0), CornerRadius::same(16)),
+            CornerRadius::same(16)
+        );
+        // What is drawn over a cover (the dark square with Play, under the
+        // pointer) takes the cover's corners as drawn; the other looks keep
+        // what the row asks.
+        crate::theme::set(crate::theme::Theme::AppleMusicRefine);
+        assert_eq!(drawn_radius(square(56.0), cover), CornerRadius::same(16));
+        assert_eq!(drawn_radius(square(32.0), cover), CornerRadius::same(8));
         crate::theme::set(crate::theme::Theme::YouTubeMusic);
+        assert_eq!(drawn_radius(square(56.0), cover), cover);
     }
 }

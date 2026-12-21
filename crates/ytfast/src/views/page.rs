@@ -37,6 +37,8 @@ pub struct Look {
     pub above_title: f32,
     /// The space after each shelf but the last.
     pub between: f32,
+    /// The space under a shelf that scrolls sideways ([`carousel_foot`]).
+    pub carousel_foot: f32,
 }
 
 impl Look {
@@ -56,7 +58,10 @@ impl Look {
         Self {
             // Beside an album's or playlist's header, 28 at every width
             // (`--rhs-subheading-font-size`).
-            title: if beside_header {
+            // Premium: 28 from 1150, else 24.
+            title: if theme::premium() {
+                if grid.window >= 1150.0 { 28.0 } else { 24.0 }
+            } else if beside_header {
                 28.0
             } else {
                 theme::display1(grid.window)
@@ -67,8 +72,9 @@ impl Look {
             rows,
             column: grid.song_column(width),
             column_gap: grid.song_column_gap(),
-            above_title: grid.above_title().min(24.0),
-            between: grid.between_shelves().min(16.0),
+            above_title: grid.above_title(),
+            between: grid.between_shelves(),
+            carousel_foot: carousel_foot(),
         }
     }
 
@@ -84,6 +90,7 @@ impl Look {
         column_gap: 16.0,
         above_title: 32.0,
         between: 24.0,
+        carousel_foot: 0.0,
     };
 }
 
@@ -92,6 +99,20 @@ impl Look {
 /// scroll`; the bar is hidden, its room is not). A Mac's scroll bars take
 /// no room.
 pub(super) const CHROME_SCROLL_BAR: f32 = if cfg!(windows) { 15.0 } else { 0.0 };
+
+/// The space under a page's shelf that scrolls sideways, beyond the 24
+/// after every shelf: the carousel's own margin (`ytmusic-carousel`,
+/// `margin: 16px 0 24px`) and [`CHROME_SCROLL_BAR`]. Measured signed in on
+/// Home, 8 November 2026: a shelf's cards ended 95 above the next title
+/// (15 + 24 + 24 + 32), where YTFast had 56. Premium keeps its own
+/// spacing.
+fn carousel_foot() -> f32 {
+    if theme::premium() {
+        0.0
+    } else {
+        24.0 + CHROME_SCROLL_BAR
+    }
+}
 
 /// The space between cards in a grid that wraps (the Library).
 const CARD_GAP: f32 = 24.0;
@@ -192,7 +213,10 @@ pub fn show(app: &App, ui: &mut egui::Ui) {
             match &page.header {
                 // An album or a playlist, in a window wide enough for both
                 // columns.
-                Some(header) if in_two_columns(header, ui.ctx().content_rect().width()) => {
+                Some(header)
+                    if !theme::premium()
+                        && in_two_columns(header, ui.ctx().content_rect().width()) =>
+                {
                     two_columns(app, ui, &route, page, header);
                 }
                 _ => {
@@ -447,7 +471,11 @@ fn one_column(app: &App, ui: &mut egui::Ui, route: &Route, page: &Page) {
             match (&page.header, route) {
                 (Some(header), _) if is_artist(header) => {}
                 (Some(header), _) => {
-                    stacked_header(app, ui, route, page, header, full.width() - 12.0);
+                    if theme::premium() {
+                        premium_header(app, ui, route, page, header);
+                    } else {
+                        stacked_header(app, ui, route, page, header, full.width() - 12.0);
+                    }
                 }
                 (None, Route::Search(query) | Route::SearchOnly(query, _)) => {
                     ui.add_space(6.0);
@@ -487,7 +515,7 @@ fn one_column(app: &App, ui: &mut egui::Ui, route: &Route, page: &Page) {
                     app.act(Action::MoreResults(route.clone()));
                 }
             }
-            ui.add_space(theme::PAGE_FOOT);
+            ui.add_space(theme::page_foot());
         },
     );
 }
@@ -519,8 +547,8 @@ pub fn sections(app: &App, ui: &mut egui::Ui, route: &Route, page: &Page, look: 
                 // The chips' 8 and their margin of 6 (`chip-cloud`).
                 14.0
             } else if is_big_buttons(section) {
-                // The next heading supplies the remaining space.
-                20.0
+                // Explore's buttons: 56 under them.
+                56.0
             } else if section.shape == Shape::List {
                 32.0
             } else {
@@ -659,7 +687,11 @@ fn is_library(route: &Route) -> bool {
 /// white square with × (back to the front page) and the chosen one; at
 /// the row's right its sort button; 36 under them the page.
 fn library_header(app: &App, ui: &mut egui::Ui, route: &Route, page: &Page) {
-    library_tabs(app, ui);
+    if theme::premium() {
+        premium_library_top(app, ui);
+    } else {
+        library_tabs(app, ui);
+    }
     ui.add_space(26.0);
     // The row is 44 high, the chips 6 down it.
     let row_top = ui.cursor().top();
@@ -675,7 +707,20 @@ fn library_header(app: &App, ui: &mut egui::Ui, route: &Route, page: &Page) {
             (Route::LibraryProfiles, "Profiles"),
             (Route::LibraryPodcasts, "Podcasts"),
         ];
-        if *route == Route::LibraryRecent {
+        if theme::premium() {
+            // Premium: every chip stays, the chosen one lit; choosing it
+            // again goes back to the front page.
+            for (kind, name) in kinds {
+                let chosen = *route == kind;
+                if theme::chip(ui, name, chosen, 32.0).clicked() {
+                    app.act(Action::Navigate(if chosen {
+                        Route::LibraryRecent
+                    } else {
+                        kind
+                    }));
+                }
+            }
+        } else if *route == Route::LibraryRecent {
             for (kind, name) in kinds {
                 if theme::chip(ui, name, false, 32.0).clicked() {
                     app.act(Action::Navigate(kind));
@@ -727,6 +772,25 @@ fn library_header(app: &App, ui: &mut egui::Ui, route: &Route, page: &Page) {
     ui.add_space(6.0 + 36.0 + if wrapped { 36.0 } else { 0.0 });
 }
 
+/// Premium's top of the Library: "Your library", large; a click on it goes
+/// back to the front page.
+fn premium_library_top(app: &App, ui: &mut egui::Ui) {
+    ui.add_space(32.0);
+    let response = theme::label(
+        ui,
+        "Your library",
+        theme::bold(theme::display1(ui.ctx().content_rect().width())),
+        PALETTE.text,
+    );
+    let home = ui.interact(response.rect, ui.id().with("library-tab"), Sense::click());
+    home.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "All of the library")
+    });
+    if home.clicked() {
+        app.act(Action::Navigate(Route::LibraryRecent));
+    }
+}
+
 /// YouTube Music's row of tabs over the Library: LIBRARY alone.
 fn library_tabs(app: &App, ui: &mut egui::Ui) {
     let width = ui.available_width();
@@ -761,9 +825,15 @@ fn library_tabs(app: &App, ui: &mut egui::Ui) {
 
 /// Where the line under the Library's tabs runs, for the tabs' `row`.
 /// YouTube Music's row of tabs starts 16 before the content (each tab 16
-/// in), so its line does too, and ends 16 before the content's end.
+/// in), so its line does too, and ends 16 before the content's end. Apple
+/// Music Refine, where everything stands on one middle line, draws it as
+/// wide as the content: from the first card's edge to the sort button's.
 fn library_line(row: Rect) -> egui::Rangef {
-    egui::Rangef::new(row.left() - 16.0, row.right() - 16.0)
+    if theme::apple_refine() {
+        row.x_range()
+    } else {
+        egui::Rangef::new(row.left() - 16.0, row.right() - 16.0)
+    }
 }
 
 /// A Library tab's sort button, as YouTube Music's
@@ -911,6 +981,11 @@ fn sort_button(
 /// from 1578, 9 from 1800), 16 apart (24 from 1364), rows 40 apart; the
 /// card's side, `width` shared out.
 fn library_grid(window: f32, width: f32) -> (f32, f32) {
+    // Premium: the same cards as the shelves elsewhere.
+    if theme::premium() {
+        let (card, gap) = theme::Grid::new(window, width).cards(width, false);
+        return ((card - 0.01).max(0.0), gap);
+    }
     let across: f32 = if window >= 1800.0 {
         9.0
     } else if window >= 1578.0 {
@@ -971,7 +1046,7 @@ fn radar_header(app: &App, ui: &mut egui::Ui, page: &Page) {
         }
     });
     ui.add_space(16.0);
-    let play = 64.0;
+    let play = if theme::premium() { 52.0 } else { 64.0 };
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 16.0;
         let button = theme::round_button(
@@ -1020,7 +1095,7 @@ fn two_columns(app: &App, ui: &mut egui::Ui, route: &Route, page: &Page, header:
     let left = (room - 32.0).min(most_left - 56.0) - 56.0;
     let right = most_right - 56.0;
     let pair = left + 24.0 + right;
-    let x0 = area.left() + ((area.width() - theme::SCROLL_BAR - pair) / 2.0).max(0.0);
+    let x0 = area.left() + ((area.width() - theme::centring_room() - pair) / 2.0).max(0.0);
     let first = Rect::from_min_max(
         pos2(x0 + 16.0, area.top()),
         pos2(x0 + left - 16.0, area.bottom()),
@@ -1068,7 +1143,7 @@ fn two_columns(app: &App, ui: &mut egui::Ui, route: &Route, page: &Page, header:
                 );
             }
             sections(app, ui, route, page, &look);
-            ui.add_space(theme::PAGE_FOOT);
+            ui.add_space(theme::page_foot());
         });
     scrolled(app, ui, shown.state.offset.y);
 }
@@ -1249,6 +1324,127 @@ fn header_column(app: &App, ui: &mut egui::Ui, route: &Route, page: &Page, heade
 
 /// Save (or rename, for the account's own playlist), the big Play, and
 /// the menu.
+/// Premium's album or playlist header: the cover (248, or 192 in less
+/// room; r 12) beside the words, left-aligned and at most 760 wide, over
+/// the songs at full width; in a narrow page the cover (160) over the
+/// words.
+fn premium_header(app: &App, ui: &mut egui::Ui, route: &Route, page: &Page, header: &Header) {
+    if header.thumbnail.is_none() {
+        title(ui, &header.title);
+        return;
+    }
+    album_backdrop(app, ui, header);
+    ui.add_space(32.0);
+    let width = ui.available_width();
+    if width >= 580.0 {
+        let side = if width >= 900.0 { 248.0 } else { 192.0 };
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = 40.0;
+            let (art, _) = ui.allocate_exact_size(Vec2::splat(side), Sense::hover());
+            widgets::cover_with(
+                app,
+                ui,
+                art,
+                header.thumbnail.as_ref(),
+                CornerRadius::same(12),
+            );
+            ui.vertical(|ui| {
+                ui.set_width((width - side - 40.0).clamp(0.0, 760.0));
+                premium_header_details(app, ui, route, page, header);
+            });
+        });
+    } else {
+        let (art, _) = ui.allocate_exact_size(Vec2::splat(160.0_f32.min(width)), Sense::hover());
+        widgets::cover_with(
+            app,
+            ui,
+            art,
+            header.thumbnail.as_ref(),
+            CornerRadius::same(12),
+        );
+        ui.add_space(20.0);
+        premium_header_details(app, ui, route, page, header);
+    }
+    ui.add_space(40.0);
+}
+
+/// Premium's header words: what it is, the title (48, or 32 in less room),
+/// the maker with their picture, how long, the description (3 lines, a
+/// click shows it whole), then the buttons.
+fn premium_header_details(
+    app: &App,
+    ui: &mut egui::Ui,
+    route: &Route,
+    page: &Page,
+    header: &Header,
+) {
+    let width = ui.available_width();
+    ui.spacing_mut().item_spacing.y = 0.0;
+    let line = |ui: &mut egui::Ui, text: &str, font: egui::FontId, color, rows: usize| {
+        let galley = theme::fit(ui, text, font, color, width, rows);
+        let (rect, response) = ui.allocate_exact_size(vec2(width, galley.size().y), Sense::click());
+        ui.painter().galley(rect.min, galley, color);
+        response
+    };
+    if !header.subtitle.is_empty() {
+        line(
+            ui,
+            &header.subtitle,
+            theme::medium(13.0),
+            PALETTE.secondary,
+            1,
+        );
+        ui.add_space(12.0);
+    }
+    let size = if width >= 560.0 { 48.0 } else { 32.0 };
+    line(ui, &header.title, theme::bold(size), PALETTE.text, 2);
+    ui.add_space(12.0);
+    if !header.owner.is_empty() {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            if let Some(picture) = &header.owner_picture {
+                let (art, _) = ui.allocate_exact_size(Vec2::splat(22.0), Sense::hover());
+                widgets::cover(app, ui, art, Some(picture), true);
+            }
+            theme::label(ui, &header.owner, theme::medium(14.0), PALETTE.text);
+        });
+        ui.add_space(8.0);
+    }
+    if !header.detail.is_empty() {
+        line(
+            ui,
+            &header.detail,
+            theme::regular(14.0),
+            PALETTE.secondary,
+            1,
+        );
+    }
+    if !header.description.is_empty() {
+        ui.add_space(8.0);
+        let response = line(
+            ui,
+            &header.description,
+            theme::regular(14.0),
+            PALETTE.secondary,
+            3,
+        );
+        response.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Description")
+        });
+        if response.hovered() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+        if response.clicked() {
+            app.act(Action::OpenDialog(Dialog::Description {
+                title: header.title.clone(),
+                text: header.description.clone(),
+            }));
+        }
+    }
+    ui.add_space(20.0);
+    header_buttons(app, ui, route, page, header);
+}
+
 fn header_buttons(app: &App, ui: &mut egui::Ui, route: &Route, page: &Page, header: &Header) {
     let count = page
         .sections
@@ -1270,7 +1466,10 @@ fn header_buttons(app: &App, ui: &mut egui::Ui, route: &Route, page: &Page, head
         .map(|id| format!("https://music.youtube.com/playlist?list={id}"));
     // Edit (the account's own playlist) or Save, Play, Share and ⋮, 16
     // apart (measured signed in, 8 November 2026; Download is left out).
-    let (play, gap) = (64.0, 16.0);
+    // Premium: Play 52, everything 12 apart.
+    let premium = theme::premium();
+    let play = if premium { 52.0 } else { 64.0 };
+    let gap = if premium { 12.0 } else { 16.0 };
     let small_buttons = if link.is_some() { 3.0 } else { 2.0 };
     let width = play + small_buttons * (40.0 + gap);
     ui.allocate_ui_with_layout(
@@ -1685,7 +1884,7 @@ fn artist_header(
     let (pad_top, pad_words) = artist_paddings(window);
     let full = ui.available_rect_before_wrap();
     // The page starts under the top bar; the header at the window's top.
-    let origin = full.top() - theme::TOP_BAR_HEIGHT;
+    let origin = full.top() - theme::top_bar_height();
     let left = full.left() + margin;
     let width = (full.width() - 2.0 * margin).max(0.0);
 
@@ -1734,7 +1933,7 @@ fn artist_header(
     }
     let height = pad_top + pad_words + block;
     let (rect, _) = ui.allocate_exact_size(
-        vec2(full.width(), (height - theme::TOP_BAR_HEIGHT).max(0.0)),
+        vec2(full.width(), (height - theme::top_bar_height()).max(0.0)),
         Sense::hover(),
     );
     artist_picture(app, ui, header, origin, height, pad_top);
@@ -2230,6 +2429,7 @@ fn section_block(
                         );
                     }
                 });
+                ui.add_space(look.carousel_foot);
             }
             // The Moods & genres page: each section a grid of the same
             // striped buttons, 4 across (5 from a window 1578 wide), 16
@@ -2263,7 +2463,9 @@ fn section_block(
                     });
                     // The chips' row scrolls sideways as a shelf does
                     // (`ytmusic-chip-cloud-renderer`).
-                    ui.add_space(CHROME_SCROLL_BAR);
+                    if !theme::premium() {
+                        ui.add_space(CHROME_SCROLL_BAR);
+                    }
                 } else {
                     // Elsewhere (over Liked Music's songs, measured signed
                     // in): one row, 32 high, 12 apart, that scrolls
@@ -2285,6 +2487,7 @@ fn section_block(
                         widgets::card(app, ui, card, look.card);
                     }
                 });
+                ui.add_space(look.carousel_foot);
             }
             Shape::Grid => {
                 // The Library's grid keeps its words 14 at every width
@@ -2348,6 +2551,7 @@ fn section_block(
                 );
             }
         });
+        ui.add_space(look.carousel_foot);
         return;
     }
     let style = look.rows;
@@ -2780,16 +2984,26 @@ mod tests {
         assert!(!same_page(&album("MPREb_1"), &album("MPREb_2")));
     }
 
-    /// The line under the Library's tabs is YouTube Music's in every look:
-    /// the tabs' row, which starts 16 before the content.
     #[test]
-    fn the_librarys_line_is_youtube_musics_in_every_look() {
-        let row = Rect::from_min_size(pos2(340.0, 64.0), vec2(1254.5, 51.3));
-        for look in crate::theme::Theme::ALL {
+    fn apple_music_refines_library_line_is_as_wide_as_the_content() {
+        let row = Rect::from_min_size(pos2(346.0, 64.0), vec2(1254.5, 51.3));
+        // YouTube Music's (and so Dynamic Background's): the tabs' row,
+        // which starts 16 before the content.
+        for look in [
+            crate::theme::Theme::YouTubeMusic,
+            crate::theme::Theme::DynamicBackground,
+            crate::theme::Theme::GlassyBlur,
+        ] {
             crate::theme::set(look);
             let line = library_line(row);
-            assert_eq!((line.min, line.max), (324.0, 1578.5), "{look:?}");
+            assert_eq!((line.min, line.max), (330.0, 1584.5), "{look:?}");
         }
+        // Apple Music Refine: from the cards' left edge to the sort
+        // button's right one, so its middle is the page's middle line.
+        crate::theme::set(crate::theme::Theme::AppleMusicRefine);
+        let line = library_line(row);
+        assert_eq!((line.min, line.max), (row.left(), row.right()));
+        assert_eq!((line.min + line.max) / 2.0, row.center().x);
         crate::theme::set(crate::theme::Theme::YouTubeMusic);
     }
 }

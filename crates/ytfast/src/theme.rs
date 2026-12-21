@@ -56,18 +56,8 @@ impl Theme {
         Self::Darky,
     ];
 
-    /// The looks Settings offers. Darky is left out until it is done again
-    /// as the other two from Better Lyrics' store were: its first version
-    /// (1.11.0) is two designs side by side, which the owner found ugly.
-    /// Its code stays, and settings that named it wear YouTube Music's
-    /// look ([`crate::app::Settings::loaded`]).
-    pub const OFFERED: [Self; 5] = [
-        Self::YouTubeMusic,
-        Self::Premium,
-        Self::DynamicBackground,
-        Self::AppleMusicRefine,
-        Self::GlassyBlur,
-    ];
+    /// Older looks remain readable so saved settings migrate safely.
+    pub const OFFERED: [Self; 3] = [Self::YouTubeMusic, Self::AppleMusicRefine, Self::GlassyBlur];
 
     /// Its ID in Better Lyrics' theme store, for a look from there: how it
     /// is saved (`Settings::store_look`).
@@ -106,11 +96,11 @@ impl Theme {
             Self::YouTubeMusic => ("YouTube Music", "YouTube Music's own look"),
             Self::Premium => (
                 "Premium",
-                "Charcoal surfaces, rounded corners and a warm red accent",
+                "Charcoal and rounder, the playing song's colours behind its page",
             ),
             Self::AppleMusicRefine => (
                 "Apple Music Refine",
-                "Soft glass over a darkened album cover, with larger lyrics",
+                "Better Lyrics' theme: the song's cover behind it all, floating bars",
             ),
             Self::GlassyBlur => (
                 "Glassy Blur",
@@ -162,6 +152,13 @@ pub fn current() -> Theme {
 /// Whether Better Lyrics' Apple Music Refine is being drawn.
 pub fn apple_refine() -> bool {
     CURRENT.get() == Theme::AppleMusicRefine
+}
+
+/// Whether Better Lyrics' Glassy Blur, or Darky (built on it), is being
+/// drawn. Glassy Blur is drawn on Dynamic Background's code (`dynamic`),
+/// so a check made after `dynamic` reaches Darky only.
+pub fn glassy() -> bool {
+    matches!(CURRENT.get(), Theme::GlassyBlur | Theme::Darky)
 }
 
 /// Whether Better Lyrics' Darky is being drawn.
@@ -249,14 +246,6 @@ impl CurrentPalette {
     }
 }
 
-/// Controls share one silhouette, independent of the backdrop.
-pub fn control_radius() -> u8 {
-    crate::import_theme::active()
-        .corners
-        .unwrap_or(crate::dynamic::RADIUS_BTN)
-        .min(16)
-}
-
 impl std::ops::Deref for CurrentPalette {
     type Target = Palette;
 
@@ -327,29 +316,47 @@ const YOUTUBE_MUSIC: Palette = Palette {
     ink: Color32::from_rgb(0x03, 0x03, 0x03),
 };
 
-// Every look lays the window out as YouTube Music does: each part in the
-// same place at the same size (the owner's word, 13 November 2026: a
-// look changes colours, the background, the font, corners, glass and
-// shadows, and nothing else; Premium too). So the sizes here follow no
-// look. `app::tests::*_puts_things_where_youtube_music_does` holds every
-// look to it.
+// YouTube Music's look and Dynamic Background lay the window out alike,
+// so nothing moves between them; Premium has a layout of its own (the
+// owner's word, 11 October 2026), roomier, whose sizes follow here.
 
-/// The bar across the top.
-pub const TOP_BAR_HEIGHT: f32 = 64.0;
+/// The bar across the top: 64 (Premium 72).
+pub fn top_bar_height() -> f32 {
+    if premium() { 72.0 } else { 64.0 }
+}
 
-/// The player bar.
-pub const PLAYER_BAR_HEIGHT: f32 = 72.0;
+/// The player bar: 72 (Premium 96, floating inside it; Apple Music
+/// Refine 80, its pill 60 high and 20 from the foot).
+pub fn player_bar_height() -> f32 {
+    if premium() {
+        96.0
+    } else if apple_refine() {
+        80.0
+    } else {
+        72.0
+    }
+}
 
-/// The menu on the left, open and closed.
-pub const GUIDE_WIDTH: f32 = 240.0;
+/// The menu on the left, open (240, Premium 220) and closed.
+pub fn guide_width() -> f32 {
+    if premium() { 220.0 } else { 240.0 }
+}
 pub const GUIDE_MINI_WIDTH: f32 = 72.0;
 
 /// The room YouTube Music leaves for a browser's scroll bar
 /// (`--ytmusic-scrollbar-width`). YTFast has no such bar, but keeps the
-/// room at a page's right when its content is centred, so that every
-/// width is YouTube Music's at the same window width; the page's own
-/// scroll bar floats in it.
-pub const SCROLL_BAR: f32 = 12.0;
+/// room, so that every width is YouTube Music's at the same window width;
+/// the page's own scroll bar floats in it.
+const SCROLL_BAR: f32 = 12.0;
+
+/// The room kept at a page's right when its content is centred: YouTube
+/// Music's scroll bar room. None in Apple Music Refine: its pages stand on
+/// one middle line with its search box, its player bar and its player
+/// page, the middle of what is right of the menu (their widths stay
+/// YouTube Music's; the page's own scroll bar floats in the margin).
+pub fn centring_room() -> f32 {
+    if apple_refine() { 0.0 } else { SCROLL_BAR }
+}
 
 /// Where a page's content stands, as YouTube Music places it
 /// (`--ytmusic-content-width`, centred): 828 wide from 100 in at 1280 with
@@ -368,6 +375,19 @@ impl Grid {
     /// For a window `window` wide whose page area (the window less the
     /// menu) is `area` wide.
     pub fn new(window: f32, area: f32) -> Self {
+        // Premium: even margins (56 from a window 1364 wide, 40 from 1150,
+        // else 24), at most 1440 wide.
+        if premium() {
+            let margin = if window >= 1364.0 {
+                56.0
+            } else if window >= 1150.0 {
+                40.0
+            } else {
+                24.0
+            };
+            let width = (area - margin * 2.0 - SCROLL_BAR).min(1440.0);
+            return Self::centred(window, area, width);
+        }
         let width = if window >= 1150.0 {
             (area - 200.0 - SCROLL_BAR).min(1478.0)
         } else if window >= 616.0 {
@@ -388,7 +408,9 @@ impl Grid {
         } else {
             560.0
         };
-        let width = if window >= 616.0 {
+        let width = if premium() {
+            most.min(Self::new(window, area).width)
+        } else if window >= 616.0 {
             most.min(area - 112.0 - SCROLL_BAR)
         } else {
             window - 32.0
@@ -400,7 +422,7 @@ impl Grid {
         let width = width.max(0.0);
         Self {
             window,
-            left: ((area - SCROLL_BAR - width) / 2.0).max(0.0),
+            left: ((area - centring_room() - width) / 2.0).max(0.0),
             width,
         }
     }
@@ -416,6 +438,12 @@ impl Grid {
     pub fn cards(&self, width: f32, beside_header: bool) -> (f32, f32) {
         if beside_header {
             return (160.0, if self.window >= 1364.0 { 24.0 } else { 16.0 });
+        }
+        // Premium: covers near 180-220, as many whole ones as fit, 20 apart.
+        if premium() {
+            let gap = 20.0;
+            let across = ((width + gap) / 200.0).floor().clamp(1.0, 7.0);
+            return ((width - (across - 1.0) * gap) / across, gap);
         }
         let across: f32 = if self.window >= 1364.0 {
             6.0
@@ -433,6 +461,17 @@ impl Grid {
     /// (Quick picks, Trending), with its padding of 8 each side: 436 under
     /// 1364 (measured at 1280), else a third of the shelf.
     pub fn song_column(&self, width: f32) -> f32 {
+        // Premium: one, two or three columns, by the room there is.
+        if premium() {
+            let across = if width >= 1100.0 {
+                3.0
+            } else if width >= 650.0 {
+                2.0
+            } else {
+                1.0
+            };
+            return ((width - (across - 1.0) * 24.0) / across).max(0.0);
+        }
         if self.window >= 1364.0 {
             (width - 96.0) / 3.0 + 16.0
         } else if self.window >= 616.0 {
@@ -449,25 +488,46 @@ impl Grid {
 
     /// The space above a shelf's title (`--ytmusic-header-padding`).
     pub fn above_title(&self) -> f32 {
-        if self.window >= 1150.0 { 32.0 } else { 16.0 }
+        if premium() {
+            24.0
+        } else if self.window >= 1150.0 {
+            32.0
+        } else {
+            16.0
+        }
     }
 
     /// The space after each shelf but the last
     /// (`--ytmusic-divider-height`).
     pub fn between_shelves(&self) -> f32 {
-        if self.window >= 616.0 { 24.0 } else { 16.0 }
+        if premium() {
+            32.0
+        } else if self.window >= 616.0 {
+            24.0
+        } else {
+            16.0
+        }
     }
 }
 
-/// The space under a page's last row
-/// (`--ytmusic-base-page-padding-bottom`).
-pub const PAGE_FOOT: f32 = 112.0;
+/// The space under a page's last row (`--ytmusic-base-page-padding-bottom`;
+/// Premium 48).
+pub fn page_foot() -> f32 {
+    if premium() { 48.0 } else { 112.0 }
+}
 
 /// YouTube Music's `--ytmusic-responsive-font-size`: 14, and 16 from a
-/// window 1364 wide. Cards, song rows, Up next, the player bar's song and
-/// the suggestions take it; their lines are 1.2 times as tall.
+/// window 1364 wide (Premium: 15 from 1150). Cards, song rows, Up next,
+/// the player bar's song and the suggestions take it; their lines are 1.2
+/// times as tall.
 pub fn responsive(window: f32) -> f32 {
-    if window >= 1364.0 { 16.0 } else { 14.0 }
+    if premium() {
+        if window >= 1150.0 { 15.0 } else { 14.0 }
+    } else if window >= 1364.0 {
+        16.0
+    } else {
+        14.0
+    }
 }
 
 /// [`responsive`] for the window `ui` is in.
@@ -477,8 +537,12 @@ pub fn text_size(ui: &egui::Ui) -> f32 {
 
 /// YouTube Music's large titles (`display-1`: shelves, pages, an album's
 /// or an artist's name) in a window `window` wide: 24 under 1150, 28 to
-/// 1363 (measured at 1280), 34 to 1577, 45 from 1578.
+/// 1363 (measured at 1280), 34 to 1577, 45 from 1578 (Premium: 28, 36
+/// from 1150).
 pub fn display1(window: f32) -> f32 {
+    if premium() {
+        return if window >= 1150.0 { 36.0 } else { 28.0 };
+    }
     if window >= 1578.0 {
         45.0
     } else if window >= 1364.0 {
@@ -493,7 +557,8 @@ pub fn display1(window: f32) -> f32 {
 /// Its smaller titles (`display-2`: lists such as Top songs, the top
 /// result's name, dialogs): 20 under 1150, 24 from.
 pub fn display2(window: f32) -> f32 {
-    if window >= 1150.0 { 24.0 } else { 20.0 }
+    let wide = if premium() { 22.0 } else { 24.0 };
+    if window >= 1150.0 { wide } else { 20.0 }
 }
 
 fastframe_icons::icons! {
@@ -603,6 +668,17 @@ fastframe_icons::icons! {
         DismissQueue => "clear-all",
         /// An artist's "Subscribe" and "Unsubscribe" (SUBSCRIBE).
         Subscribe => "subscriptions",
+        /// Glassy Blur's tabs on the player page: Up next's three lines,
+        /// Lyrics' quotes and Related's infinity (the theme's own, from its
+        /// CSS).
+        GlassyQueue => "glassy-queue",
+        GlassyLyrics => "glassy-lyrics",
+        GlassyRelated => "glassy-related",
+        /// Glassy Blur's menu on the left: Apple Music's grids for Explore
+        /// and Library, and a playlist's note before each playlist.
+        GlassyExplore => "glassy-explore",
+        GlassyLibrary => "glassy-library",
+        GlassyPlaylist => "glassy-playlist",
         // The 18 designs YouTube draws at 18 (menus, the search box):
         // drawn in place of the 24 ones by `paint_icon` ([`Icon::small`]).
         Library18 => "bookmark-18",
@@ -709,14 +785,14 @@ pub fn restyle(ctx: &egui::Context) {
         v.panel_fill = PALETTE.window();
         v.window_fill = p.menu;
         v.window_stroke = Stroke::NONE;
-        v.menu_corner_radius = CornerRadius::same(control_radius());
+        v.menu_corner_radius = CornerRadius::same(8);
         v.extreme_bg_color = p.surface;
         v.faint_bg_color = p.panel;
         v.override_text_color = Some(p.text);
         v.hyperlink_color = p.text;
         // A browser's: a thin white caret, and selected words on YouTube's
         // blue.
-        v.selection.bg_fill = PALETTE.switch().gamma_multiply(0.4);
+        v.selection.bg_fill = p.switch.gamma_multiply(0.4);
         v.selection.stroke = Stroke::new(1.0, p.text);
         v.text_cursor.stroke = Stroke::new(1.0, p.text);
         v.widgets.noninteractive.bg_fill = p.panel;
@@ -1176,10 +1252,8 @@ pub fn menu_edge() -> Color32 {
 }
 
 /// YouTube Music's menu frame: `#212121`, a 1 point white@0.10 border,
-/// corners 2, 16 above and below the entries, and no shadow. The 16 above
-/// and below are every look's, so a menu's entries stand in the same
-/// places; its fill, edge, corners and shadow are the look's (Premium:
-/// the menu colour, corners 12).
+/// corners 2, 16 above and below the entries, and no shadow.
+/// Premium: the menu colour, corners 12, 6 all round.
 pub fn menu_frame() -> egui::Frame {
     if dynamic() {
         return crate::dynamic::menu_frame();
@@ -1192,7 +1266,7 @@ pub fn menu_frame() -> egui::Frame {
             .fill(PALETTE.menu)
             .stroke(Stroke::new(1.0, menu_edge()))
             .corner_radius(CornerRadius::same(12))
-            .inner_margin(egui::Margin::symmetric(0, 16));
+            .inner_margin(egui::Margin::same(6));
     }
     egui::Frame::new()
         .fill(PALETTE.panel)
@@ -1242,36 +1316,28 @@ pub fn menu_choice(ui: &mut egui::Ui, chosen: bool, text: &str) -> Response {
 }
 
 fn menu_entry(ui: &mut egui::Ui, icon: Option<Icon>, text: &str) -> Response {
+    if apple_refine() {
+        return refine_menu_entry(ui, icon, text);
+    }
     let (rect, response) =
         ui.allocate_exact_size(Vec2::new(ui.available_width(), 48.0), Sense::click());
     let enabled = ui.is_enabled();
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, text));
     if ui.is_rect_visible(rect) {
         if enabled && (response.hovered() || response.has_focus()) {
-            // The fill under the pointer is the look's (the entry is
-            // where and as large as in every look). Premium: rounded, a
-            // shade lighter. Dynamic Background: white@0.10, corners 8.
-            // Apple Music Refine: white@0.12, 6 in from each side with
-            // corners 8 (from edge to edge, the first and last entries'
-            // corners stood out past the menu's round ones).
-            let (filled, corners, hover) = if premium() {
-                (rect, CornerRadius::same(8), PALETTE.surface_hover)
+            // Premium: a rounded fill a shade lighter.
+            let (corners, hover) = if premium() {
+                (CornerRadius::same(8), PALETTE.surface_hover)
             } else if dynamic() {
+                // Dynamic Background: white@0.10, corners 8.
                 (
-                    rect,
                     CornerRadius::same(crate::dynamic::RADIUS_HIGHLIGHT),
                     PALETTE.surface,
                 )
-            } else if apple_refine() {
-                (
-                    rect.shrink2(Vec2::new(6.0, 0.0)),
-                    CornerRadius::same(8),
-                    Color32::from_white_alpha(31),
-                )
             } else {
-                (rect, CornerRadius::ZERO, Color32::from_white_alpha(13))
+                (CornerRadius::ZERO, Color32::from_white_alpha(13))
             };
-            ui.painter().rect_filled(filled, corners, hover);
+            ui.painter().rect_filled(rect, corners, hover);
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
         }
         // A disabled entry's words are #717171 and its icon #606060.
@@ -1329,6 +1395,51 @@ fn entry_fill_shape(row: Rect, plain: Color32) -> (Rect, CornerRadius, Color32) 
     } else {
         (row, CornerRadius::ZERO, plain)
     }
+}
+
+/// Apple Music Refine's menu entry: 34 high, padding 0 14, its words
+/// (14/500 white) at the left and its icon at the right (`flex-direction:
+/// row-reverse`), white@0.12 under the pointer: 6 in from each side with
+/// corners 8, as the search box's suggestions (from edge to edge, the
+/// first and last entries' corners stood out past the menu's round ones).
+fn refine_menu_entry(ui: &mut egui::Ui, icon: Option<Icon>, text: &str) -> Response {
+    let (rect, response) =
+        ui.allocate_exact_size(Vec2::new(ui.available_width(), 34.0), Sense::click());
+    let enabled = ui.is_enabled();
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, text));
+    if ui.is_rect_visible(rect) {
+        if enabled && (response.hovered() || response.has_focus()) {
+            ui.painter().rect_filled(
+                rect.shrink2(Vec2::new(6.0, 0.0)),
+                CornerRadius::same(8),
+                Color32::from_white_alpha(31),
+            );
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+        let (icon_color, text_color) = if enabled {
+            (PALETTE.text, PALETTE.text)
+        } else {
+            (PALETTE.thumb, PALETTE.disabled)
+        };
+        let spot = Rect::from_min_size(
+            egui::pos2(rect.right() - 14.0 - 18.0, rect.center().y - 9.0),
+            Vec2::splat(18.0),
+        );
+        if let Some(icon) = icon {
+            paint_icon(ui, icon, spot, 18.0, icon_color);
+        }
+        let words = fit(
+            ui,
+            text,
+            medium(14.0),
+            text_color,
+            rect.width() - 14.0 - 14.0 - 18.0 - 12.0,
+            1,
+        );
+        let at = egui::pos2(rect.left() + 14.0, rect.center().y - words.size().y / 2.0);
+        ui.painter().galley(at, words, text_color);
+    }
+    response
 }
 
 /// One line of text that is cut short with "…" when it does not fit.
@@ -1515,7 +1626,7 @@ pub fn round_button(
             // A main button that cannot be used: no disc, its icon grey.
             Round::Filled if !ui.is_enabled() => (None, PALETTE.thumb),
             // Premium: the accent, its icon white.
-            Round::Filled if premium() => (Some(PALETTE.text), PALETTE.ink),
+            Round::Filled if premium() => (Some(PALETTE.accent()), Color32::WHITE),
             Round::Filled => (Some(PALETTE.text), Color32::BLACK),
         };
         // Held down it gives a little: every kind where the look moves,
@@ -1537,7 +1648,7 @@ pub fn round_button(
             tint.gamma_multiply(0.4)
         };
         paint_icon(ui, icon, rect, icon_size * scale, tint);
-        if response.has_focus() {
+        if premium() && response.has_focus() {
             ui.painter().circle_stroke(
                 rect.center(),
                 diameter / 2.0,
@@ -1558,7 +1669,7 @@ pub fn round_button(
 /// fits: under the player bar's buttons it lay on the bar's lower edge and
 /// against the window's.
 pub fn tip(response: Response, words: impl Into<egui::WidgetText>) -> Response {
-    let (window, bar) = (response.ctx.content_rect(), PLAYER_BAR_HEIGHT);
+    let (window, bar) = (response.ctx.content_rect(), player_bar_height());
     let mut tooltip = egui::Tooltip::for_enabled(&response);
     tooltip.popup = tooltip
         .popup
@@ -1603,6 +1714,9 @@ fn tip_gap(rect: Rect, window: Rect, bar: f32) -> f32 {
 /// A filter button ("Songs", "Albums", a mood): rounded, white at 10%;
 /// white with `#030303` words when chosen (the same weight).
 pub fn chip(ui: &mut egui::Ui, text: &str, chosen: bool, height: f32) -> Response {
+    if dynamic() {
+        return crate::dynamic::chip(ui, text, chosen, height);
+    }
     let galley = ui
         .painter()
         .layout_no_wrap(text.to_string(), regular(14.0), PALETTE.text);
@@ -1645,10 +1759,14 @@ pub fn chip(ui: &mut egui::Ui, text: &str, chosen: bool, height: f32) -> Respons
                 PALETTE.text,
             )
         };
-        let corners = CornerRadius::same(control_radius());
+        let corners = CornerRadius::same(
+            crate::import_theme::active()
+                .corners
+                .unwrap_or(if premium() { 10 } else { 8 }),
+        );
         let drawn = crate::motion::scaled(rect, held(ui, &response, 0.04));
         ui.painter().rect_filled(drawn, corners, fill);
-        if response.has_focus() {
+        if premium() && response.has_focus() {
             focus_ring(ui, rect, corners);
         }
         let at = rect.center() - galley.size() / 2.0;
@@ -1730,7 +1848,11 @@ pub fn pill_sized(
         // gives a little while it is held down: its shape only, its words
         // stay.
         let lit = lit(ui, &response);
-        let radius = CornerRadius::same(control_radius());
+        let radius = CornerRadius::same(
+            crate::import_theme::active()
+                .corners
+                .unwrap_or(if premium() { 10 } else { 18 }),
+        );
         let shape = crate::motion::scaled(rect, held(ui, &response, 0.03));
         match style {
             // A main button that cannot be pressed yet is grey.
@@ -1808,7 +1930,7 @@ pub fn pill_sized(
         }
         let at = egui::pos2(x, rect.center().y - galley.size().y / 2.0);
         ui.painter().galley(at, galley, color);
-        if response.has_focus() {
+        if premium() && response.has_focus() {
             focus_ring(ui, rect, radius);
         }
     }
@@ -1850,7 +1972,7 @@ pub fn pointing_or_not(ui: &egui::Ui, response: &Response, enabled: bool) {
     ui.ctx().set_cursor_icon(icon);
 }
 
-/// Keep keyboard focus visible on both light and dark controls.
+/// Premium's mark of the focused control: a 1 point line in the accent.
 pub fn focus_ring(ui: &egui::Ui, rect: Rect, corners: CornerRadius) {
     ui.painter().rect_stroke(
         rect,
@@ -1866,12 +1988,7 @@ pub fn focus_ring(ui: &egui::Ui, rect: Rect, corners: CornerRadius) {
 /// for screen readers. Takes 36×20.
 pub fn toggle(ui: &mut egui::Ui, on: bool, name: &str) -> Response {
     if dynamic() {
-        let response = crate::dynamic::toggle(ui, on, name);
-        pointing(ui, &response);
-        if response.has_focus() {
-            focus_ring(ui, response.rect.expand(3.0), CornerRadius::same(13));
-        }
-        return response;
+        return crate::dynamic::toggle(ui, on, name);
     }
     let (rect, response) = ui.allocate_exact_size(egui::vec2(36.0, 20.0), Sense::click());
     response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Checkbox, true, on, name));
@@ -1893,9 +2010,6 @@ pub fn toggle(ui: &mut egui::Ui, on: bool, name: &str) -> Response {
             Color32::from_black_alpha(60),
         );
         ui.painter().circle_filled(centre, 10.0, knob);
-        if response.has_focus() {
-            focus_ring(ui, rect.expand(3.0), CornerRadius::same(13));
-        }
     }
     response
 }
@@ -2018,37 +2132,57 @@ mod tests {
         assert_eq!(grid.cards(546.0, true), (160.0, 16.0));
     }
 
-    /// Every look lays pages out on YouTube Music's grid: the same
-    /// margins, cards, columns, spaces and text sizes at every window
-    /// width, the menu open or closed. (The bars and the menu are
-    /// constants, which no look can change.)
     #[test]
-    fn every_look_lays_pages_on_youtube_musics_grid() {
+    fn premium_content_and_cards_fit_open_and_closed_menus() {
+        set(Theme::Premium);
+        for window in [780.0, 960.0, 1150.0, 1280.0, 1707.0, 1920.0] {
+            for menu in [guide_width(), GUIDE_MINI_WIDTH] {
+                let area = window - menu;
+                let grid = Grid::new(window, area);
+                assert!(grid.left >= 24.0);
+                assert!(grid.left + grid.width + SCROLL_BAR <= area);
+                assert!(grid.width <= 1440.0);
+                let search = Grid::search(window, area);
+                assert!(search.width <= grid.width);
+                let (card, gap) = grid.cards(grid.width, false);
+                assert!((160.0..=240.0).contains(&card));
+                let across = ((grid.width + gap) / (card + gap)).round();
+                assert!((across * card + (across - 1.0) * gap - grid.width).abs() < 0.01);
+                assert!(grid.song_column(grid.width) <= grid.width);
+            }
+        }
+        set(Theme::YouTubeMusic);
+        assert_eq!(top_bar_height(), 64.0);
+    }
+
+    /// Dynamic Background lays pages out on YouTube Music's grid, with its
+    /// bars: the same margins, cards and columns at every window width, the
+    /// menu open or closed.
+    #[test]
+    fn dynamic_background_lays_pages_on_youtube_musics_grid() {
         let laid_out = |theme, window: f32, menu: f32| {
             set(theme);
             let grid = Grid::new(window, window - menu);
             let search = Grid::search(window, window - menu);
             (
                 (grid.left, grid.width, grid.cards(grid.width, false)),
-                (grid.cards(546.0, true), grid.song_column(grid.width)),
-                (search.left, search.width, grid.song_column_gap()),
-                (grid.above_title(), grid.between_shelves()),
-                (responsive(window), display1(window), display2(window)),
+                (grid.song_column(grid.width), search.left, search.width),
+                (
+                    top_bar_height(),
+                    player_bar_height(),
+                    guide_width(),
+                    page_foot(),
+                ),
             )
         };
-        for window in [600.0, 780.0, 960.0, 1150.0, 1280.0, 1707.0, 1920.0] {
-            for menu in [GUIDE_WIDTH, GUIDE_MINI_WIDTH] {
+        for window in [780.0, 960.0, 1150.0, 1280.0, 1707.0, 1920.0] {
+            for menu in [240.0, GUIDE_MINI_WIDTH] {
                 let youtube = laid_out(Theme::YouTubeMusic, window, menu);
-                for look in Theme::ALL {
-                    assert_eq!(laid_out(look, window, menu), youtube, "{look:?} {window}");
-                }
+                let dynamic = laid_out(Theme::DynamicBackground, window, menu);
+                assert_eq!(dynamic, youtube, "{window}");
             }
         }
         set(Theme::YouTubeMusic);
-        assert_eq!(
-            (TOP_BAR_HEIGHT, PLAYER_BAR_HEIGHT, GUIDE_WIDTH, PAGE_FOOT),
-            (64.0, 72.0, 240.0, 112.0)
-        );
     }
 
     #[test]
@@ -2321,6 +2455,38 @@ mod tests {
         assert!(!fonts.unsure.is_empty());
     }
 
+    /// Apple Music Refine's pages stand on the middle line of what is
+    /// right of the menu, where its search box and player bar float and
+    /// its player page is laid out: as wide as YouTube Music's at every
+    /// window width, with the same room at either side.
+    #[test]
+    fn apple_music_refines_pages_stand_on_the_middle_line() {
+        for window in [780.0, 960.0, 1150.0, 1280.0, 1707.0, 1920.0] {
+            for menu in [guide_width(), GUIDE_MINI_WIDTH] {
+                let area = window - menu;
+                set(Theme::YouTubeMusic);
+                let (page, search) = (Grid::new(window, area), Grid::search(window, area));
+                set(Theme::AppleMusicRefine);
+                for (youtube, refine) in [
+                    (page, Grid::new(window, area)),
+                    (search, Grid::search(window, area)),
+                ] {
+                    assert_eq!(refine.width, youtube.width, "{window} {menu}");
+                    let right = area - refine.left - refine.width;
+                    assert!(
+                        (refine.left - right).abs() < 0.01,
+                        "{window} {menu}: {refine:?}"
+                    );
+                    assert!(
+                        (refine.left - youtube.left - 6.0).abs() < 0.01,
+                        "{window} {menu}"
+                    );
+                }
+            }
+        }
+        set(Theme::YouTubeMusic);
+    }
+
     /// A tooltip opens centred under its widget, 4 from it; for the player
     /// bar's buttons, over them and 4 clear of the bar: under them it lay
     /// on the bar's lower edge.
@@ -2335,9 +2501,12 @@ mod tests {
         assert_eq!(side(at(1457.0, 14.0), 72.0), (under, 4.0));
         assert_eq!(side(at(521.0, 598.0), 72.0), (under, 4.0));
         assert_eq!(side(at(8.0, 880.0), 72.0), (under, 4.0));
-        // The player bar's Like: the bar is 72 high, its buttons 18 down
-        // it, in every look.
+        // The player bar's Like: YouTube Music's bar (72 high, its buttons
+        // 18 down it), Apple Music Refine's pill (its top 80 from the
+        // foot, its buttons 12 down it) and Premium's (96).
         assert_eq!(side(at(1127.0, 1019.0 - 54.0), 72.0), (over, 22.0));
+        assert_eq!(side(at(1127.0, 1019.0 - 68.0), 80.0), (over, 16.0));
+        assert_eq!(side(at(700.0, 1019.0 - 66.0), 96.0), (over, 34.0));
     }
 
     /// The fill under the pointer of an entry in a menu without margins

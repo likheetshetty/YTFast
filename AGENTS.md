@@ -1239,6 +1239,21 @@ Version numbers live in `Cargo.toml`, `packaging/macos/Info.plist` and
 
 ## Current state
 
+Windows reference preview, based on 1.18.6, branch `codex/reference-looks`.
+The owner now prioritizes matching each original over keeping one layout.
+Offer YouTube Music, Apple Music Refine and Glassy Blur. The older names
+still load but fall back to YouTube Music. Choosing a built-in look turns
+off any imported overrides. See docs/look/better-lyrics-themes.md.
+Reused the project's earlier store layouts and icons, keeping the 1.18.6
+font and lyric readability changes. The player no longer animates the
+small artwork into the large cover. With YTFAST_REFERENCE_DEMO set,
+the demo uses a separate instance and log so earlier demos can stay open.
+Compared YouTube Music Home in Chrome at 1707 × 876 with the demo and
+checked all three looks on Home, Settings and Lyrics at 1280 × 820.
+Formatting, Clippy and 540 tests passed, nine ignored. Native rendering
+approximates the browser effects. Mac and signed-in playback untested.
+Local preview only, no release or install.
+
 Local Windows preview based on 1.18.6, branch `codex/native-themes`.
 Settings imports a limited set of Better Lyrics CSS and Rics declarations
 from a paste or file drop. See docs/look/better-lyrics-themes.md and

@@ -474,7 +474,7 @@ fn look_columns(width: f32) -> usize {
 fn look_width(available: f32, count: usize, index: usize) -> f32 {
     let equal = (available + 8.0) / count as f32 - 8.0;
     if count == 3 {
-        equal + [-4.0, -40.0, 44.0][index]
+        equal + [-4.0, 28.0, -24.0][index]
     } else {
         equal
     }
@@ -494,8 +494,14 @@ fn looks(app: &App, ui: &mut egui::Ui) {
                     ui.spacing_mut().item_spacing.x = 8.0;
                     for (index, &choice) in looks.iter().enumerate() {
                         let width = look_width(available, looks.len(), index);
-                        if look_button(ui, choice, choice == worn, width).clicked()
-                            && choice != worn
+                        if look_button(
+                            ui,
+                            choice,
+                            choice == worn && !app.settings.use_import,
+                            width,
+                        )
+                        .clicked()
+                            && (choice != worn || app.settings.use_import)
                         {
                             app.act(Action::SetTheme(choice));
                         }

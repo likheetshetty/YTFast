@@ -1,14 +1,23 @@
 # Better Lyrics themes
 
-At the owner's word (8 November 2026), three looks from Better Lyrics'
-theme store join YouTube Music's own, Premium and Dynamic Background in
-Settings, so the owner can try them and keep the ones they like:
+## Reference appearances
 
-| Look | Theme in the store | Author |
+Settings offers YouTube Music, Apple Music Refine and Glassy Blur.
+Choosing a built-in appearance switches off any imported overrides.
+Older Premium, Dynamic Background and Darky settings fall back to YouTube
+Music. The retired variants remain in the code for compatibility.
+
+| Appearance | Source | Layout |
 |---|---|---|
-| Apple Music Refine | `apple-music-v3` | ankit008-mishra |
-| Glassy Blur | `glassy-blur` | ankit008-mishra (built on chengggit's Dynamic Background) |
-| Darky | `darky` | ankit008-mishra (Glassy Blur's base and more) |
+| YouTube Music | [Web player](https://music.youtube.com/) | Near-black canvas, 64-point top bar, 240-point expanded guide, full-width bottom bar and text tabs |
+| Apple Music Refine | [ankit008-mishra](https://github.com/better-lyrics/themes/tree/master/themes/apple-music-v3) | Dark floating capsules, centred cover, icon tabs, 58-point lyrics and song details under the cover in full screen |
+| Glassy Blur | [ankit008-mishra](https://github.com/better-lyrics/themes/tree/master/themes/glassy-blur) | Translucent navigation, inset entries, top-aligned cover capped at 55% of window height, icon tabs and 50-point lyrics |
+
+The native layouts draw their own approximations of browser blur, colour
+filters and text shaping. The Windows window controls need room on the
+right of the top capsule. YTFast keeps its app mark, native navigation,
+Radar and its own Settings page. The original theme keeps word timing
+and translation where available.
 
 ## Import a theme
 
@@ -17,7 +26,7 @@ local UTF-8 `.rics` or `.css` file into Settings or paste its contents
 into the field. Review the recognized properties and choose **Apply style**.
 Try [Moonrise](moonrise.css) on YouTube Music to see all seven properties.
 
-One imported style is saved locally. It stays on when switching bases.
+One imported style is saved locally. Choosing a base disables it.
 **Use imported style** turns it off and back on. Applying a different
 import replaces it. Cancel or a failed import leaves the last one intact.
 The original stylesheet and its path are never saved in app settings.
@@ -41,68 +50,14 @@ images and shaders are never executed or fetched. Use the built-in looks
 for moving artwork, glass and word animation. The measurements below
 document the original designs.
 
-## Shared layout
+## Earlier versions and measurement notes
 
-Settings shows a miniature player beside each available look. The colours
-are samples so the choices stay visible even without a song. A check and
-outline mark the active look. The picker uses fewer columns in narrow
-windows. Dynamic Background and Glassy Blur now use the shared filter
-buttons, so hovering over a filter leaves the selected one distinct.
-
-The [theme store](https://github.com/better-lyrics/themes) supplies styles
-for the browser. The native app shares navigation, search, filter buttons,
-artwork rounding, rows, shelf spacing and playback controls across looks.
-
-On 13 November 2026 the owner said of all the looks: "Usually, themes
-just change the CSS, but in mine, sometimes it changes the layout, so I
-don't want that to happen." Since 1.15.0 every look, these too, puts
-every part where YouTube Music's look puts it, at the same size, and
-changes only colours, what lies behind the window, the font, corners,
-glass, edges and shadows. The one thing more that stays each look's is
-the lyrics' own type (its size, its blur, how its words light), inside
-the same panel.
-
-From 1.16.0 these looks move when the listener does something
-(`motion.rs`), and rest after. From 1.17.0 to 1.18.0 their player bar
-floated as a capsule (the dock), YTFast's own design; the owner hated
-it in use, and 1.18.1 put the bar back across the window's foot.
-
-So of what is written below, YTFast keeps:
-
-- **Apple Music Refine:** its background (the playing song's cover, dark
-  and calm), the glass on the menu, the search box, the player bar,
-  menus, dialogs and short messages, SF Pro, its corners (a row's cover
-  16, a smaller one 8, the player page's cover 20 with its thin outline),
-  the thin edge on pictures, the page dissolving at its top under the
-  clear top bar, and its lyrics (58, on lines the panel's width less
-  Chrome's scroll bar, words rising only when timed word by word).
-- **Glassy Blur:** Dynamic Background's look, SF Pro, the hairline beside
-  the menu, the menu's entries' fill (white@0.15 for the page showing,
-  corners 12), the cover's corners 16 and deep shadow, its background
-  moving on the player page only, and its lyrics (50, every word rising).
-
-And YTFast no longer draws, in any look: the search box and the player
-bar as pills on one middle line (the bar is across the window's foot,
-72 high, as YouTube Music's; the search box over the page's column), the
-content centred with no room for a scroll bar, the page dissolving over
-the player bar, the short message as a centred pill, the tabs as icons,
-a cover of another size or place, the half-wide panel, a full screen of
-their own, Related's wider columns, Glassy Blur's set-in menu entries
-with its own Explore, Library and playlist icons, the menus' entries
-34 high with their icons at the right, and the search suggestions 13 to
-17 lower than YouTube Music's look has them (a look on glass still draws
-the list as a panel of its own, 3 clear of the box, with 4 over its
-first row: the frame is the look's, the rows are where every look's
-are). What the themes have, and what
-YTFast drew until 1.15.0, stays written below as measured: it is where a
-colour, a corner or a glass value comes from. The code names in those
-parts are 1.14.1's, and those for a place or a size are gone
-(`theme::centring_room`, `topbar::refine_field`, `glassy::related_look`,
-`views::list_foot`, `views::refine_notice`).
-
-`apple_music_refine_puts_things_where_youtube_music_does`,
-`glassy_blur_puts_things_where_youtube_music_does` and
-`darky_puts_things_where_youtube_music_does` (`app.rs`) hold them to it.
+The following notes describe the original measurements and previous
+releases. Where they differ from the current picker, use the reference
+appearances above. The original YouTube Music layout was checked again
+in Chrome at 1707 × 876. The guide entries were 224 × 48 with 8-point
+corners. The search box was 480 wide and Home chips were 36 high with
+8-point corners. The first song rows had 48-point covers.
 
 ## How Better Lyrics themes work
 

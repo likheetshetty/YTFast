@@ -14,19 +14,6 @@ use crate::theme::PALETTE;
 pub fn paint(ui: &egui::Ui, screen: Rect) -> (ShapeIdx, ShapeIdx) {
     let painter = ui.ctx().layer_painter(egui::LayerId::background());
     painter.rect_filled(screen, 0.0, PALETTE.window());
-    // A restrained wash behind the browse header. Artwork and glass
-    // backgrounds paint above it and supply their own colour.
-    if !crate::theme::dynamic() && !crate::theme::apple_refine() {
-        let top = Rect::from_min_size(
-            screen.min,
-            egui::vec2(screen.width(), screen.height().min(340.)),
-        );
-        painter.add(gradient_shape(
-            top,
-            PALETTE.accent().gamma_multiply(0.085),
-            Color32::TRANSPARENT,
-        ));
-    }
     (painter.add(Shape::Noop), painter.add(Shape::Noop))
 }
 
@@ -154,7 +141,7 @@ pub const REFINE_ARTIST_WHOLE: f32 = 0.5;
 /// the top bar's foot, 0 to 1: all of it until its whole part has scrolled
 /// past, then less, none once its foot has.
 pub fn refine_artist_at_top(screen: Rect, frame: Rect) -> f32 {
-    let edge = screen.top() + crate::theme::TOP_BAR_HEIGHT;
+    let edge = screen.top() + crate::theme::top_bar_height();
     let tail = (frame.height() * (1.0 - REFINE_ARTIST_WHOLE)).max(1.0);
     ((frame.bottom() - edge) / tail).clamp(0.0, 1.0)
 }

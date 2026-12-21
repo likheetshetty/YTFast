@@ -203,6 +203,7 @@ pub fn mix(a: f32, b: f32, t: f32) -> f32 {
 }
 
 /// The rectangle `t` of the way from `a` to `b`.
+#[cfg(test)]
 pub fn mix_rect(a: Rect, b: Rect, t: f32) -> Rect {
     Rect::from_min_max(
         Pos2::new(mix(a.left(), b.left(), t), mix(a.top(), b.top(), t)),

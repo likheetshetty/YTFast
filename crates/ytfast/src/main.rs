@@ -55,7 +55,9 @@ fn start_log(verbose: bool, demo: bool) {
                 record.level()
             )
         });
-    let name = if demo {
+    let name = if demo && instance::reference_demo() {
+        "ytfast-reference-demo.log"
+    } else if demo {
         "ytfast-demo.log"
     } else {
         "ytfast.log"
