@@ -80,6 +80,9 @@ runs the release's Windows program's `--update-dry-run` (step 5 below).
        gh workflow run Release --ref main
        gh run watch $(gh run list --workflow Release --limit 1 --json databaseId --jq '.[0].databaseId')
 
+   When CI is red only because GitHub had no free Mac, the workflow
+   "Retry the Mac" starts that job again by itself; wait for it.
+
    It stops before anything is published when CI has not passed on the
    commit, the draft is missing or out already, the tag is missing or on
    another commit, or the secret is not the key. It releases `main`'s newest commit, which CI must have passed;

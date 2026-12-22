@@ -155,7 +155,8 @@ tools/update/         the updater rehearsed on one computer, without
 .github/workflows/    what GitHub runs: the checks and builds of each
                       push (ci.yml), the releases (release.yml,
                       check-release.yml), and each day the newest yt-dlp
-                      tried with the fast way (fast-way.yml)
+                      tried with the fast way (fast-way.yml); the Mac job
+                      again when GitHub had no free Mac (retry-mac.yml)
 ```
 
 The app is modelled on [Spotifast](https://github.com/crmne/spotifast) and
@@ -1244,6 +1245,14 @@ artifacts, each with its HOW-TO-RUN guide. A release offers the same two,
 Version numbers live in `Cargo.toml`, `packaging/macos/Info.plist` and
 `packaging/windows/ytfast.rc`: change them together.
 
+GitHub cancels a job that gets no computer within about 15 minutes, and
+then CI is red with nothing wrong (its Macs are short since November 2026;
+no setting makes it wait longer). The workflow "Retry the Mac"
+(`.github/workflows/retry-mac.yml`) starts that job again after 5, 10, 20
+and then 30 minutes, eight times in about five hours, until it gets a Mac.
+It leaves a run alone when a job ran and failed. By hand, for a red run of
+CI: `gh workflow run "Retry the Mac" -f run=<id>`.
+
 ## The daily check of the fast way
 
 YTFast downloads each new yt-dlp by itself, so a new yt-dlp can stop the
@@ -1311,6 +1320,12 @@ has the button "Enable workflow", and `gh workflow list --all` says
 starts it again.
 
 ## Current state
+
+CI's Mac job is started again by itself when GitHub had no free Mac
+(22 December 2026, no new version; "Before you push" says how). Tried on
+the owner's Windows laptop with a made-up GitHub: twelve cases, among them
+a Mac on the second or third try, none in eight, a real failure (left
+alone), a run started by hand meanwhile, and GitHub not answering.
 
 CI runs for branches only, no longer for a release's tag (22 December 2026,
 no new version). The tag is on a commit of `main` that CI checks anyway,

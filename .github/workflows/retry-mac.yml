@@ -1,0 +1,104 @@
+# Starts CI's Mac job again when GitHub had no free Mac for it.
+#
+# GitHub cancels a job that gets no computer within about 15 minutes, the
+# run goes red, and no setting makes GitHub wait longer. This waits a
+# while and starts that job again, until it gets a Mac or about five hours
+# are over. The jobs that passed keep their results.
+#
+# It does so only when every job that did not pass never got a computer. A
+# job that ran and failed has found something: that run stays red.
+#
+# It runs no code of the repository, and may only read runs and start them
+# again. By hand, for a run of CI: gh workflow run "Retry the Mac" -f run=<id>
+name: Retry the Mac
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      run:
+        description: "The number (id) of CI's red run"
+        required: true
+
+permissions:
+  actions: write
+
+# One at a time for a run of CI.
+concurrency:
+  group: retry-mac-${{ github.event.workflow_run.id || inputs.run }}
+  cancel-in-progress: false
+
+jobs:
+  retry:
+    name: Wait for a free Mac
+    # Only the first try starts this: the loop below follows the later ones.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'failure' &&
+       github.event.workflow_run.event != 'pull_request' &&
+       github.event.workflow_run.run_attempt == 1)
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - name: Start the Mac job again until it gets a Mac
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN: ${{ github.event.workflow_run.id || inputs.run }}
+          # Minutes to wait before each new try. A try that gets no Mac takes
+          # 15 minutes more, so all of them take about five hours.
+          PAUSES: "5 10 20 30 30 30 30 30"
+        run: |
+          if ! [[ "$RUN" =~ ^[0-9]+$ ]]; then echo "::error::not the number of a run: $RUN"; exit 1; fi
+
+          # "<try> <status> <conclusion>" of the run; nothing when GitHub does not answer.
+          state() {
+            gh api "repos/$GH_REPO/actions/runs/$RUN" \
+              --jq '"\(.run_attempt) \(.status) \(.conclusion)"' || true
+          }
+
+          # How many of the run's jobs did not pass, and how many of those never got a computer.
+          jobs_of_run() {
+            gh api "repos/$GH_REPO/actions/runs/$RUN/jobs?per_page=100" --jq '
+              [.jobs[] | select(.conclusion != "success" and .conclusion != "skipped")] as $red
+              | [$red[] | select(.conclusion == "cancelled" and .runner_id == 0 and (.steps | length) == 0)] as $waited
+              | "\($red | length) \($waited | length)"'
+          }
+
+          # Waits until try $1 or a later one is over, then sets try, status and conclusion.
+          follow() {
+            while true; do
+              read -r try status conclusion <<< "$(state)" || true
+              if [ -n "$try" ] && [ "$try" -ge "$1" ] && [ "$status" = completed ]; then return; fi
+              sleep 60
+            done
+          }
+
+          if [ "$(gh api "repos/$GH_REPO/actions/runs/$RUN" --jq .path)" != .github/workflows/ci.yml ]; then
+            echo "::error::run $RUN is not a run of CI"; exit 1
+          fi
+
+          follow 1
+          for pause in $PAUSES last; do
+            if [ "$conclusion" = success ]; then echo "::notice::CI passed on try $try"; exit 0; fi
+            if [ "$conclusion" != failure ]; then echo "CI ended with \"$conclusion\": nothing to do"; exit 0; fi
+            until counts=$(jobs_of_run); do sleep 60; done
+            read -r red waited <<< "$counts"
+            if [ "$red" -eq 0 ] || [ "$red" -ne "$waited" ]; then
+              echo "::notice::A job ran and failed on try $try, so CI stays red"; exit 0
+            fi
+            if [ "$pause" = last ]; then break; fi
+
+            echo "Try $try got no Mac. The next try is in $pause minutes."
+            sleep "${pause}m"
+            # Somebody can have started it by hand during the wait.
+            read -r now status _ <<< "$(state)" || true
+            if [ "$now" = "$try" ] && [ "$status" = completed ]; then
+              gh run rerun "$RUN" --failed || { sleep 60; gh run rerun "$RUN" --failed; }
+            fi
+            follow $((try + 1))
+          done
+          echo "::warning::GitHub had no free Mac in about five hours. Start it again later: gh workflow run \"Retry the Mac\" -f run=$RUN"
