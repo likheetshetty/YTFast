@@ -326,12 +326,19 @@ fn update_badge(app: &App, ui: &egui::Ui, rect: Rect, version: &str) {
     }
 }
 
+/// How wide the account's menu is, how high its entries, and the room
+/// around them.
+const ACCOUNT_WIDTH: f32 = 288.0;
+const ACCOUNT_ENTRY: f32 = 44.0;
+const ACCOUNT_EDGE: f32 = 8.0;
+
 /// The account's round button (its photo 26 on `#909090`; the name's first
-/// letter until the photo arrives), and its menu as YouTube Music's
-/// (measured signed in): 300 wide, `#282828`, r 12; a header with the
-/// photo 40 and the name and handle (16/400 on 22 lines), a white@0.20
-/// line, then entries 40 high (an icon 18 at 16, the words 14/400 at 50):
-/// History, Settings and Sign out, what YTFast does itself.
+/// letter until the photo arrives), ringed while its menu is open, and the
+/// menu: the photo large with the name and the handle, then what YTFast
+/// does itself (History, Your stats, Settings) and, apart, Sign out.
+/// YTFast's own since 23 December 2026 (the owner found the copy of YouTube
+/// Music's "very old gen"): entries 44 high with their icons 20, a round
+/// fill under the pointer, set in from the menu's edge.
 fn account(app: &App, ui: &mut egui::Ui, rect: Rect) {
     let Auth::SignedIn {
         name,
@@ -347,111 +354,141 @@ fn account(app: &App, ui: &mut egui::Ui, rect: Rect) {
     if response.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
-    let menu = egui::Frame::new()
-        .fill(egui::Color32::from_rgb(0x28, 0x28, 0x28))
-        .corner_radius(CornerRadius::same(12))
-        .shadow(egui::Shadow {
-            offset: [0, 4],
-            blur: 32,
-            spread: 0,
-            color: egui::Color32::from_black_alpha(26),
-        });
-    // Dynamic Background: glass, corners 24. Apple Music Refine: its own
-    // glass, as its other menus (YouTube Music's grey box stood apart).
-    let menu = if theme::dynamic() {
-        crate::dynamic::dialog_frame()
-    } else if theme::apple_refine() {
-        crate::better_lyrics::apple_refine_dialog_frame()
+    // Ringed while its menu is open, and faintly under the pointer.
+    let open = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&response));
+    let ring = if open {
+        0.9
     } else {
-        menu
+        0.4 * theme::lit(ui, &response)
+    };
+    if ring > 0.0 {
+        ui.painter().circle_stroke(
+            rect.center(),
+            rect.width() / 2.0 + 3.0,
+            egui::Stroke::new(1.5, PALETTE.text.gamma_multiply(ring)),
+        );
+    }
+    // The same glass as the look's other menus: Dynamic Background's, with
+    // corners 24; Apple Music Refine's and Glassy Blur's, with 16.
+    let store_glass = theme::apple_refine() || theme::glassy_blur();
+    let menu = if store_glass {
+        crate::better_lyrics::apple_refine_dialog_frame()
+    } else if theme::dynamic() {
+        crate::dynamic::dialog_frame()
+    } else {
+        egui::Frame::new()
+            .fill(egui::Color32::from_rgb(0x28, 0x28, 0x28))
+            .stroke(egui::Stroke::new(1.0, egui::Color32::from_white_alpha(20)))
+            .corner_radius(CornerRadius::same(16))
     };
     egui::Popup::menu(&response)
         .frame(menu)
-        .width(300.0)
+        .width(ACCOUNT_WIDTH)
         .align(egui::RectAlign::BOTTOM_END)
-        .gap(8.0)
+        .gap(12.0)
         .show(|ui| {
-            if theme::dynamic() {
+            if store_glass {
+                crate::better_lyrics::apple_refine_menu_glass(ui);
+            } else if theme::dynamic() {
                 crate::dynamic::glass_behind(ui, crate::dynamic::RADIUS_PANEL_LG);
             }
-            if theme::apple_refine() {
-                crate::better_lyrics::apple_refine_dialog_glass(ui);
-            }
-            ui.set_width(300.0);
+            ui.set_width(ACCOUNT_WIDTH);
             ui.spacing_mut().item_spacing = Vec2::ZERO;
-            // The header: 16 around, the photo 40 and 16 after it, the name
-            // and handle (16, on 22 lines) beside it.
-            let lines = if handle.is_some() { 2.0 } else { 1.0 };
-            let height = (16.0 + 22.0 * lines + 16.0_f32).max(72.0);
-            let (top, _) = ui.allocate_exact_size(vec2(300.0, height), Sense::hover());
-            let picture = Rect::from_min_size(
-                pos2(top.left() + 16.0, top.center().y - 20.0),
-                Vec2::splat(40.0),
-            );
-            face(app, ui, picture, name, photo.as_deref());
-            let left = picture.right() + 16.0;
-            let room = top.right() - 16.0 - left;
-            let mut y = top.center().y - 11.0 * lines;
-            for words in std::iter::once(name.as_str()).chain(handle.as_deref()) {
-                theme::paint_line(
-                    ui,
-                    pos2(left, y + 1.6),
-                    words,
-                    theme::regular(16.0),
-                    PALETTE.text,
-                    room,
-                );
-                y += 22.0;
-            }
-            let (rule, _) = ui.allocate_exact_size(vec2(300.0, 1.0), Sense::hover());
-            ui.painter().hline(
-                rule.x_range(),
-                rule.center().y,
-                egui::Stroke::new(1.0, egui::Color32::from_white_alpha(51)),
-            );
-            let entry = |ui: &mut egui::Ui, icon: Icon, words: &str| -> egui::Response {
-                let (row, response) = ui.allocate_exact_size(vec2(300.0, 40.0), Sense::click());
-                response.widget_info(|| {
-                    egui::WidgetInfo::labeled(egui::WidgetType::Button, true, words)
-                });
-                if response.hovered() {
-                    theme::entry_fill(ui, row, egui::Color32::from_white_alpha(26));
-                    ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-                }
-                let mark = Rect::from_min_size(
-                    pos2(row.left() + 16.0, row.center().y - 9.0),
-                    Vec2::splat(18.0),
-                );
-                theme::paint_icon(ui, icon, mark, 18.0, PALETTE.text);
-                theme::paint_line(
-                    ui,
-                    pos2(row.left() + 50.0, row.center().y - 8.4),
-                    words,
-                    theme::regular(14.0),
-                    PALETTE.text,
-                    300.0 - 50.0 - 36.0,
-                );
-                response
-            };
+            account_header(app, ui, name, handle.as_deref(), photo.as_deref());
             // Only what YTFast does itself: the account's web pages (its
             // channel, memberships, Google's help and policies) are left
             // out, as this window opens no web pages.
-            ui.add_space(8.0);
             for (icon, words, route) in [
                 (Icon::History, "History", Route::History),
+                (Icon::Charts, "Your stats", Route::Stats),
                 (Icon::Settings, "Settings", Route::Settings),
             ] {
-                if entry(ui, icon, words).clicked() {
+                if account_entry(ui, icon, words, PALETTE.text).clicked() {
                     app.act(Action::Navigate(route));
                     ui.close();
                 }
             }
-            if !app.demo && entry(ui, Icon::LogOut, "Sign out").clicked() {
-                app.act(Action::SignOut);
-                ui.close();
+            if !app.demo {
+                account_rule(ui);
+                if account_entry(ui, Icon::LogOut, "Sign out", PALETTE.secondary).clicked() {
+                    app.act(Action::SignOut);
+                    ui.close();
+                }
             }
-            ui.add_space(8.0);
+            ui.add_space(ACCOUNT_EDGE);
         });
+}
+
+/// The account's menu's top: the photo 48, the name (16/500) and the handle
+/// (13) beside it, and a hairline.
+fn account_header(
+    app: &App,
+    ui: &mut egui::Ui,
+    name: &str,
+    handle: Option<&str>,
+    photo: Option<&str>,
+) {
+    let (top, _) = ui.allocate_exact_size(vec2(ACCOUNT_WIDTH, 80.0), Sense::hover());
+    let picture = Rect::from_center_size(
+        pos2(top.left() + ACCOUNT_EDGE + 12.0 + 24.0, top.center().y),
+        Vec2::splat(48.0),
+    );
+    face(app, ui, picture, name, photo);
+    let left = picture.right() + 14.0;
+    let room = top.right() - 20.0 - left;
+    let name_top = top.center().y - if handle.is_some() { 20.0 } else { 9.6 };
+    let font = theme::medium(16.0);
+    theme::paint_line(ui, pos2(left, name_top), name, font, PALETTE.text, room);
+    if let Some(handle) = handle {
+        let at = pos2(left, name_top + 23.0);
+        let font = theme::regular(13.0);
+        theme::paint_line(ui, at, handle, font, PALETTE.secondary, room);
+    }
+    account_rule(ui);
+}
+
+/// A hairline between the account's menu's parts, 4 clear either side.
+fn account_rule(ui: &mut egui::Ui) {
+    let (rule, _) = ui.allocate_exact_size(vec2(ACCOUNT_WIDTH, 9.0), Sense::hover());
+    ui.painter().hline(
+        rule.x_range().shrink(ACCOUNT_EDGE + 12.0),
+        rule.center().y,
+        egui::Stroke::new(1.0, egui::Color32::from_white_alpha(30)),
+    );
+}
+
+/// An entry of the account's menu.
+fn account_entry(
+    ui: &mut egui::Ui,
+    icon: Icon,
+    words: &str,
+    color: egui::Color32,
+) -> egui::Response {
+    let (row, response) =
+        ui.allocate_exact_size(vec2(ACCOUNT_WIDTH, ACCOUNT_ENTRY), Sense::click());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, words));
+    theme::pointing(ui, &response);
+    let pane = row.shrink2(vec2(ACCOUNT_EDGE, 0.0));
+    let lit = theme::lit(ui, &response).max(if response.has_focus() { 1.0 } else { 0.0 });
+    if lit > 0.0 {
+        ui.painter().rect_filled(
+            pane,
+            CornerRadius::same(12),
+            egui::Color32::from_white_alpha((28.0 * lit) as u8),
+        );
+    }
+    let mark = Rect::from_center_size(pos2(pane.left() + 22.0, row.center().y), Vec2::splat(20.0));
+    theme::paint_icon(ui, icon, mark, 20.0, color);
+    let left = mark.right() + 16.0;
+    theme::paint_line(
+        ui,
+        pos2(left, row.center().y - 9.0),
+        words,
+        theme::medium(15.0),
+        color,
+        pane.right() - 12.0 - left,
+    );
+    response
 }
 
 /// The account's photo in `rect`, round on `#909090`; the name's first

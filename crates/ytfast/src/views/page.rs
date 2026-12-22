@@ -11,6 +11,7 @@ use ytfast_core::read::{
 
 use crate::app::{Action, App, Dialog, Loadable, QueueMode};
 use crate::backend::Route;
+use crate::menus::{Entry, Items, Kind};
 use crate::theme::{self, Icon, PALETTE, Pill, Round};
 use crate::views::backdrop;
 use crate::views::widgets::{self, Row};
@@ -1624,13 +1625,7 @@ fn header_menu(
     playlist: Option<&str>,
     own: Option<&str>,
 ) {
-    theme::menu(ui);
-    let item = |ui: &mut egui::Ui, icon: Icon, text: &str, action: Action| {
-        if theme::menu_item(ui, icon, text).clicked() {
-            app.act(action);
-            ui.close();
-        }
-    };
+    let mut items = Items::default();
     let menu = header.menu();
     let count = page
         .sections
@@ -1638,8 +1633,8 @@ fn header_menu(
         .map(|s| songs(s).count())
         .sum::<usize>();
     if count > 1 {
-        item(
-            ui,
+        items.act(
+            Entry::ShufflePlay,
             Icon::Shuffle,
             "Shuffle play",
             Action::Shuffle {
@@ -1651,9 +1646,14 @@ fn header_menu(
     }
     // The account's own playlists and Liked Music.
     let findable = own.is_some() || playlist == Some("LM");
-    if findable && count > 0 && theme::menu_item(ui, Icon::Search, "Find in playlist").clicked() {
-        open_find(ui.ctx(), route);
-        ui.close();
+    if findable && count > 0 {
+        let route = route.clone();
+        items.window(
+            Entry::FindInPlaylist,
+            Icon::Search,
+            "Find in playlist",
+            move |ui| open_find(ui.ctx(), &route),
+        );
     }
     // YouTube's own mix of it, else one made from its ID as its card's.
     let mix = menu
@@ -1664,24 +1664,29 @@ fn header_menu(
             video_id: None,
             playlist_id: Some(mix),
         };
-        item(ui, Icon::Mix, "Start mix", Action::Play(mix, None));
+        items.act(
+            Entry::StartMix,
+            Icon::Mix,
+            "Start mix",
+            Action::Play(mix, None),
+        );
     }
     if let Some(id) = playlist {
-        item(
-            ui,
+        items.act(
+            Entry::PlayNext,
             Icon::PlayNext,
             "Play next",
             Action::QueuePlaylist(id.to_string(), QueueMode::Next),
         );
-        item(
-            ui,
+        items.act(
+            Entry::AddToQueue,
             Icon::AddToQueue,
             "Add to queue",
             Action::QueuePlaylist(id.to_string(), QueueMode::End),
         );
         if id != "LM" {
-            item(
-                ui,
+            items.act(
+                Entry::SaveToPlaylist,
                 Icon::SaveToPlaylist,
                 "Save to playlist",
                 Action::OpenDialog(Dialog::SaveToPlaylist {
@@ -1692,23 +1697,19 @@ fn header_menu(
         }
     }
     if let Some(artist) = menu.and_then(|m| m.artist.clone()) {
-        item(
-            ui,
+        items.act(
+            Entry::GoToArtist,
             Icon::Artist,
             "Go to artist",
             Action::Navigate(Route::browse(artist, None)),
         );
     }
     if let Some(id) = playlist.filter(|id| *id != "LM") {
-        widgets::share(
-            app,
-            ui,
-            format!("https://music.youtube.com/playlist?list={id}"),
-        );
+        items.share(format!("https://music.youtube.com/playlist?list={id}"));
     }
     if let Some(playlist_id) = own {
-        item(
-            ui,
+        items.act(
+            Entry::DeletePlaylist,
             Icon::Delete,
             "Delete playlist",
             Action::OpenDialog(Dialog::Delete {
@@ -1719,8 +1720,9 @@ fn header_menu(
     }
     // Pinned by the page's own ID, as its card is.
     if let (Some(pin), Some(key)) = (menu.and_then(|m| m.pin.as_ref()), page_key(route)) {
-        widgets::pin_item(app, ui, &key, pin);
+        widgets::pin_item(app, &mut items, &key, pin);
     }
+    items.show(app, ui, Kind::List);
 }
 
 // ---- Find in playlist ----
@@ -2132,42 +2134,38 @@ fn artist_header(
         "More actions",
     );
     theme::menu_popup(&more).show(|ui| {
-        if theme::dynamic() {
-            crate::dynamic::glass_behind(ui, crate::dynamic::RADIUS_PANEL_LG);
+        let mut items = Items::default();
+        if can_shuffle {
+            items.window(Entry::ShufflePlay, Icon::Shuffle, "Shuffle play", |ui| {
+                play_shuffle(app, ui);
+            });
         }
-        if can_shuffle && theme::menu_item(ui, Icon::Shuffle, "Shuffle play").clicked() {
-            play_shuffle(app, ui);
-            ui.close();
-        }
-        if can_mix && theme::menu_item(ui, Icon::Mix, "Start mix").clicked() {
-            play_mix(app);
-            ui.close();
+        if can_mix {
+            items.window(Entry::StartMix, Icon::Mix, "Start mix", |_| play_mix(app));
         }
         if let Some((channel, subscribed)) = &subscription {
-            let label = if *subscribed {
-                "Unsubscribe"
-            } else {
-                "Subscribe"
-            };
-            if theme::menu_item(ui, Icon::Subscribe, label).clicked() {
-                app.act(Action::ToggleSubscribe {
+            items.act(
+                Entry::Subscribe,
+                Icon::Subscribe,
+                if *subscribed {
+                    "Unsubscribe"
+                } else {
+                    "Subscribe"
+                },
+                Action::ToggleSubscribe {
                     channel_id: channel.clone(),
                     subscribe: !subscribed,
-                });
-                ui.close();
-            }
-            widgets::share(
-                app,
-                ui,
-                format!("https://music.youtube.com/channel/{channel}"),
+                },
             );
+            items.share(format!("https://music.youtube.com/channel/{channel}"));
         }
         // Pin to Listen again, as YouTube Music's ⋮ offers last.
         if let (Some(pin), Some(key)) =
             (header.menu().and_then(|m| m.pin.as_ref()), page_key(route))
         {
-            widgets::pin_item(app, ui, &key, pin);
+            widgets::pin_item(app, &mut items, &key, pin);
         }
+        items.show(app, ui, Kind::Artist);
     });
 }
 

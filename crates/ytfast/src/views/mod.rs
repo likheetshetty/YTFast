@@ -13,7 +13,7 @@ mod page;
 mod player_bar;
 mod queue_panel;
 mod selection_bar;
-mod settings;
+pub(crate) mod settings;
 mod sidebar;
 mod signin;
 mod stats;

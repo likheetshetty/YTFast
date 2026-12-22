@@ -21,6 +21,7 @@ mod import_theme;
 mod instance;
 mod login;
 mod lyrics;
+mod menus;
 mod motion;
 mod queue;
 mod radar_files;

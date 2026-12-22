@@ -1,29 +1,90 @@
-//! YTFast's settings, few and short (touched up at the owner's word, 11
-//! October 2026): the look, a few switches, the sound (crossfade and the
-//! equalizer), updates, the account, and where problems are noted.
-//! Every look puts each setting in the same place.
+//! YTFast's settings, few and short, in six tabs (the owner's word, 23
+//! December 2026: "revamp the settings"): the look; playing; the sound
+//! (crossfade and the equalizer); the menus' entries; YTFast on the
+//! computer, with its updates; and the account. Each tab is cards of rows, a
+//! row its words at the left and its control at the right. Every look puts
+//! each setting in the same place.
 
 use std::ops::RangeInclusive;
 
-use egui::{Align, Layout, Rect, Sense, UiBuilder, pos2, vec2};
+use egui::{Align, CornerRadius, Layout, Rect, Sense, Stroke, UiBuilder, Vec2, pos2, vec2};
 use ytfast_core::eq::{BANDS, Equalizer, PRESETS, RANGE_DB};
 
 use crate::app::{Action, App, Auth, Dialog, MOST_CROSSFADE, Setting};
-use crate::theme::{self, PALETTE, Theme};
+use crate::menus::{Change, Entry, Kind};
+use crate::theme::{self, Icon, PALETTE, Theme};
+
+/// How wide the settings may be.
+const MOST_WIDE: f32 = 760.0;
+/// The room inside a card, left and right of its rows.
+const PAD: f32 = 20.0;
+
+/// Settings' tabs.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+enum Tab {
+    #[default]
+    Appearance,
+    Playback,
+    Sound,
+    Menus,
+    System,
+    Account,
+}
+
+impl Tab {
+    const ALL: [Self; 6] = [
+        Self::Appearance,
+        Self::Playback,
+        Self::Sound,
+        Self::Menus,
+        Self::System,
+        Self::Account,
+    ];
+
+    fn words(self) -> &'static str {
+        match self {
+            Self::Appearance => "Appearance",
+            Self::Playback => "Playback",
+            Self::Sound => "Sound",
+            Self::Menus => "Menus",
+            Self::System => "System",
+            // (The button at the window's top is "Account".)
+            Self::Account => "Your account",
+        }
+    }
+}
+
+/// Where the window keeps the tab showing, and the kind of menu shown in
+/// Menus: how the page is looked at, not a setting.
+fn tab_id() -> egui::Id {
+    egui::Id::new("settings-tab")
+}
+
+fn kind_id() -> egui::Id {
+    egui::Id::new("settings-menus-kind")
+}
+
+/// Settings will open on its Menus tab, at `kind`.
+pub fn open_menus(ctx: &egui::Context, kind: Kind) {
+    ctx.data_mut(|d| {
+        d.insert_temp(tab_id(), Tab::Menus);
+        d.insert_temp(kind_id(), kind);
+    });
+}
 
 pub fn show(app: &App, ui: &mut egui::Ui) {
     let catalog = ui.id().with("theme-catalog");
     let browsing = ui.data(|d| d.get_temp::<bool>(catalog)).unwrap_or(false);
+    let tab = ui.data(|d| d.get_temp::<Tab>(tab_id())).unwrap_or_default();
     egui::ScrollArea::vertical()
-        .id_salt(("settings", browsing))
+        .id_salt(("settings", browsing, tab))
         .auto_shrink([false, false])
         .show(ui, |ui| {
             // One column in the middle of the page, as much room either
-            // side of it: at most 640 wide.
-            let most = 640.0;
+            // side of it: at most 760 wide.
             let full = ui.max_rect();
             // At least 24 clear of the menu and the window's edge.
-            let width = (full.width() - 48.0).clamp(0.0, most);
+            let width = (full.width() - 48.0).clamp(0.0, MOST_WIDE);
             let column = Rect::from_min_size(
                 pos2(full.center().x - width / 2.0, ui.cursor().top()),
                 vec2(width, full.height()),
@@ -37,186 +98,364 @@ pub fn show(app: &App, ui: &mut egui::Ui) {
                     if browsing {
                         store(app, ui, catalog);
                     } else {
-                        contents(app, ui, catalog);
+                        contents(app, ui, catalog, tab);
                     }
                 },
             );
         });
 }
 
-/// Everything Settings shows, from its title down: the look, playback,
-/// updates, the account and about, each a short section of one-line
-/// settings.
-fn contents(app: &App, ui: &mut egui::Ui, catalog: egui::Id) {
-    let (above, size, below) = (20.0, 30.0, 18.0);
-    ui.add_space(above);
-    theme::label(ui, "Settings", theme::bold(size), PALETTE.text);
-    ui.add_space(below);
-
-    ui.horizontal(|ui| {
-        heading(ui, "Appearance");
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if theme::pill_button(ui, "Browse themes", false).clicked() {
-                ui.data_mut(|d| d.insert_temp(catalog, true));
+/// Settings' title, its tabs, and the tab showing.
+fn contents(app: &App, ui: &mut egui::Ui, catalog: egui::Id, tab: Tab) {
+    ui.add_space(24.0);
+    theme::label(ui, "Settings", theme::bold(32.0), PALETTE.text);
+    ui.add_space(16.0);
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = Vec2::splat(8.0);
+        for which in Tab::ALL {
+            if theme::chip(ui, which.words(), which == tab, 36.0).clicked() {
+                ui.data_mut(|d| d.insert_temp(tab_id(), which));
             }
-        });
+        }
     });
-    if let Some(item) = app
-        .settings
-        .catalog_style
-        .as_deref()
-        .and_then(crate::catalog::find)
-    {
-        text(
-            ui,
-            &format!("{} details on {}", item.title, app.settings.theme.words().0),
-        );
+    ui.add_space(24.0);
+    match tab {
+        Tab::Appearance => appearance(app, ui, catalog),
+        Tab::Playback => playback(app, ui),
+        Tab::Sound => sound(app, ui),
+        Tab::Menus => menus(app, ui),
+        Tab::System => system(app, ui),
+        Tab::Account => account(app, ui),
     }
-    looks(app, ui);
-    importer(app, ui);
-
-    section(ui, "Playback");
-    switch(
-        app,
-        ui,
-        "Even out loudness",
-        "Loud songs play at the level YouTube Music plays them at.",
-        app.settings.even_loudness,
-        Setting::EvenLoudness,
-    );
-    switch(
-        app,
-        ui,
-        "Skip songs you dislike",
-        "Disliking the song playing moves on to the next, as YouTube Music does.",
-        app.settings.skip_disliked,
-        Setting::SkipDisliked,
-    );
-    switch(
-        app,
-        ui,
-        "Translate lyrics",
-        "Each line in English too, and in Latin letters for other scripts.",
-        app.settings.translate_lyrics,
-        Setting::TranslateLyrics,
-    );
-    if !crate::discord::APPLICATION_ID.is_empty() {
-        switch(
-            app,
-            ui,
-            "Discord status",
-            DISCORD_ABOUT,
-            app.settings.discord,
-            Setting::Discord,
-        );
-    }
-    switch(
-        app,
-        ui,
-        "Keep playing when closed",
-        KEEP_RUNNING_ABOUT[usize::from(cfg!(target_os = "macos"))],
-        app.settings.keep_running,
-        Setting::KeepRunning,
-    );
-    // Closing stops the music only with the switch above off.
-    if !app.settings.keep_running {
-        switch(
-            app,
-            ui,
-            "Ask before closing while a song plays",
-            "Closing YTFast while a song plays asks first.",
-            app.settings.confirm_close,
-            Setting::ConfirmClose,
-        );
-    }
-    switch(
-        app,
-        ui,
-        "Start with the computer",
-        OPEN_AT_LOGIN_ABOUT[usize::from(cfg!(target_os = "macos"))],
-        app.settings.open_at_login,
-        Setting::OpenAtLogin,
-    );
-
-    section(ui, "Sound");
-    crossfade(app, ui);
-    switch(
-        app,
-        ui,
-        "Equalizer",
-        EQUALIZER_ABOUT,
-        app.settings.equalizer.on,
-        Setting::Equalizer,
-    );
-    if app.settings.equalizer.on {
-        equalizer(app, ui);
-    }
-
-    section(ui, "Radar");
-    words_and_button(
-        app,
-        ui,
-        RADAR_ABOUT,
-        Some(("Forget", Action::OpenDialog(Dialog::ForgetListening))),
-    );
-
-    if !app.demo {
-        section(ui, "Updates");
-        updates(app, ui);
-    }
-
-    section(ui, "Account");
-    let signed_in = match &app.auth {
-        Auth::SignedIn { name, .. } => match app.settings.browser.as_deref() {
-            Some(browser) => format!("Signed in as {name} ({browser})."),
-            None => format!("Signed in as {name}."),
-        },
-        _ => "Not signed in.".to_string(),
-    };
-    let sign_out = (!app.demo).then_some(("Sign out", Action::SignOut));
-    words_and_button(app, ui, &signed_in, sign_out);
-
-    section(ui, "About");
-    words_and_button(app, ui, crate::app::VERSION, None);
-    words_and_button(
-        app,
-        ui,
-        LOG_WORDS,
-        Some(("Open the log's folder", Action::OpenLogFolder)),
-    );
     ui.add_space(40.0);
 }
 
-/// Where problems are noted, beside the button that opens its folder.
-const LOG_WORDS: &str = "Problems are noted in ytfast.log, free of passwords.";
-
-/// How wide the words beside a button may be: the column less room for
-/// the button.
-const WORDS_BESIDE_BUTTON: f32 = 640.0 - 200.0;
-
-/// The space before a section, and its heading.
-fn section(ui: &mut egui::Ui, text: &str) {
-    ui.add_space(18.0);
-    heading(ui, text);
-}
-
-/// A row of words (14, quieter) and at its right, when there is one, a
-/// button.
-fn words_and_button(app: &App, ui: &mut egui::Ui, words: &str, button: Option<(&str, Action)>) {
-    row(ui, |ui| {
-        ui.set_min_height(36.0);
-        ui.vertical(|ui| {
-            ui.set_max_width(WORDS_BESIDE_BUTTON.min(ui.available_width()));
-            text(ui, words);
-        });
-        if let Some((label, action)) = button {
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if theme::pill_button(ui, label, false).clicked() {
-                    app.act(action);
-                }
-            });
+fn appearance(app: &App, ui: &mut egui::Ui, catalog: egui::Id) {
+    looks(app, ui);
+    ui.add_space(16.0);
+    let worn = app.settings.theme;
+    card(ui, |ui| {
+        if matches!(worn, Theme::DynamicBackground | Theme::GlassyBlur) {
+            // Glassy Blur's moves on the player page only.
+            let about = if worn == Theme::GlassyBlur {
+                "On the player page, the song's colours drift while it plays."
+            } else {
+                "The song's colours drift slowly while it plays."
+            };
+            switch(
+                app,
+                ui,
+                "Moving background",
+                about,
+                app.settings.moving_background,
+                Setting::MovingBackground,
+            );
+        } else {
+            let about = format!("{}.", worn.words().1);
+            row(ui, "This look", &about, 0.0, Sense::hover(), |_| {});
         }
     });
+    card(ui, |ui| {
+        let details = app
+            .settings
+            .catalog_style
+            .as_deref()
+            .and_then(crate::catalog::find)
+            .map(|item| {
+                format!(
+                    "{} details on {}.",
+                    item.title,
+                    app.settings.theme.words().0
+                )
+            });
+        let about = details
+            .as_deref()
+            .unwrap_or("Looks and details from Better Lyrics' theme store.");
+        let mut browse = false;
+        button(ui, "More themes", about, "Browse themes", false, || {
+            browse = true;
+        });
+        if browse {
+            ui.data_mut(|d| d.insert_temp(catalog, true));
+        }
+        importer(app, ui);
+    });
+}
+
+fn playback(app: &App, ui: &mut egui::Ui) {
+    card(ui, |ui| {
+        switch(
+            app,
+            ui,
+            "Songs instead of music videos",
+            SONGS_FIRST_ABOUT,
+            app.settings.songs_first,
+            Setting::SongsFirst,
+        );
+        switch(
+            app,
+            ui,
+            "Skip songs you dislike",
+            "Disliking the song playing moves on to the next, as YouTube Music does.",
+            app.settings.skip_disliked,
+            Setting::SkipDisliked,
+        );
+        switch(
+            app,
+            ui,
+            "Translate lyrics",
+            "Each line in English too, and in Latin letters for other scripts.",
+            app.settings.translate_lyrics,
+            Setting::TranslateLyrics,
+        );
+    });
+}
+
+fn sound(app: &App, ui: &mut egui::Ui) {
+    card(ui, |ui| {
+        switch(
+            app,
+            ui,
+            "Even out loudness",
+            "Loud songs play at the level YouTube Music plays them at.",
+            app.settings.even_loudness,
+            Setting::EvenLoudness,
+        );
+        crossfade(app, ui);
+        switch(
+            app,
+            ui,
+            "Equalizer",
+            EQUALIZER_ABOUT,
+            app.settings.equalizer.on,
+            Setting::Equalizer,
+        );
+        if app.settings.equalizer.on {
+            equalizer(app, ui);
+        }
+    });
+}
+
+fn system(app: &App, ui: &mut egui::Ui) {
+    let here = usize::from(cfg!(target_os = "macos"));
+    card(ui, |ui| {
+        switch(
+            app,
+            ui,
+            "Keep playing when closed",
+            KEEP_RUNNING_ABOUT[here],
+            app.settings.keep_running,
+            Setting::KeepRunning,
+        );
+        // Closing stops the music only with the switch above off.
+        if !app.settings.keep_running {
+            switch(
+                app,
+                ui,
+                "Ask before closing while a song plays",
+                "Closing YTFast while a song plays asks first.",
+                app.settings.confirm_close,
+                Setting::ConfirmClose,
+            );
+        }
+        switch(
+            app,
+            ui,
+            "Start with the computer",
+            OPEN_AT_LOGIN_ABOUT[here],
+            app.settings.open_at_login,
+            Setting::OpenAtLogin,
+        );
+        if !crate::discord::APPLICATION_ID.is_empty() {
+            switch(
+                app,
+                ui,
+                "Discord status",
+                DISCORD_ABOUT,
+                app.settings.discord,
+                Setting::Discord,
+            );
+        }
+    });
+    if !app.demo {
+        card(ui, |ui| updates(app, ui));
+    }
+    card(ui, |ui| {
+        button(
+            ui,
+            crate::app::VERSION,
+            LOG_WORDS,
+            "Open the log's folder",
+            false,
+            || app.act(Action::OpenLogFolder),
+        );
+    });
+}
+
+fn account(app: &App, ui: &mut egui::Ui) {
+    card(ui, |ui| {
+        let (name, about) = match &app.auth {
+            Auth::SignedIn { name, .. } => (
+                name.as_str(),
+                match app.settings.browser.as_deref() {
+                    Some(browser) => format!("Signed in with {browser}."),
+                    None => "Signed in.".to_string(),
+                },
+            ),
+            _ => ("Not signed in", String::new()),
+        };
+        if app.demo {
+            row(ui, name, &about, 0.0, Sense::hover(), |_| {});
+        } else {
+            button(ui, name, &about, "Sign out", false, || {
+                app.act(Action::SignOut);
+            });
+        }
+        button(ui, "Radar", RADAR_ABOUT, "Forget", false, || {
+            app.act(Action::OpenDialog(Dialog::ForgetListening));
+        });
+    });
+}
+
+// ---- Cards and rows ----
+
+/// A card's corners: YouTube Music's own look's are its dialogs'.
+fn card_corners() -> CornerRadius {
+    CornerRadius::same(if theme::darkens_covers() { 12 } else { 16 })
+}
+
+/// Rows set together: a pane a shade lighter than the page.
+fn card(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
+    egui::Frame::new()
+        .fill(PALETTE.surface.gamma_multiply(0.7))
+        .corner_radius(card_corners())
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing = Vec2::ZERO;
+            add(ui);
+        });
+    ui.add_space(16.0);
+}
+
+/// The hairline over a card's row, none over its first.
+fn hairline(ui: &egui::Ui) {
+    if ui.min_rect().height() > 1.0 {
+        let across = ui.max_rect().x_range().shrink(PAD);
+        ui.painter().hline(
+            across,
+            ui.cursor().top(),
+            Stroke::new(1.0, egui::Color32::from_white_alpha(18)),
+        );
+    }
+}
+
+/// A row of a card: its title and, under it, what it does; at the right, in
+/// the `room` left there, its control. Its response, for a row that can be
+/// clicked whole.
+fn row(
+    ui: &mut egui::Ui,
+    title: &str,
+    about: &str,
+    room: f32,
+    sense: Sense,
+    control: impl FnOnce(&mut egui::Ui),
+) -> egui::Response {
+    hairline(ui);
+    let width = ui.available_width();
+    let words = (width - 2.0 * PAD - room).max(80.0);
+    let font = theme::regular(13.0);
+    let under = if about.is_empty() {
+        0.0
+    } else {
+        let lines = ui.fonts_mut(|f| {
+            f.layout(about.to_string(), font.clone(), PALETTE.secondary, words)
+                .rows
+                .len()
+        });
+        4.0 + 16.0 * lines as f32
+    };
+    let height = (14.0 + 20.0 + under + 14.0).max(64.0);
+    let (rect, response) = ui.allocate_exact_size(vec2(width, height), sense);
+    if sense.senses_click() {
+        theme::pointing(ui, &response);
+        let lit = theme::lit(ui, &response);
+        if lit > 0.0 {
+            ui.painter().rect_filled(
+                rect.shrink(4.0),
+                CornerRadius::same(card_corners().nw - 4),
+                egui::Color32::from_white_alpha((13.0 * lit) as u8),
+            );
+        }
+    }
+    let top = rect.center().y - (20.0 + under) / 2.0;
+    let place = Rect::from_min_size(pos2(rect.left() + PAD, top), vec2(words, 20.0 + under));
+    let mut beside = ui.new_child(
+        UiBuilder::new()
+            .max_rect(place)
+            .layout(Layout::top_down(Align::Min)),
+    );
+    beside.spacing_mut().item_spacing.y = 0.0;
+    theme::label(&mut beside, title, theme::medium(15.0), PALETTE.text);
+    if !about.is_empty() {
+        let place = Rect::from_min_max(pos2(place.left(), top + 24.0), place.max);
+        let mut beside = ui.new_child(
+            UiBuilder::new()
+                .max_rect(place)
+                .layout(Layout::top_down(Align::Min)),
+        );
+        beside.label(
+            egui::RichText::new(about)
+                .font(font)
+                .line_height(Some(16.0))
+                .color(PALETTE.secondary),
+        );
+    }
+    if room > 0.0 {
+        let place = Rect::from_min_max(
+            pos2(rect.right() - PAD - room, rect.top()),
+            pos2(rect.right() - PAD, rect.bottom()),
+        );
+        let mut right = ui.new_child(
+            UiBuilder::new()
+                .max_rect(place)
+                .layout(Layout::right_to_left(Align::Center)),
+        );
+        control(&mut right);
+    }
+    response
+}
+
+/// A row with a button at its right.
+fn button(
+    ui: &mut egui::Ui,
+    title: &str,
+    about: &str,
+    label: &str,
+    primary: bool,
+    pressed: impl FnOnce(),
+) {
+    let words = ui
+        .painter()
+        .layout_no_wrap(label.to_string(), theme::medium(14.0), PALETTE.text)
+        .size()
+        .x;
+    row(ui, title, about, words + 56.0, Sense::hover(), |ui| {
+        if theme::pill_button(ui, label, primary).clicked() {
+            pressed();
+        }
+    });
+}
+
+/// A row with an on/off switch, named for screen readers; a click anywhere
+/// on the row turns it.
+fn switch(app: &App, ui: &mut egui::Ui, title: &str, about: &str, on: bool, which: Setting) {
+    let mut turned = false;
+    let row = row(ui, title, about, 60.0, Sense::click(), |ui| {
+        turned = theme::toggle(ui, on, title).clicked();
+    });
+    if turned || row.clicked() {
+        app.act(Action::Toggle(which));
+    }
 }
 
 fn heading(ui: &mut egui::Ui, text: &str) {
@@ -232,32 +471,271 @@ fn text(ui: &mut egui::Ui, text: &str) {
     );
 }
 
-/// A setting's row. Returns its rectangle.
-fn row(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) -> egui::Rect {
-    let rect = ui.horizontal(add).response.rect;
+// ---- Menus ----
+
+/// What the Menus tab is for. (No "⋮" in it: SF Pro has none, and it showed
+/// as an empty box.)
+const MENUS_ABOUT: &str = "What the three dots and a right-click offer. Drag an entry to its place, and switch off what you never use.";
+
+/// How high an entry is in the menus' list.
+const ENTRY: f32 = 52.0;
+
+/// The menus' entries: the kinds of menu, and the one chosen as a list as
+/// it shows: an entry dragged to its place (or moved with the arrow keys),
+/// its switch off to leave it out.
+fn menus(app: &App, ui: &mut egui::Ui) {
+    let kind = ui
+        .data(|d| d.get_temp::<Kind>(kind_id()))
+        .unwrap_or_default();
+    let layout = app.settings.menus.of(kind);
+    text(ui, MENUS_ABOUT);
     ui.add_space(12.0);
-    rect
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 8.0;
+        for which in Kind::ALL {
+            if theme::chip(ui, which.words(), which == kind, 32.0).clicked() {
+                ui.data_mut(|d| d.insert_temp(kind_id(), which));
+            }
+        }
+        if layout.changed(kind) {
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if theme::pill_button(ui, "Reset", false).clicked() {
+                    app.act(Action::ArrangeMenu(kind, Change::Reset));
+                }
+            });
+        }
+    });
+    ui.add_space(12.0);
+    let order = layout.order(kind);
+    card(ui, |ui| {
+        let (area, _) = ui.allocate_exact_size(
+            vec2(ui.available_width(), ENTRY * order.len() as f32 + 8.0),
+            Sense::hover(),
+        );
+        entries(app, ui, area.shrink2(vec2(0.0, 4.0)), kind, &order);
+    });
 }
 
-/// A row with a title, an explanation, and an on/off switch.
-fn switch(app: &App, ui: &mut egui::Ui, title: &str, about: &str, on: bool, which: Setting) {
-    row(ui, |ui| {
-        ui.vertical(|ui| {
-            ui.set_max_width((ui.available_width() - 70.0).max(0.0));
-            theme::label(ui, title, theme::medium(15.5), PALETTE.text);
-            ui.label(
-                egui::RichText::new(about)
-                    .font(theme::regular(13.0))
-                    .color(PALETTE.secondary),
-            );
-        });
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            // YouTube Music's switch, named for screen readers.
-            if theme::toggle(ui, on, title).clicked() {
-                app.act(Action::Toggle(which));
+/// The entry being dragged, and where in its row it was taken hold of.
+#[derive(Clone, Copy)]
+struct Held {
+    entry: Entry,
+    grip: f32,
+}
+
+fn entries(app: &App, ui: &mut egui::Ui, area: Rect, kind: Kind, order: &[Entry]) {
+    let id = ui.id().with(("menu-entries", kind));
+    let mut held: Option<Held> = ui.data(|d| d.get_temp(id));
+    let pointer = ui.input(|i| i.pointer.interact_pos().or(i.pointer.hover_pos()));
+    if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+        held = None;
+    }
+    // Where the entry held would land: the list shows it there already, the
+    // others making room.
+    let mut shown = order.to_vec();
+    let mut lands = None;
+    if let (Some(held), Some(pointer)) = (held, pointer)
+        && let Some(from) = order.iter().position(|e| *e == held.entry)
+    {
+        let at = ((pointer.y - held.grip - area.top()) / ENTRY).round();
+        let to = at.clamp(0.0, (order.len() - 1) as f32) as usize;
+        shown.remove(from);
+        shown.insert(to, held.entry);
+        lands = Some((from, to));
+    }
+    // The one held is drawn last, over the others.
+    let mut drawn: Vec<(usize, Entry)> = shown.iter().copied().enumerate().collect();
+    drawn.sort_by_key(|(_, entry)| held.is_some_and(|h| h.entry == *entry));
+    for (index, entry) in drawn {
+        let top = area.top() + ENTRY * index as f32;
+        let carried = held.filter(|h| h.entry == entry).zip(pointer);
+        // Measured from the list's top, so that scrolling moves nothing.
+        let settled = |ui: &egui::Ui| {
+            let spring = id.with(("place", entry));
+            if crate::motion::on() {
+                area.top()
+                    + crate::motion::spring_points(
+                        ui.ctx(),
+                        spring,
+                        top - area.top(),
+                        crate::motion::Spring::SNAPPY,
+                    )
+            } else {
+                top
             }
-        });
+        };
+        let y = match carried {
+            Some((held, pointer)) => {
+                let y = (pointer.y - held.grip).clamp(area.top(), area.bottom() - ENTRY);
+                crate::motion::put(ui.ctx(), id.with(("place", entry)), y - area.top());
+                y
+            }
+            None => settled(ui),
+        };
+        let row = Rect::from_min_size(pos2(area.left(), y), vec2(area.width(), ENTRY));
+        if let Some(now) = menu_entry(app, ui, id, row, kind, entry, carried.is_some()) {
+            if now.drag_started()
+                && let Some(at) = pointer
+            {
+                held = Some(Held {
+                    entry,
+                    grip: at.y - row.top(),
+                });
+            }
+            // The arrow keys move the entry the keyboard is on.
+            if now.has_focus() {
+                ui.memory_mut(|m| {
+                    m.set_focus_lock_filter(
+                        now.id,
+                        egui::EventFilter {
+                            vertical_arrows: true,
+                            ..Default::default()
+                        },
+                    );
+                });
+                let (up, down) = ui.input(|i| {
+                    (
+                        i.key_pressed(egui::Key::ArrowUp),
+                        i.key_pressed(egui::Key::ArrowDown),
+                    )
+                });
+                let to = match (up, down) {
+                    (true, false) => index.checked_sub(1),
+                    (false, true) => Some(index + 1).filter(|to| *to < order.len()),
+                    _ => None,
+                };
+                if let Some(to) = to {
+                    app.act(Action::ArrangeMenu(kind, Change::Move(entry, to)));
+                }
+            }
+        }
+    }
+    if let Some(now) = held {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+        // Near the page's top or foot, it scrolls that way.
+        let view = ui.clip_rect();
+        let speed = match pointer {
+            Some(at) if at.y < view.top() + 56.0 => 8.0,
+            Some(at) if at.y > view.bottom() - 56.0 => -8.0,
+            _ => 0.0,
+        };
+        if speed != 0.0 {
+            ui.scroll_with_delta(vec2(0.0, speed));
+            ui.ctx().request_repaint();
+        }
+        // Let go: it stays there.
+        if ui.input(|i| !i.pointer.primary_down()) {
+            if let Some((from, to)) = lands
+                && from != to
+            {
+                app.act(Action::ArrangeMenu(kind, Change::Move(now.entry, to)));
+            }
+            held = None;
+        }
+    }
+    ui.data_mut(|d| match held {
+        Some(held) => {
+            d.insert_temp(id, held);
+        }
+        None => d.remove::<Held>(id),
     });
+}
+
+/// One entry of the menus' list in `row`: a grip, its icon and words as in
+/// the menu, where it shows when not everywhere, and its switch. `None` out
+/// of sight.
+fn menu_entry(
+    app: &App,
+    ui: &mut egui::Ui,
+    list: egui::Id,
+    row: Rect,
+    kind: Kind,
+    entry: Entry,
+    carried: bool,
+) -> Option<egui::Response> {
+    if !ui.is_rect_visible(row) {
+        return None;
+    }
+    let (icon, words, place) = entry.words();
+    let on = app.settings.menus.of(kind).shows(entry);
+    let response = ui.interact(row, list.with(entry), Sense::click_and_drag());
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("Move {words}"))
+    });
+    if response.hovered() && !carried {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
+    }
+    let pane = row.shrink2(vec2(6.0, 1.0));
+    let corners = CornerRadius::same(card_corners().nw - 5);
+    if carried {
+        // In hand: a pane of its own over the others.
+        if theme::dynamic() {
+            crate::dynamic::glass(ui.painter(), pane, corners);
+        } else if theme::apple_refine() {
+            crate::better_lyrics::apple_refine_solid(ui.painter(), pane, corners);
+        } else {
+            ui.painter().rect_filled(pane, corners, PALETTE.menu);
+        }
+        ui.painter()
+            .rect_filled(pane, corners, PALETTE.surface_hover);
+    } else {
+        let lit = theme::lit(ui, &response);
+        if lit > 0.0 {
+            ui.painter().rect_filled(
+                pane,
+                corners,
+                egui::Color32::from_white_alpha((13.0 * lit) as u8),
+            );
+        }
+    }
+    if response.has_focus() {
+        theme::focus_ring(ui, pane, corners);
+    }
+    let strength = if on { 1.0 } else { 0.45 };
+    // The grip: two columns of three dots.
+    for column in 0..2 {
+        for line in 0..3 {
+            let at = pos2(
+                row.left() + PAD + 2.0 + 6.0 * column as f32,
+                row.center().y + 6.0 * (line as f32 - 1.0),
+            );
+            ui.painter().circle_filled(at, 1.4, PALETTE.dim);
+        }
+    }
+    let mark = Rect::from_center_size(
+        pos2(row.left() + PAD + 36.0, row.center().y),
+        Vec2::splat(20.0),
+    );
+    theme::paint_icon(ui, icon, mark, 20.0, PALETTE.text.gamma_multiply(strength));
+    let left = mark.right() + 14.0;
+    let right = row.right() - PAD - 36.0 - 16.0;
+    let size = theme::paint_line(
+        ui,
+        pos2(left, row.center().y - 9.0),
+        words,
+        theme::medium(15.0),
+        PALETTE.text.gamma_multiply(strength),
+        right - left,
+    );
+    if !place.is_empty() && right - left > size.x + 120.0 {
+        theme::paint_line(
+            ui,
+            pos2(left + size.x + 12.0, row.center().y - 7.6),
+            place,
+            theme::regular(13.0),
+            PALETTE.secondary.gamma_multiply(strength),
+            right - left - size.x - 12.0,
+        );
+    }
+    let spot = Rect::from_center_size(
+        pos2(row.right() - PAD - 18.0, row.center().y),
+        vec2(36.0, 20.0),
+    );
+    let mut switch = ui.new_child(UiBuilder::new().max_rect(spot).id_salt(("shown", entry)));
+    if theme::toggle(&mut switch, on, &format!("Show {words}")).clicked() {
+        app.act(Action::ArrangeMenu(kind, Change::Show(entry, !on)));
+    }
+    Some(response)
 }
 
 fn store(app: &App, ui: &mut egui::Ui, id: egui::Id) {
@@ -357,18 +835,15 @@ fn importer(app: &App, ui: &mut egui::Ui) {
     let busy = id.with("busy");
     let mut open = ui.data(|d| d.get_temp::<bool>(id)).unwrap_or_default();
     if let Some(style) = app.settings.imported_style {
-        row(ui, |ui| {
-            ui.vertical(|ui| {
-                ui.set_max_width((ui.available_width() - 60.).max(0.));
-                theme::label(ui, "Use imported style", theme::medium(15.5), PALETTE.text);
-                text(ui, &style.summary());
-            });
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if theme::toggle(ui, app.settings.use_import, "Use imported style").clicked() {
-                    app.act(Action::UseImport(!app.settings.use_import));
-                }
-            });
+        let on = app.settings.use_import;
+        let mut turned = false;
+        let title = "Use imported style";
+        let row = row(ui, title, &style.summary(), 60.0, Sense::click(), |ui| {
+            turned = theme::toggle(ui, on, title).clicked();
         });
+        if turned || row.clicked() {
+            app.act(Action::UseImport(!on));
+        }
     }
     let mut loading = ui.data(|d| d.get_temp::<bool>(busy)).unwrap_or_default();
     if !loading
@@ -415,11 +890,23 @@ fn importer(app: &App, ui: &mut egui::Ui) {
             ctx.request_repaint();
         });
     }
-    let opening = !open && theme::pill_button(ui, "Import theme", false).clicked();
+    let mut opening = false;
+    let about = "Drop a theme's .rics or .css file here, or paste its words.";
+    button(ui, "Your own theme", about, "Import theme", false, || {
+        opening = !open;
+    });
     if opening {
         open = true;
     }
     if open {
+        let inside = egui::Margin {
+            left: PAD as i8,
+            right: PAD as i8,
+            top: 0,
+            bottom: 16,
+        };
+        egui::Frame::new().inner_margin(inside).show(ui, |ui| {
+        ui.spacing_mut().item_spacing = vec2(8.0, 10.0);
         text(
             ui,
             "Drop a .rics or .css file here or paste its contents below. Supported values override the current look. Layout rules and external files are ignored.",
@@ -496,175 +983,168 @@ fn importer(app: &App, ui: &mut egui::Ui) {
                 d.remove::<Result>(pending);
             }
         });
+        });
     }
     ui.data_mut(|d| d.insert_temp(id, open));
 }
 
-/// A small sample of the player on each surface. Artwork colours here
-/// are illustrative so a paused or empty queue still shows the choices.
+/// How many looks stand beside each other in `width`, and how wide each is.
+fn look_columns(width: f32) -> (usize, f32) {
+    let columns = if width >= 680.0 {
+        4
+    } else if width >= 480.0 {
+        3
+    } else {
+        2
+    };
+    (
+        columns,
+        (width - LOOK_GAP * (columns - 1) as f32) / columns as f32,
+    )
+}
+
+/// The space between two looks.
+const LOOK_GAP: f32 = 12.0;
+
+/// The looks, each a small picture of the window wearing it, its name
+/// under; the one worn ringed and ticked.
+fn looks(app: &App, ui: &mut egui::Ui) {
+    let worn = (!app.settings.use_import && app.settings.catalog_style.is_none())
+        .then_some(app.settings.theme);
+    let (columns, width) = look_columns(ui.available_width());
+    ui.spacing_mut().item_spacing = Vec2::splat(LOOK_GAP);
+    for looks in Theme::OFFERED.chunks(columns) {
+        ui.horizontal(|ui| {
+            for &choice in looks {
+                let picked = worn == Some(choice);
+                if look_button(ui, choice, picked, width).clicked() && !picked {
+                    app.act(Action::SetTheme(choice));
+                }
+            }
+        });
+    }
+}
+
+/// The colours of a look's small picture: the page (and a second colour
+/// that washes over it, in the looks that take the cover's), the bars, and
+/// what is lit.
+fn look_colours(choice: Theme) -> (u32, Option<u32>, u32, u32) {
+    match choice {
+        Theme::YouTubeMusic => (0x030303, None, 0x212121, 0xff0033),
+        Theme::Premium => (0x121215, None, 0x1c1c20, 0xfa2d48),
+        Theme::DynamicBackground => (0x6b3f74, Some(0x2f5d84), 0x7f5a87, 0xffffff),
+        Theme::AppleMusicRefine => (0x4a2030, Some(0x23264a), 0x5c3444, 0xfa2d48),
+        Theme::GlassyBlur => (0x3e3a78, Some(0x7a4a86), 0x5a5690, 0xffffff),
+        Theme::BetterYtm => (0x101418, Some(0x24424a), 0x1c2226, 0xffffff),
+        Theme::Spotifont => (0x121212, Some(0x26332a), 0x212121, 0xff0033),
+        Theme::Lucid => (0x181a22, Some(0x2c3050), 0x262934, 0x999bb2),
+        Theme::Darky => (0x030303, None, 0x121212, 0xffffff),
+    }
+}
+
 fn look_button(ui: &mut egui::Ui, choice: Theme, selected: bool, width: f32) -> egui::Response {
     use egui::Color32 as Color;
     let name = choice.words().0;
-    let (rect, response) = ui.allocate_exact_size(vec2(width, 54.0), Sense::click());
+    let picture_high = (width * 0.58).round();
+    let (rect, response) = ui.allocate_exact_size(vec2(width, picture_high + 32.0), Sense::click());
     response
         .widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Button, true, selected, name));
     theme::pointing(ui, &response);
+    let rgb = |v: u32| Color::from_rgb((v >> 16) as u8, (v >> 8) as u8, v as u8);
+    let (page, wash, bars, lit) = look_colours(choice);
+    let picture = Rect::from_min_size(rect.min, vec2(width, picture_high));
+    let corners = CornerRadius::same(12);
     let painter = ui.painter();
-    let fill = crate::dynamic::lerp(
-        PALETTE.surface,
-        PALETTE.surface_hover,
-        theme::lit(ui, &response),
-    );
-    painter.rect_filled(rect, 12, fill);
-    if selected {
-        painter.rect_stroke(
-            rect,
-            12,
-            egui::Stroke::new(1.5, PALETTE.text),
-            egui::StrokeKind::Inside,
+    painter.rect_filled(picture, corners, rgb(page));
+    if let Some(wash) = wash {
+        // A soft cloud of the second colour toward the lower right.
+        let cloud = Rect::from_min_max(
+            picture.lerp_inside(vec2(0.55, 0.45)),
+            picture.lerp_inside(vec2(0.95, 0.92)),
         );
+        painter
+            .with_clip_rect(picture.shrink(1.0).intersect(ui.clip_rect()))
+            .add(
+                egui::epaint::RectShape::filled(cloud, CornerRadius::same(20), rgb(wash))
+                    .with_blur_width(width * 0.35),
+            );
+    }
+    let (w, h) = (picture.width(), picture.height());
+    let bar = |x: f32, y: f32, across: f32, down: f32, round: u8, color: Color| {
+        painter.rect_filled(
+            Rect::from_min_size(picture.min + vec2(x * w, y * h), vec2(across * w, down * h)),
+            CornerRadius::same(round),
+            color,
+        );
+    };
+    // The menu's entries, the first lit; the page's title and covers; the
+    // player bar.
+    let faint = Color::from_white_alpha(70);
+    for line in 0..4 {
+        let color = if line == 0 { Color::WHITE } else { faint };
+        bar(0.06, 0.14 + 0.12 * line as f32, 0.13, 0.035, 2, color);
+    }
+    bar(0.29, 0.12, 0.26, 0.07, 3, Color::WHITE);
+    for cover in 0..3 {
+        let x = 0.29 + 0.22 * cover as f32;
+        bar(x, 0.28, 0.19, 0.19 * w / h, 5, Color::from_white_alpha(90));
+        bar(x, 0.28 + 0.19 * w / h + 0.05, 0.12, 0.03, 1, faint);
+    }
+    painter.rect_filled(
+        Rect::from_min_max(
+            pos2(picture.left(), picture.bottom() - 0.17 * h),
+            picture.max,
+        ),
+        CornerRadius {
+            nw: 0,
+            ne: 0,
+            sw: 12,
+            se: 12,
+        },
+        rgb(bars),
+    );
+    bar(0.0, 0.825, 0.38, 0.018, 0, rgb(lit));
+    bar(0.45, 0.9, 0.2, 0.03, 1, Color::WHITE);
+    // Its edge: a hairline, more under the pointer, white once worn.
+    let hover = theme::lit(ui, &response);
+    let edge = if selected {
+        Stroke::new(2.0, PALETTE.text)
+    } else {
+        Stroke::new(1.0, Color::from_white_alpha((26.0 + 77.0 * hover) as u8))
+    };
+    painter.rect_stroke(picture, corners, edge, egui::StrokeKind::Inside);
+    if selected {
+        let tick = picture.right_top() + vec2(-18.0, 18.0);
+        painter.circle_filled(tick, 10.0, PALETTE.text);
+        let spot = Rect::from_center_size(tick, Vec2::splat(14.0));
+        theme::paint_icon(ui, Icon::Check, spot, 14.0, PALETTE.ink);
     }
     if response.has_focus() {
-        theme::focus_ring(ui, rect.expand(3.0), egui::CornerRadius::same(14));
+        theme::focus_ring(ui, picture.expand(3.0), CornerRadius::same(14));
     }
-    let (base, art, progress) = match choice {
-        Theme::YouTubeMusic => (0x212121, 0xbcbcbc, 0xff0033),
-        Theme::Premium => (0x121215, 0xff9176, 0xfa2d48),
-        Theme::DynamicBackground => (0x254957, 0x65cebd, 0xffffff),
-        Theme::AppleMusicRefine => (0x582e46, 0xf58996, 0xffffff),
-        Theme::GlassyBlur => (0x473d74, 0xbcaaff, 0xffffff),
-        Theme::BetterYtm => (0x101010, 0xbcbcbc, 0xffffff),
-        Theme::Spotifont => (0x212121, 0xbcbcbc, 0xff0033),
-        Theme::Lucid => (0x242730, 0x999bb2, 0xffffff),
-        Theme::Darky => (0x030303, 0x777777, 0xffffff),
+    let color = if selected {
+        PALETTE.text
+    } else {
+        PALETTE.secondary
     };
-    let rgb = |v: u32| Color::from_rgb((v >> 16) as u8, (v >> 8) as u8, v as u8);
-    let sample = Rect::from_min_size(rect.min + vec2(9.0, 9.0), vec2(36.0, 36.0));
-    painter.rect_filled(sample, 8, rgb(base));
-    painter.rect_stroke(
-        sample,
-        8,
-        egui::Stroke::new(1.0, Color::from_white_alpha(40)),
-        egui::StrokeKind::Inside,
-    );
-    let bar = |x, y, w, h, r, c| {
-        painter.rect_filled(
-            Rect::from_min_size(sample.min + vec2(x, y), vec2(w, h)),
-            r,
-            c,
-        );
-    };
-    bar(6., 6., 14., 14., 4u8, rgb(art));
-    bar(23., 9., 8., 2., 1, Color::WHITE);
-    bar(23., 14., 6., 2., 1, Color::from_white_alpha(140));
-    bar(6., 26., 24., 2., 1, Color::from_white_alpha(90));
-    bar(6., 26., 14., 2., 1, rgb(progress));
-    painter.text(
-        pos2(rect.left() + 55., rect.center().y),
-        egui::Align2::LEFT_CENTER,
+    theme::paint_line(
+        ui,
+        pos2(rect.left() + 2.0, picture.bottom() + 9.0),
         name,
-        theme::medium(14.),
-        PALETTE.text,
+        theme::medium(LOOK_NAME),
+        color,
+        width - 4.0,
     );
-    if selected {
-        let check =
-            Rect::from_center_size(pos2(rect.right() - 18., rect.center().y), vec2(18., 18.));
-        theme::paint_icon(ui, theme::Icon::Check, check, 18., PALETTE.text);
-    }
     response
 }
 
-/// Reserve space for the check even in the widest font. The first
-/// three names differ considerably in length.
-fn look_columns(width: f32) -> usize {
-    if width >= 632.0 {
-        3
-    } else if width >= 504.0 {
-        2
-    } else {
-        1
-    }
-}
+/// How big a look's name is.
+const LOOK_NAME: f32 = 14.0;
 
-fn look_width(available: f32, count: usize, index: usize) -> f32 {
-    let equal = (available + 8.0) / count as f32 - 8.0;
-    if count == 3 {
-        equal + [-6.0, 40.0, -34.0][index]
-    } else {
-        equal
-    }
-}
-
-fn looks(app: &App, ui: &mut egui::Ui) {
-    let worn = app.settings.theme;
-    row(ui, |ui| {
-        ui.vertical(|ui| {
-            let available = ui.available_width();
-            let columns = look_columns(available);
-            for (row, looks) in Theme::OFFERED.chunks(columns).enumerate() {
-                if row > 0 {
-                    ui.add_space(8.0);
-                }
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 8.0;
-                    for (index, &choice) in looks.iter().enumerate() {
-                        let width = look_width(available, looks.len(), index);
-                        if look_button(
-                            ui,
-                            choice,
-                            choice == worn
-                                && !app.settings.use_import
-                                && app.settings.catalog_style.is_none(),
-                            width,
-                        )
-                        .clicked()
-                            && (choice != worn
-                                || app.settings.use_import
-                                || app.settings.catalog_style.is_some())
-                        {
-                            app.act(Action::SetTheme(choice));
-                        }
-                    }
-                });
-            }
-            ui.add_space(12.0);
-            let (line, _) = ui
-                .allocate_exact_size(egui::vec2(ui.available_width(), 36.0), egui::Sense::hover());
-            let mut line_ui = ui.new_child(
-                UiBuilder::new()
-                    .max_rect(line)
-                    .layout(Layout::left_to_right(Align::Center)),
-            );
-            if matches!(worn, Theme::DynamicBackground | Theme::GlassyBlur) {
-                // Glassy Blur's moves on the player page only.
-                let about = if worn == Theme::GlassyBlur {
-                    "On the player page, the song's colours drift while it plays."
-                } else {
-                    "The song's colours drift slowly while it plays."
-                };
-                line_ui.vertical(|ui| {
-                    theme::label(ui, "Moving background", theme::medium(15.5), PALETTE.text);
-                    ui.label(
-                        egui::RichText::new(about)
-                            .font(theme::regular(13.0))
-                            .color(PALETTE.secondary),
-                    );
-                });
-                line_ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if theme::toggle(ui, app.settings.moving_background, "Moving background")
-                        .clicked()
-                    {
-                        app.act(Action::Toggle(Setting::MovingBackground));
-                    }
-                });
-            } else {
-                let (_, about) = worn.words();
-                text(&mut line_ui, &format!("{about}."));
-            }
-        });
-    });
-}
-
+/// Where problems are noted, beside the button that opens its folder.
+const LOG_WORDS: &str = "Problems are noted in ytfast.log, free of passwords.";
+/// What playing songs instead of videos does.
+const SONGS_FIRST_ABOUT: &str = "Plays the song itself where a list or a mix has its video.";
 /// What Radar learns from, beside its Forget button.
 const RADAR_ABOUT: &str = "Radar learns from what you play on all your devices.";
 /// What the Discord status does.
@@ -680,17 +1160,14 @@ const CROSSFADE_ROOM: f32 = 230.0;
 /// it lasts (Off, or seconds) and its slider, 0 to 12 seconds.
 fn crossfade(app: &App, ui: &mut egui::Ui) {
     let seconds = app.settings.crossfade.min(MOST_CROSSFADE);
-    row(ui, |ui| {
-        ui.vertical(|ui| {
-            ui.set_max_width((ui.available_width() - CROSSFADE_ROOM).max(0.0));
-            theme::label(ui, "Crossfade", theme::medium(15.5), PALETTE.text);
-            ui.label(
-                egui::RichText::new(CROSSFADE_ABOUT)
-                    .font(theme::regular(13.0))
-                    .color(PALETTE.secondary),
-            );
-        });
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+    let room = CROSSFADE_ROOM;
+    row(
+        ui,
+        "Crossfade",
+        CROSSFADE_ABOUT,
+        room,
+        Sense::hover(),
+        |ui| {
             let (spot, _) = ui.allocate_exact_size(vec2(160.0, 28.0), Sense::hover());
             let range = 0.0..=f32::from(MOST_CROSSFADE);
             let id = ui.id().with("crossfade");
@@ -711,8 +1188,8 @@ fn crossfade(app: &App, ui: &mut egui::Ui) {
                 theme::regular(14.0),
                 PALETTE.secondary,
             );
-        });
-    });
+        },
+    );
 }
 
 /// The equalizer, once on: its presets, and its ten bands as sliders
@@ -720,8 +1197,9 @@ fn crossfade(app: &App, ui: &mut egui::Ui) {
 /// its frequency under it.
 fn equalizer(app: &App, ui: &mut egui::Ui) {
     let settings = app.settings.equalizer;
-    row(ui, |ui| {
-        ui.vertical(|ui| {
+    egui::Frame::new()
+        .inner_margin(egui::Margin::symmetric(PAD as i8, 12))
+        .show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.set_min_height(36.0);
                 text(ui, "Preset");
@@ -782,7 +1260,6 @@ fn equalizer(app: &App, ui: &mut egui::Ui) {
                 }
             }
         });
-    });
 }
 
 /// A band's gain as it shows: "0", "+3", "−6".
@@ -955,7 +1432,7 @@ fn updates(app: &App, ui: &mut egui::Ui) {
     };
     let current = env!("CARGO_PKG_VERSION");
     let check = Some(("Check for updates", false, Action::CheckForUpdates));
-    let (words, button) = match updates.state() {
+    let (words, offer) = match updates.state() {
         State::Idle => (format!("This is YTFast {current}."), check),
         State::Checking => ("Looking for a new version...".to_string(), None),
         State::UpToDate => (format!("YTFast {current} is the newest version."), check),
@@ -985,39 +1462,33 @@ fn updates(app: &App, ui: &mut egui::Ui) {
         State::Restarting => ("Restarting...".to_string(), None),
         State::Failed(message) => (message, check),
     };
-    row(ui, |ui| {
-        ui.set_min_height(36.0);
-        ui.vertical(|ui| {
-            ui.set_max_width((ui.available_width() - 200.0).max(0.0));
-            text(ui, &words);
-        });
-        if let Some((label, primary, action)) = button {
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if theme::pill_button(ui, label, primary).clicked() {
-                    app.act(action);
-                }
-            });
+    match offer {
+        Some((label, primary, action)) => {
+            button(ui, "YTFast", &words, label, primary, || app.act(action));
         }
-    });
+        None => {
+            row(ui, "YTFast", &words, 0.0, Sense::hover(), |_| {});
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    /// The looks fill the column, and each one's name fits under its
+    /// picture.
     #[test]
-    fn theme_picker_leaves_room_for_the_selection_mark() {
-        for available in [320., 503., 504., 631., 632., 640.] {
-            for row in Theme::OFFERED.chunks(look_columns(available)) {
-                let mut used = 8. * (row.len() - 1) as f32;
-                for (i, choice) in row.iter().enumerate() {
-                    let width = look_width(available, row.len(), i);
-                    used += width;
-                    for inter in [false, true] {
-                        assert_eq!(lines(choice.words().0, 14., width - 88., inter, 1.5), 1);
-                    }
+    fn every_looks_name_fits_under_its_picture() {
+        for available in [400., 479., 480., 679., 680., 760.] {
+            let (columns, width) = look_columns(available);
+            let used = columns as f32 * width + LOOK_GAP * (columns - 1) as f32;
+            assert!((available - used).abs() < 0.01);
+            for choice in Theme::OFFERED {
+                for inter in [false, true] {
+                    let name = choice.words().0;
+                    assert_eq!(lines(name, LOOK_NAME, width - 4., inter, 1.5), 1, "{name}");
                 }
-                assert!((available - used).abs() < 0.01);
             }
         }
     }
@@ -1062,13 +1533,17 @@ mod tests {
             .iter()
             .chain(&KEEP_RUNNING_ABOUT)
             .chain(&OPEN_AT_LOGIN_ABOUT)
-            .chain([&EQUALIZER_ABOUT, &DISCORD_ABOUT])
+            .chain([&EQUALIZER_ABOUT, &DISCORD_ABOUT, &SONGS_FIRST_ABOUT])
             .map(|text| (*text, 13.0, 570.0));
         // Words beside a button: 14; the crossfade's, beside its slider.
         let beside = [
-            (LOG_WORDS, 14.0, WORDS_BESIDE_BUTTON),
-            (RADAR_ABOUT, 14.0, WORDS_BESIDE_BUTTON),
-            (CROSSFADE_ABOUT, 13.0, 640.0 - CROSSFADE_ROOM),
+            (LOG_WORDS, 13.0, 500.0),
+            (RADAR_ABOUT, 13.0, 500.0),
+            (
+                CROSSFADE_ABOUT,
+                13.0,
+                MOST_WIDE - 2.0 * PAD - CROSSFADE_ROOM,
+            ),
         ];
         for (text, size, width) in explanations.chain(beside) {
             for scale in [1.0, 1.25, 1.5, 2.0] {

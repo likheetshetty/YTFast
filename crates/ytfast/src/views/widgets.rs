@@ -1,10 +1,11 @@
 //! The pieces pages are made of, sized as YouTube Music sizes them: a
 //! cover picture, a song row, a card.
 
-use egui::{Color32, CornerRadius, Rect, Sense, Vec2, pos2, vec2};
+use egui::{Color32, CornerRadius, Pos2, Rect, Sense, Vec2, pos2, vec2};
 use ytfast_core::read::{Card, Target, Thumb, Track, TrackKind};
 
 use crate::app::{Action, App, PlayState};
+use crate::menus::{Entry, Items, Kind};
 use crate::theme::{self, Icon, PALETTE};
 
 /// Draws a cover in `rect`: the picture when it has arrived, a quiet
@@ -160,13 +161,6 @@ fn picture_at(
     image
         .uv(Rect::from_center_size(uv.center(), uv.size() / zoom))
         .paint_at(ui, drawn);
-    if zoom > 1. && rect.width() < 100. {
-        ui.painter().rect_filled(
-            drawn,
-            radius,
-            Color32::from_black_alpha(((zoom - 1.) * 340.) as u8),
-        );
-    }
     if refine {
         ui.painter().rect_stroke(
             drawn,
@@ -702,6 +696,10 @@ pub fn track_row_in(
 ) -> Option<egui::Response> {
     let style = style.themed();
     let queued = matches!(place, Place::Queue(_));
+    let entry = match place {
+        Place::Queue(entry) => Some(entry),
+        _ => None,
+    };
     // The playing song's menu does not edit the queue.
     let place = if playing && queued {
         Place::Playing
@@ -718,7 +716,13 @@ pub fn track_row_in(
     if !ui.is_rect_visible(near) {
         return None;
     }
-    let id = placed.id.with("row");
+    let id = match entry {
+        // Up next's rows keep their menu, focus and drag by the song's own
+        // entry: what stands above them (a radio's chips) can come later,
+        // and would count every row's own number on by one.
+        Some(entry) => ui.id().with(("queue-row", entry)),
+        None => placed.id.with("row"),
+    };
     // Up next's rows move when dragged: the open hand shows it (the
     // owner's choice over YouTube Music's move arrows), a closed one while
     // one is carried (`queue_panel::carry`).
@@ -745,8 +749,7 @@ pub fn track_row_in(
     {
         egui::Popup::open_id(ui.ctx(), id.with("menu-popup"));
     }
-    let menu_open = egui::Popup::is_id_open(ui.ctx(), id.with("menu-popup"));
-    let hovered = ui.rect_contains_pointer(rect) || menu_open;
+    let hovered = ui.rect_contains_pointer(rect) || menu_open(ui, id.with("menu-popup"), &response);
     // The song playing is marked white@0.10 (a list's rows r 8); the row
     // under the pointer gets the list's own fill.
     // Premium: every row r 8, and the focused one lit and outlined.
@@ -822,7 +825,7 @@ pub fn track_row_in(
         } else if hovered {
             theme::paint_icon(ui, Icon::Pause, art, 24.0, PALETTE.text);
         } else {
-            paint_bars(ui, art.center());
+            paint_bars(ui, art.center(), 1.0, PALETTE.text);
         }
     };
     match number {
@@ -845,25 +848,23 @@ pub fn track_row_in(
             cover_with(app, ui, art, track.thumbnail.as_ref(), radius);
             // What darkens the cover has the cover's corners as drawn.
             let radius = drawn_radius(art, radius);
-            // Darkened by black at 80% (measured), with the play icon 24.
-            // Premium keeps the cover in sight (black at 35%) with a white
-            // disc and its mark on it, as YouTube Music marks a song under
-            // the pointer; bars while the song sounds.
-            if theme::premium() && (playing || (hovered && playable)) {
-                ui.painter()
-                    .rect_filled(art, radius, Color32::from_black_alpha(90));
+            // YouTube Music's own look: darkened by black at 80%
+            // (measured), with the play icon 24. The others keep the cover
+            // as it is, with the mark on a white disc (the owner's word, 23
+            // December 2026); bars while the song sounds.
+            if !theme::darkens_covers() && (playing || (hovered && playable)) {
+                let across = (art.width() * 0.56).max(22.0);
                 if playing && sounding && !hovered {
-                    paint_bars(ui, art.center());
+                    let disc = Color32::WHITE.gamma_multiply(DISC);
+                    ui.painter().circle_filled(art.center(), across / 2.0, disc);
+                    paint_bars(ui, art.center(), across / 34.0, PALETTE.ink);
                 } else {
                     let icon = if playing && sounding {
                         Icon::Pause
                     } else {
                         Icon::Play
                     };
-                    let disc = (art.width() * 0.3).max(11.0);
-                    ui.painter().circle_filled(art.center(), disc, PALETTE.text);
-                    let spot = Rect::from_center_size(art.center(), Vec2::splat(disc * 2.0));
-                    theme::paint_icon(ui, icon, spot, disc * 1.1, Color32::BLACK);
+                    on_disc(ui, icon, art.center(), across, across * 0.64, DISC);
                 }
             } else if playing || (hovered && playable) {
                 ui.painter()
@@ -1177,16 +1178,48 @@ pub(super) fn explicit_badge(ui: &egui::Ui, at: egui::Pos2) {
 }
 
 /// Three still bars, as YouTube Music's equaliser marks the playing song
-/// (3 wide, 2 apart).
-fn paint_bars(ui: &egui::Ui, centre: egui::Pos2) {
+/// (3 wide, 2 apart, times `scale`).
+fn paint_bars(ui: &egui::Ui, centre: egui::Pos2, scale: f32, color: Color32) {
     for (index, height) in [10.0_f32, 16.0, 7.0].into_iter().enumerate() {
-        let x = centre.x - 6.5 + index as f32 * 5.0;
-        let bar = Rect::from_min_max(
-            pos2(x, centre.y + 8.0 - height),
-            pos2(x + 3.0, centre.y + 8.0),
-        );
-        ui.painter().rect_filled(bar, 0.0, PALETTE.text);
+        let x = centre.x + (-6.5 + index as f32 * 5.0) * scale;
+        let foot = centre.y + 8.0 * scale;
+        let bar = Rect::from_min_max(pos2(x, foot - height * scale), pos2(x + 3.0 * scale, foot));
+        ui.painter().rect_filled(bar, 0.0, color);
     }
+}
+
+/// How strong a disc over a cover is while the pointer is not on it.
+const DISC: f32 = 0.92;
+
+/// `icon`, dark, on a white disc `across` wide over a cover, both at
+/// `strength`: it can be read on any cover, a pale one by its dark mark, a
+/// dark one by its disc, so nothing need darken the cover.
+fn on_disc(ui: &egui::Ui, icon: Icon, centre: Pos2, across: f32, size: f32, strength: f32) {
+    if strength <= 0.0 {
+        return;
+    }
+    ui.painter().circle_filled(
+        centre,
+        across / 2.0,
+        Color32::WHITE.gamma_multiply(strength.min(1.0)),
+    );
+    let spot = Rect::from_center_size(centre, Vec2::splat(across));
+    theme::paint_icon(
+        ui,
+        icon,
+        spot,
+        size,
+        PALETTE.ink.gamma_multiply(strength.min(1.0)),
+    );
+}
+
+/// Whether a menu of the card or row `response` is open: its ⋮'s (`id`), or
+/// the one a right-click opens. What shows only under the pointer (the ⋮
+/// itself) must stay drawn meanwhile: egui drops a menu whose button is not
+/// drawn.
+fn menu_open(ui: &egui::Ui, id: egui::Id, response: &egui::Response) -> bool {
+    egui::Popup::is_id_open(ui.ctx(), id)
+        || egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(response))
 }
 
 /// Like, dislike and ⋮ on a row under the pointer, their left edges
@@ -1359,30 +1392,34 @@ fn described(track: &Track, under: Under) -> String {
 /// the queue, below the queue's items. The entries that need YouTube's own
 /// tokens show where the row brought them ([`App::menu_for`]).
 pub fn song_menu(app: &App, ui: &mut egui::Ui, track: &Track, place: Place) {
-    theme::menu(ui);
-    let item = |ui: &mut egui::Ui, icon: Icon, text: &str, action: Action| {
-        if theme::menu_item(ui, icon, text).clicked() {
-            app.act(action);
-            ui.close();
-        }
-    };
+    song_items(app, track, place).show(app, ui, Kind::Song);
+}
+
+/// What a song's menu offers ([`song_menu`]).
+fn song_items(app: &App, track: &Track, place: Place) -> Items<'static> {
+    let mut items = Items::default();
     let menu = app.menu_for(track);
     // A song YouTube no longer offers can only be taken out of a playlist
     // (and unliked, or added elsewhere).
     match place {
         Place::Queue(id) => {
             // (Moved elsewhere by dragging its row, as on YouTube Music.)
-            item(ui, Icon::PlayNext, "Play next", Action::MoveNextInQueue(id));
+            items.act(
+                Entry::PlayNext,
+                Icon::PlayNext,
+                "Play next",
+                Action::MoveNextInQueue(id),
+            );
         }
         Place::Page | Place::Playing if track.playable => {
-            item(
-                ui,
+            items.act(
+                Entry::PlayNext,
                 Icon::PlayNext,
                 "Play next",
                 Action::PlayNext(track.clone()),
             );
-            item(
-                ui,
+            items.act(
+                Entry::AddToQueue,
                 Icon::AddToQueue,
                 "Add to queue",
                 Action::AddToQueue(track.clone()),
@@ -1395,8 +1432,8 @@ pub fn song_menu(app: &App, ui: &mut egui::Ui, track: &Track, place: Place) {
             video_id: Some(track.video_id.clone()),
             playlist_id: None,
         };
-        item(
-            ui,
+        items.act(
+            Entry::StartMix,
             Icon::Mix,
             "Start mix",
             Action::Play(mix, Some(track.clone())),
@@ -1413,8 +1450,8 @@ pub fn song_menu(app: &App, ui: &mut egui::Ui, track: &Track, place: Place) {
         } else {
             (Icon::Library, "Save to library")
         };
-        item(
-            ui,
+        items.act(
+            Entry::SaveToLibrary,
             icon,
             words,
             Action::SaveSong {
@@ -1426,22 +1463,22 @@ pub fn song_menu(app: &App, ui: &mut egui::Ui, track: &Track, place: Place) {
     }
     let liked = shown_like(app, track, place) == crate::app::LikeState::Liked;
     if liked {
-        item(
-            ui,
+        items.act(
+            Entry::Like,
             Icon::ThumbsUpFilled,
             "Remove from liked songs",
             Action::Rate(track.video_id.clone(), crate::app::LikeState::Neutral),
         );
     } else {
-        item(
-            ui,
+        items.act(
+            Entry::Like,
             Icon::ThumbsUp,
             "Add to liked songs",
             Action::Rate(track.video_id.clone(), crate::app::LikeState::Liked),
         );
     }
-    item(
-        ui,
+    items.act(
+        Entry::SaveToPlaylist,
         Icon::SaveToPlaylist,
         "Save to playlist",
         Action::OpenDialog(crate::app::Dialog::SaveToPlaylist {
@@ -1450,8 +1487,8 @@ pub fn song_menu(app: &App, ui: &mut egui::Ui, track: &Track, place: Place) {
         }),
     );
     if let Place::Queue(id) = place {
-        item(
-            ui,
+        items.act(
+            Entry::RemoveFromQueue,
             Icon::RemoveFromQueue,
             "Remove from queue",
             Action::RemoveFromQueue(id),
@@ -1463,8 +1500,8 @@ pub fn song_menu(app: &App, ui: &mut egui::Ui, track: &Track, place: Place) {
         && let Some(set_video_id) = &track.set_video_id
         && let Some(playlist_id) = app.editable_playlist()
     {
-        item(
-            ui,
+        items.act(
+            Entry::RemoveFromPlaylist,
             Icon::RemoveFromPlaylist,
             "Remove from playlist",
             Action::RemoveFromPlaylist {
@@ -1474,41 +1511,40 @@ pub fn song_menu(app: &App, ui: &mut egui::Ui, track: &Track, place: Place) {
         );
     }
     if let Some(album) = &track.album_id {
-        item(
-            ui,
+        items.act(
+            Entry::GoToAlbum,
             Icon::Album,
             "Go to album",
             Action::Navigate(crate::backend::Route::browse(album.clone(), None)),
         );
     }
     if let Some(artist) = &track.artist_id {
-        item(
-            ui,
+        items.act(
+            Entry::GoToArtist,
             Icon::Artist,
             "Go to artist",
             Action::Navigate(crate::backend::Route::browse(artist.clone(), None)),
         );
     }
     if let Some(page) = menu.and_then(|m| m.credits.clone()) {
-        item(
-            ui,
+        items.act(
+            Entry::Credits,
             Icon::Credits,
             "View song credits",
             Action::ShowCredits(page),
         );
     }
-    share(
-        app,
-        ui,
-        format!("https://music.youtube.com/watch?v={}", track.video_id),
-    );
+    items.share(format!(
+        "https://music.youtube.com/watch?v={}",
+        track.video_id
+    ));
     // On History's own page: out of the account's history.
     if place == Place::Page
         && app.route == crate::backend::Route::History
         && let Some(forget) = menu.and_then(|m| m.forget.as_ref())
     {
-        item(
-            ui,
+        items.act(
+            Entry::RemoveFromHistory,
             Icon::RemoveFromHistory,
             "Remove from history",
             Action::Hide {
@@ -1522,39 +1558,42 @@ pub fn song_menu(app: &App, ui: &mut egui::Ui, track: &Track, place: Place) {
         );
     }
     if let Some(pin) = menu.and_then(|m| m.pin.as_ref()) {
-        pin_item(app, ui, &track.video_id, pin);
+        pin_item(app, &mut items, &track.video_id, pin);
     }
     if place == Place::Page {
         let unwanted = on_radar(app).then(|| ytfast_core::radar::Unwanted::Song(track.clone()));
-        dont_suggest(app, ui, track.video_id.clone(), menu, unwanted);
+        dont_suggest(app, &mut items, track.video_id.clone(), menu, unwanted);
     }
     if let Place::Queue(_) = place {
-        item(
-            ui,
+        items.act(
+            Entry::DismissQueue,
             Icon::DismissQueue,
             "Dismiss queue",
             Action::DismissQueue,
         );
     }
+    items
 }
 
 /// "Pin to Listen again", or "Unpin from Listen again" for what is pinned
 /// (as chosen in this run, else as its menu said); `key` is what it is.
-pub fn pin_item(app: &App, ui: &mut egui::Ui, key: &str, pin: &ytfast_core::read::Toggle) {
+pub fn pin_item(app: &App, items: &mut Items<'_>, key: &str, pin: &ytfast_core::read::Toggle) {
     let pinned = app.pinned.get(key).copied().unwrap_or(pin.on);
     let (icon, words) = if pinned {
         (Icon::Unpin, "Unpin from Listen again")
     } else {
         (Icon::Pin, "Pin to Listen again")
     };
-    if theme::menu_item(ui, icon, words).clicked() {
-        app.act(Action::Pin {
+    items.act(
+        Entry::Pin,
+        icon,
+        words,
+        Action::Pin {
             key: key.to_string(),
             token: pin.token(!pinned).to_string(),
             pin: !pinned,
-        });
-        ui.close();
-    }
+        },
+    );
 }
 
 /// "Not interested" and "Don't recommend artist": on Radar's page,
@@ -1563,20 +1602,15 @@ pub fn pin_item(app: &App, ui: &mut egui::Ui, key: &str, pin: &ytfast_core::read
 /// off the page.
 fn dont_suggest(
     app: &App,
-    ui: &mut egui::Ui,
+    items: &mut Items<'_>,
     key: String,
     menu: Option<&ytfast_core::read::Menu>,
     unwanted: Option<ytfast_core::radar::Unwanted>,
 ) {
-    let mut item = |icon: Icon, words: &str, action: Action| {
-        if theme::menu_item(ui, icon, words).clicked() {
-            app.act(action);
-            ui.close();
-        }
-    };
     if on_radar(app) {
         if let Some(what) = unwanted {
-            item(
+            items.act(
+                Entry::NotInterested,
                 Icon::NotInterested,
                 "Not interested",
                 Action::NotInterested(what),
@@ -1590,14 +1624,16 @@ fn dont_suggest(
         said: feedback.said.clone().unwrap_or_else(|| said.to_string()),
     };
     if let Some(feedback) = menu.and_then(|m| m.not_interested.as_ref()) {
-        item(
+        items.act(
+            Entry::NotInterested,
             Icon::NotInterested,
             "Not interested",
             hide(feedback, "Removed from your suggestions"),
         );
     }
     if let Some(feedback) = menu.and_then(|m| m.not_artist.as_ref()) {
-        item(
+        items.act(
+            Entry::NotArtist,
             Icon::NotRecommended,
             "Don't recommend artist",
             hide(feedback, "This artist won't be recommended"),
@@ -1608,15 +1644,6 @@ fn dont_suggest(
 /// The Radar page is showing (not the player page over it).
 fn on_radar(app: &App) -> bool {
     app.route == crate::backend::Route::Radar && !app.now_playing
-}
-
-/// "Share": copies the link, and says so.
-pub fn share(app: &App, ui: &mut egui::Ui, link: String) {
-    if theme::menu_item(ui, Icon::Share, "Share").clicked() {
-        ui.ctx().copy_text(link);
-        app.act(Action::Notify("Link copied to clipboard".into()));
-        ui.close();
-    }
 }
 
 /// A card, as YouTube Music's (`ytmusic-two-row-item-renderer`): a cover
@@ -1701,10 +1728,15 @@ pub fn card_with_text(app: &App, ui: &mut egui::Ui, card: &Card, size: f32, text
     // Hovered by where the pointer is, not by which widget is on top: the
     // buttons over the cover must not make the card think the pointer
     // left (that made it flicker).
-    let hovered = ui.rect_contains_pointer(rect);
+    let pointed = ui.rect_contains_pointer(rect);
+    // Its menu open, the card stays as it is under the pointer: the menu is
+    // a layer of its own, so the pointer in it has left the card, and a ⋮
+    // no longer drawn takes its menu with it.
+    let menu_id = response.id.with("menu-popup");
+    let hovered = pointed || menu_open(ui, menu_id, &response);
     // Where the look moves, the cover lifts toward the pointer (a little
-    // larger, a shadow under it) and gives under a press: paint only, the
-    // card and what is on it take the pointer where they always are.
+    // larger) and gives under a press: paint only, the card and what is on
+    // it take the pointer where they always are.
     let lift = if crate::motion::on() {
         let to = if response.is_pointer_button_down_on() {
             -0.5
@@ -1725,19 +1757,10 @@ pub fn card_with_text(app: &App, ui: &mut egui::Ui, card: &Card, size: f32, text
         // shelf it is in.
         let clip = ui.clip_rect();
         ui.set_clip_rect(clip.expand(size * LIFT_BY));
-        if lift > 0.0 {
-            let shadow = egui::Shadow {
-                offset: [0, (10.0 * lift) as i8],
-                blur: (28.0 * lift) as u8,
-                spread: 0,
-                color: Color32::from_black_alpha((110.0 * lift.min(1.0)) as u8),
-            };
-            ui.painter().add(shadow.as_shape(lifted, radius));
-        }
         cover_filled(app, ui, lifted, card.thumbnail.as_ref(), radius);
         ui.set_clip_rect(clip);
     }
-    if hovered
+    if pointed
         && let Some(Target::Watch {
             video_id: Some(song),
             ..
@@ -1754,9 +1777,7 @@ pub fn card_with_text(app: &App, ui: &mut egui::Ui, card: &Card, size: f32, text
     let current = plays_from(app, card);
     let shade = if current { 1.0 } else { lit };
     let mut pressed = false;
-    if shade > 0.0 && !card.round && theme::dynamic() {
-        super::dynamic::card_shade(ui, art, shade);
-    } else if shade > 0.0 && !card.round {
+    if shade > 0.0 && !card.round && theme::darkens_covers() {
         // The gradient over the cover's top third.
         let mut mesh = egui::Mesh::default();
         let top = Rect::from_min_size(art.min, vec2(art.width(), art.height() / 3.0));
@@ -1779,22 +1800,29 @@ pub fn card_with_text(app: &App, ui: &mut egui::Ui, card: &Card, size: f32, text
         more.widget_info(|| {
             egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "More actions")
         });
-        if more.hovered() {
-            ui.painter().circle_filled(
-                dots.center(),
-                18.0,
-                Color32::from_white_alpha((26.0 * lit) as u8),
+        if theme::darkens_covers() {
+            if more.hovered() {
+                ui.painter().circle_filled(
+                    dots.center(),
+                    18.0,
+                    Color32::from_white_alpha((26.0 * lit) as u8),
+                );
+            }
+            theme::paint_icon(
+                ui,
+                Icon::MoreVertical,
+                dots,
+                24.0,
+                Color32::from_white_alpha((255.0 * lit) as u8),
             );
+        } else {
+            let strength = lit * if more.hovered() { 1.0 } else { DISC };
+            on_disc(ui, Icon::MoreVertical, dots.center(), 32.0, 20.0, strength);
         }
-        theme::paint_icon(
-            ui,
-            Icon::MoreVertical,
-            dots,
-            24.0,
-            Color32::from_white_alpha((255.0 * lit) as u8),
-        );
         pressed |= more.clicked();
-        theme::menu_popup(&more).show(|ui| card_menu(app, ui, card));
+        theme::menu_popup(&more)
+            .id(menu_id)
+            .show(|ui| card_menu(app, ui, card));
     }
     // A song's or a video's card: a play icon 48 in the middle, without a
     // disc, shown also without the pointer, as YouTube Music says
@@ -1815,13 +1843,29 @@ pub fn card_with_text(app: &App, ui: &mut egui::Ui, card: &Card, size: f32, text
                 format!("Play {}", card.title),
             )
         });
-        theme::paint_icon(
-            ui,
-            Icon::Play,
-            button,
-            48.0,
-            Color32::from_white_alpha((255.0 * shown) as u8),
-        );
+        if theme::darkens_covers() {
+            theme::paint_icon(
+                ui,
+                Icon::Play,
+                button,
+                48.0,
+                Color32::from_white_alpha((255.0 * shown) as u8),
+            );
+        } else {
+            // On a disc under the pointer; where it always shows, the bare
+            // arrow until then.
+            if shown > lit {
+                let bare = 255.0 * (shown - lit);
+                theme::paint_icon(
+                    ui,
+                    Icon::Play,
+                    button,
+                    48.0,
+                    Color32::from_white_alpha(bare as u8),
+                );
+            }
+            on_disc(ui, Icon::Play, button.center(), 52.0, 32.0, lit);
+        }
         if play.clicked()
             && let Some(target) = card.play.clone()
         {
@@ -1857,19 +1901,25 @@ pub fn card_with_text(app: &App, ui: &mut egui::Ui, card: &Card, size: f32, text
             .ctx()
             .animate_bool_with_time(play.id.with("on"), pointed, 0.2);
         let grown = 1.0 + 0.2 * on;
-        let alpha = (153.0 + 102.0 * on) * shade;
-        ui.painter().circle_filled(
-            button.center(),
-            20.0 * grown,
-            Color32::from_black_alpha(alpha as u8),
-        );
-        theme::paint_icon(
-            ui,
-            icon,
-            button,
-            24.0 * grown,
-            Color32::from_white_alpha((255.0 * shade) as u8),
-        );
+        if theme::darkens_covers() {
+            let alpha = (153.0 + 102.0 * on) * shade;
+            ui.painter().circle_filled(
+                button.center(),
+                20.0 * grown,
+                Color32::from_black_alpha(alpha as u8),
+            );
+            theme::paint_icon(
+                ui,
+                icon,
+                button,
+                24.0 * grown,
+                Color32::from_white_alpha((255.0 * shade) as u8),
+            );
+        } else {
+            let strength = shade * (DISC + (1.0 - DISC) * on);
+            let across = 40.0 * grown;
+            on_disc(ui, icon, button.center(), across, 24.0 * grown, strength);
+        }
         if play.clicked() {
             pressed = true;
             if current {
@@ -1967,15 +2017,9 @@ fn card_menu_with(app: &App, ui: &mut egui::Ui, card: &Card, in_library: bool) {
         return;
     }
     use crate::app::QueueMode;
-    theme::menu(ui);
+    let mut items = Items::default();
     let menu = card.menu.as_deref();
     let key = crate::app::card_key(card);
-    let item = |ui: &mut egui::Ui, icon: Icon, text: &str, action: Action| {
-        if theme::menu_item(ui, icon, text).clicked() {
-            app.act(action);
-            ui.close();
-        }
-    };
     let playlist = match &card.play {
         Some(Target::Watch {
             playlist_id: Some(id),
@@ -1994,8 +2038,8 @@ fn card_menu_with(app: &App, ui: &mut egui::Ui, card: &Card, in_library: bool) {
         .as_ref()
         .is_some_and(|id| app.own_playlists().iter().any(|(own, _)| own == id));
     if let Some(id) = &playlist {
-        item(
-            ui,
+        items.act(
+            Entry::ShufflePlay,
             Icon::Shuffle,
             "Shuffle play",
             Action::QueuePlaylist(id.clone(), QueueMode::Shuffle),
@@ -2004,23 +2048,28 @@ fn card_menu_with(app: &App, ui: &mut egui::Ui, card: &Card, in_library: bool) {
             video_id: None,
             playlist_id: Some(format!("RDAMPL{id}")),
         };
-        item(ui, Icon::Mix, "Start mix", Action::Play(mix, None));
+        items.act(
+            Entry::StartMix,
+            Icon::Mix,
+            "Start mix",
+            Action::Play(mix, None),
+        );
         if own {
-            item(
-                ui,
+            items.act(
+                Entry::EditPlaylist,
                 Icon::Edit,
                 "Edit playlist",
                 Action::EditPlaylist(id.clone()),
             );
         }
-        item(
-            ui,
+        items.act(
+            Entry::PlayNext,
             Icon::PlayNext,
             "Play next",
             Action::QueuePlaylist(id.clone(), QueueMode::Next),
         );
-        item(
-            ui,
+        items.act(
+            Entry::AddToQueue,
             Icon::AddToQueue,
             "Add to queue",
             Action::QueuePlaylist(id.clone(), QueueMode::End),
@@ -2035,10 +2084,10 @@ fn card_menu_with(app: &App, ui: &mut egui::Ui, card: &Card, in_library: bool) {
             } else {
                 (Icon::Library, format!("Save {what} to library"))
             };
-            item(
-                ui,
+            items.act(
+                Entry::SaveToLibrary,
                 icon,
-                &label,
+                label,
                 Action::ToggleSave {
                     playlist_id: id.clone(),
                     save: !saved,
@@ -2047,8 +2096,8 @@ fn card_menu_with(app: &App, ui: &mut egui::Ui, card: &Card, in_library: bool) {
         }
         // Liked Music's menu has neither Save to playlist nor Share.
         if id != "LM" {
-            item(
-                ui,
+            items.act(
+                Entry::SaveToPlaylist,
                 Icon::SaveToPlaylist,
                 "Save to playlist",
                 Action::OpenDialog(crate::app::Dialog::SaveToPlaylist {
@@ -2063,8 +2112,8 @@ fn card_menu_with(app: &App, ui: &mut egui::Ui, card: &Card, in_library: bool) {
     // Shuffle play shuffles the list here, as an album's does.
     if playlist.is_none() {
         if let Some(list) = menu.and_then(|m| m.shuffle.clone()) {
-            item(
-                ui,
+            items.act(
+                Entry::ShufflePlay,
                 Icon::Shuffle,
                 "Shuffle play",
                 Action::QueuePlaylist(list, QueueMode::Shuffle),
@@ -2075,13 +2124,18 @@ fn card_menu_with(app: &App, ui: &mut egui::Ui, card: &Card, in_library: bool) {
                 video_id: None,
                 playlist_id: Some(list),
             };
-            item(ui, Icon::Mix, "Start mix", Action::Play(mix, None));
+            items.act(
+                Entry::StartMix,
+                Icon::Mix,
+                "Start mix",
+                Action::Play(mix, None),
+            );
         }
     }
     // An album's artist, from its menu (the card names none).
     if album && let Some(artist) = menu.and_then(|m| m.artist.clone()) {
-        item(
-            ui,
+        items.act(
+            Entry::GoToArtist,
             Icon::Artist,
             "Go to artist",
             Action::Navigate(crate::backend::Route::browse(artist, None)),
@@ -2099,8 +2153,8 @@ fn card_menu_with(app: &App, ui: &mut egui::Ui, card: &Card, in_library: bool) {
     ) = (&card.open, menu.and_then(|m| m.subscribed))
     {
         let subscribed = app.subscribed.get(id).copied().unwrap_or(said);
-        item(
-            ui,
+        items.act(
+            Entry::Subscribe,
             Icon::Subscribe,
             if subscribed {
                 "Unsubscribe"
@@ -2129,11 +2183,11 @@ fn card_menu_with(app: &App, ui: &mut egui::Ui, card: &Card, in_library: bool) {
             .map(|id| format!("https://music.youtube.com/playlist?list={id}")),
     };
     if let Some(link) = link.filter(|_| playlist.as_deref() != Some("LM")) {
-        share(app, ui, link);
+        items.share(link);
     }
     if own && let Some(id) = &playlist {
-        item(
-            ui,
+        items.act(
+            Entry::DeletePlaylist,
             Icon::Delete,
             "Delete playlist",
             Action::OpenDialog(crate::app::Dialog::Delete {
@@ -2143,7 +2197,7 @@ fn card_menu_with(app: &App, ui: &mut egui::Ui, card: &Card, in_library: bool) {
         );
     }
     if let (Some(pin), Some(key)) = (menu.and_then(|m| m.pin.as_ref()), &key) {
-        pin_item(app, ui, key, pin);
+        pin_item(app, &mut items, key, pin);
     }
     // On Radar's page: the artist, or the album or single, never
     // suggested again (Radar's own); elsewhere YouTube's, where its menu
@@ -2161,7 +2215,15 @@ fn card_menu_with(app: &App, ui: &mut egui::Ui, card: &Card, in_library: bool) {
         Some(Target::Browse { id, .. }) if album => Some(Unwanted::Release(id.clone())),
         _ => None,
     };
-    dont_suggest(app, ui, key.unwrap_or_default(), menu, unwanted);
+    dont_suggest(app, &mut items, key.unwrap_or_default(), menu, unwanted);
+    let artist = matches!(
+        &card.open,
+        Some(Target::Browse {
+            kind: ytfast_core::read::PageKind::Artist,
+            ..
+        })
+    );
+    items.show(app, ui, if artist { Kind::Artist } else { Kind::List });
 }
 
 /// A card as a row (an album or artist in search results): a cover, the
@@ -2259,14 +2321,14 @@ pub fn chip_sized(app: &App, ui: &mut egui::Ui, card: &Card, height: f32) {
 }
 
 /// The fill of one of Explore's buttons under the pointer: YouTube Music's
-/// `#212121` (the panel's colour). Apple Music Refine's panels are dark
-/// glass, for what lies over a page; its buttons grow lighter instead, as
-/// its other surfaces do.
+/// `#212121` (the panel's colour) in its own look. The looks over a
+/// coloured background grow lighter instead, as their other surfaces do:
+/// the panel's colour was a dark box there, or (Glassy Blur's) clear.
 fn under_pointer() -> Color32 {
-    if theme::apple_refine() {
-        PALETTE.surface_hover
-    } else {
+    if theme::darkens_covers() || theme::premium() {
         PALETTE.panel
+    } else {
+        PALETTE.surface_hover
     }
 }
 

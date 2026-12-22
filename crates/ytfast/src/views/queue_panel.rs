@@ -37,7 +37,9 @@ pub fn list(app: &App, ui: &mut egui::Ui) {
     let mut area = egui::ScrollArea::vertical()
         .id_salt("queue-list")
         .auto_shrink([false, false]);
-    if shown != Some(playing) {
+    // (Not while a menu is open: its row would scroll away under it, and
+    // the menu with it.)
+    if shown != Some(playing) && !egui::Popup::is_any_open(ui.ctx()) {
         let queue = Row::QUEUE.themed();
         let step = queue.height + queue.gap;
         let offset = if current < 2 {

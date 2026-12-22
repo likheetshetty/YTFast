@@ -652,10 +652,16 @@ fn background_in(painter: &Painter, rect: Rect, corners: CornerRadius) {
 pub fn glass_behind(ui: &egui::Ui, radius: u8) {
     let layer = ui.layer_id();
     if let Some(rect) = ui.ctx().memory(|m| m.area_rect(layer.id)) {
-        glass(
-            &ui.ctx().layer_painter(layer),
+        let painter = ui.ctx().layer_painter(layer);
+        let corners = CornerRadius::same(radius);
+        glass(&painter, rect, corners);
+        // A hairline round it, as light catches a pane's edge: without one a
+        // menu hardly stood out from the page it lay on.
+        painter.rect_stroke(
             rect,
-            CornerRadius::same(radius),
+            corners,
+            egui::Stroke::new(1.0, white(30)),
+            egui::StrokeKind::Inside,
         );
     }
 }

@@ -94,6 +94,11 @@ pub struct Settings {
     pub equalizer: ytfast_core::eq::Equalizer,
     /// The user's Discord profile shows the song playing (`discord`).
     pub discord: bool,
+    /// Songs play as songs where YouTube names their music video, and what
+    /// has no song stays out of the lists YouTube fills.
+    pub songs_first: bool,
+    /// The menus' entries: their order, and those left out (`menus`).
+    pub menus: crate::menus::Menus,
 }
 
 impl Settings {
@@ -162,6 +167,8 @@ impl Default for Settings {
             crossfade: 0,
             equalizer: ytfast_core::eq::Equalizer::default(),
             discord: false,
+            songs_first: true,
+            menus: crate::menus::Menus::default(),
         }
     }
 }
@@ -420,6 +427,7 @@ pub enum Setting {
     OpenAtLogin,
     Equalizer,
     Discord,
+    SongsFirst,
 }
 
 /// A small window asking one thing.
@@ -621,6 +629,8 @@ pub enum Action {
     /// A playlist's or album's songs: play, shuffle, or queue them.
     QueuePlaylist(String, QueueMode),
     Toggle(Setting),
+    /// A menu's entries put in another order, or left out (Settings).
+    ArrangeMenu(crate::menus::Kind, crate::menus::Change),
     /// Wear another look (Settings, Theme).
     SetTheme(crate::theme::Theme),
     ImportStyle(crate::import_theme::Style),
@@ -4690,6 +4700,7 @@ impl App {
                 self.send_edit(Edit::ForgetSearch { words, token });
             }
             Action::QueuePlaylist(playlist_id, mode) => self.ask_for_playlist(playlist_id, mode),
+            Action::ArrangeMenu(kind, change) => self.settings.menus.change(kind, change),
             Action::Toggle(which) => {
                 let s = &mut self.settings;
                 match which {
@@ -4717,6 +4728,7 @@ impl App {
                         self.audio.send(Command::Equalizer(s.equalizer));
                     }
                     Setting::Discord => s.discord = !s.discord,
+                    Setting::SongsFirst => s.songs_first = !s.songs_first,
                 }
             }
             Action::CheckForUpdates => {
@@ -6477,6 +6489,8 @@ mod tests {
         cursor: egui::CursorIcon,
         /// The window says it is maximized.
         maximized: bool,
+        /// What the last frame drew.
+        shapes: Vec<egui::Shape>,
     }
 
     impl Window {
@@ -6497,6 +6511,7 @@ mod tests {
                 commands: Vec::new(),
                 cursor: egui::CursorIcon::Default,
                 maximized: false,
+                shapes: Vec::new(),
             }
         }
 
@@ -6520,6 +6535,7 @@ mod tests {
                 views::show(app, ui);
             });
             output.textures_delta.clear();
+            self.shapes = output.shapes.into_iter().map(|s| s.shape).collect();
             self.cursor = output.platform_output.cursor_icon;
             self.commands.extend(
                 output
@@ -6683,6 +6699,13 @@ mod tests {
                 app.apply_actions();
             });
             output.textures_delta.clear();
+        }
+
+        /// A click on the control named `name`, and time to answer it.
+        fn press_named(&mut self, name: &str) {
+            let at = self.find(name, 0).center();
+            self.click(at);
+            self.settle();
         }
 
         /// The largest control named `name` (the cover, beside the
@@ -11127,6 +11150,236 @@ mod tests {
         crate::theme::set(Theme::YouTubeMusic);
     }
 
+    /// A page of shelves with one song's card on it, drawn, the pointer
+    /// away; the card's cover.
+    fn page_with_a_card(w: &mut Window) -> egui::Rect {
+        use ytfast_core::read::CardLook;
+        let route = Route::browse("FEmusic_shelves".into(), None);
+        w.h.act(Action::Navigate(route.clone()));
+        let load =
+            w.h.requests()
+                .into_iter()
+                .find_map(|r| match r {
+                    Request::Page { load, .. } => Some(load),
+                    _ => None,
+                })
+                .expect("the page is asked for");
+        let song = Target::Watch {
+            video_id: Some("tile".into()),
+            playlist_id: None,
+        };
+        let tile = Card {
+            title: "Tile song".into(),
+            subtitle: "Song \u{2022} Artist".into(),
+            thumbnail: Some(ytfast_core::read::Thumb {
+                url: "https://example.com/tile.jpg".into(),
+                width: 226,
+                height: 226,
+            }),
+            round: false,
+            open: Some(song.clone()),
+            play: Some(song),
+            podcast: None,
+            look: CardLook::default(),
+            menu: None,
+        };
+        let page = Page {
+            sections: vec![Section {
+                title: "Listen again".into(),
+                items: vec![Item::Card(tile)],
+                shape: ytfast_core::read::Shape::Carousel,
+                ..Section::default()
+            }],
+            ..Page::default()
+        };
+        w.h.answer(Event::Page(route, load, Ok(page)));
+        w.point(egui::pos2(5.0, 5.0));
+        w.settle();
+        let card = w.find("Tile song", 0);
+        egui::Rect::from_min_size(card.min, egui::Vec2::splat(card.width()))
+    }
+
+    /// The menu a card's ⋮ opens stays while the pointer moves into it, and
+    /// its entries can be pressed there. (The card drew its ⋮, and the menu
+    /// with it, only under the pointer: in the menu the pointer had left
+    /// the card, and the menu went after 0.2 s.)
+    #[test]
+    fn a_cards_menu_stays_when_the_pointer_moves_into_it() {
+        use crate::theme::Theme;
+        for look in Theme::OFFERED {
+            let mut w = Window::new(look);
+            let art = page_with_a_card(&mut w);
+            w.point(art.center());
+            w.settle();
+            let more = w.find("More actions", 0);
+            w.click(more.center());
+            w.settle();
+            let entry = w.find("Add to queue", 0);
+            w.point(entry.center());
+            w.settle();
+            w.settle();
+            assert!(w.shows("Add to queue"), "{look:?}: the menu went");
+            // Off both, it waits for a click elsewhere.
+            w.point(egui::pos2(5.0, 400.0));
+            w.settle();
+            assert!(w.shows("Add to queue"), "{look:?}: it closed by itself");
+            let entry = w.find("Add to queue", 0);
+            w.click(entry.center());
+            w.settle();
+            assert!(!w.shows("Add to queue"), "{look:?}: pressed, it closes");
+            assert_eq!(w.h.app.queue.entries().len(), 1, "{look:?}");
+        }
+        crate::theme::set(Theme::YouTubeMusic);
+    }
+
+    /// Up next's row keeps its open menu when a radio's chips arrive above
+    /// the rows, and when the next song starts.
+    #[test]
+    fn up_nexts_menu_stays_when_the_list_changes() {
+        let mut w = Window::new(crate::theme::Theme::DynamicBackground);
+        let ids: Vec<String> = (0..40).map(|i| format!("song{i}")).collect();
+        let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
+        w.h.play(&ids);
+        w.h.app.now_playing = true;
+        w.h.app.np_tab = NpTab::UpNext;
+        w.settle();
+        let row = w.find("SONG3", 0);
+        w.point(row.center());
+        w.settle();
+        let more = w.find("More actions", 0);
+        w.click(more.center());
+        w.settle();
+        assert!(w.shows("Remove from queue"));
+        let chip = |title: &str, selected| ytfast_core::read::QueueChip {
+            title: title.into(),
+            playlist_id: format!("RD{title}"),
+            params: Default::default(),
+            selected,
+        };
+        w.h.app.radio_chips = Some((
+            w.h.app.queue.generation(),
+            vec![chip("All", true), chip("Popular", false)],
+        ));
+        w.settle();
+        assert!(w.shows("Remove from queue"), "the chips took the menu away");
+        let far = w.h.app.queue.entries()[30].id;
+        w.h.act(Action::JumpTo(far));
+        w.settle();
+        assert!(w.shows("Remove from queue"), "the list scrolled it away");
+        crate::theme::set(crate::theme::Theme::YouTubeMusic);
+    }
+
+    /// Nothing dark comes over or under a card or a song's row because the
+    /// pointer is on it, in every look but YouTube Music's own: no shadow,
+    /// no shade over the cover, no black disc.
+    #[test]
+    fn the_pointer_brings_nothing_dark() {
+        use crate::theme::Theme;
+        fn dark(shape: &egui::Shape, found: &mut usize) {
+            let shade = |c: egui::Color32| {
+                let [r, g, b, a] = c.to_srgba_unmultiplied();
+                (8..255).contains(&a) && r.max(g).max(b) < 60
+            };
+            let is = match shape {
+                egui::Shape::Vec(shapes) => {
+                    shapes.iter().for_each(|shape| dark(shape, found));
+                    false
+                }
+                // (Not a picture: a dark mark on its white disc.)
+                egui::Shape::Rect(rect) => rect.brush.is_none() && shade(rect.fill),
+                egui::Shape::Circle(circle) => shade(circle.fill),
+                egui::Shape::Mesh(mesh) => mesh.vertices.iter().any(|v| shade(v.color)),
+                _ => false,
+            };
+            *found += usize::from(is);
+        }
+        for look in Theme::OFFERED {
+            if look == Theme::YouTubeMusic {
+                continue;
+            }
+            let mut w = Window::new(look);
+            let count = |w: &Window| {
+                let mut found = 0;
+                w.shapes.iter().for_each(|shape| dark(shape, &mut found));
+                found
+            };
+            let art = page_with_a_card(&mut w);
+            let before = count(&w);
+            w.point(art.center());
+            w.settle();
+            assert!(w.shows("More actions"), "{look:?}");
+            assert_eq!(count(&w), before, "{look:?}: a card");
+
+            w.h.play(&["a", "b", "c"]);
+            w.h.app.now_playing = true;
+            w.h.app.np_tab = NpTab::UpNext;
+            w.point(egui::pos2(5.0, 5.0));
+            w.settle();
+            w.settle();
+            let before = count(&w);
+            let row = w.find("C", 0);
+            w.point(row.center());
+            w.settle();
+            assert_eq!(count(&w), before, "{look:?}: a song's row");
+        }
+        crate::theme::set(Theme::YouTubeMusic);
+    }
+
+    /// Settings' Menus: an entry switched off leaves the songs' menu; one
+    /// dragged up stands there in the menu too; Reset brings all back; and
+    /// the arrow keys move the entry the keyboard is on.
+    #[test]
+    fn settings_arranges_a_menu() {
+        use crate::menus::{Entry, Kind};
+        let mut w = Window::new(crate::theme::Theme::DynamicBackground);
+        w.h.act(Action::Navigate(Route::Settings));
+        w.settle();
+        w.press_named("Menus");
+        assert!(!w.shows("Reset"));
+        w.press_named("Show Add to queue");
+        assert!(
+            !w.h.app
+                .settings
+                .menus
+                .of(Kind::Song)
+                .shows(Entry::AddToQueue)
+        );
+        // Dragged: Start mix, the third, over the first.
+        let (from, to) = (w.find("Move Start mix", 0), w.find("Move Play next", 0));
+        let button = |at, pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        w.point(from.center());
+        w.frame(vec![button(from.center(), true)]);
+        for step in 1..=6 {
+            let y = from.center().y + (to.center().y - from.center().y) * step as f32 / 6.0;
+            w.point(egui::pos2(from.center().x, y));
+        }
+        w.frame(vec![button(to.center(), false)]);
+        w.settle();
+        let order = w.h.app.settings.menus.of(Kind::Song).order(Kind::Song);
+        assert_eq!(
+            order[..3],
+            [Entry::StartMix, Entry::PlayNext, Entry::AddToQueue]
+        );
+        // The menu itself follows.
+        let art = page_with_a_card(&mut w);
+        w.right_click(art.center());
+        w.settle();
+        assert!(!w.shows("Add to queue"));
+        let (mix, next) = (w.find("Start mix", 0), w.find("Play next", 0));
+        assert!(mix.bottom() <= next.top() + 0.5, "{mix:?} {next:?}");
+        w.press(egui::Key::Escape);
+        w.h.act(Action::Navigate(Route::Settings));
+        w.settle();
+        w.press_named("Reset");
+        assert!(!w.h.app.settings.menus.of(Kind::Song).changed(Kind::Song));
+        crate::theme::set(crate::theme::Theme::YouTubeMusic);
+    }
+
     /// A song's card (on Home) offers a song's menu, with what its menu
     /// brought: Play next first, Pin to Listen again.
     #[test]
@@ -12980,6 +13233,7 @@ mod tests {
             .iter()
             .any(|look| name == format!("{}.", look.words().1))
             || name == "Moving background"
+            || name == "This look"
             || name == "The song's colours drift slowly while it plays."
     }
 
@@ -13161,10 +13415,22 @@ mod tests {
         assert!(!w.shows("Premium"));
         assert!(w.shows("Dynamic Background"));
         assert!(w.says("YouTube Music's own look."));
-        assert!(w.shows("Even out loudness"));
-        assert!(!w.shows("Start songs the fast way"));
-        assert!(!w.shows("Keep playing when the queue ends"));
         assert!(!w.shows("Moving background"));
+        // Each tab its own settings; two switches that nobody needs in none.
+        for (tab, setting) in [
+            ("Playback", "Songs instead of music videos"),
+            ("Sound", "Even out loudness"),
+            ("Menus", "Show Play next"),
+            ("System", "Keep playing when closed"),
+            ("Your account", "Forget"),
+        ] {
+            assert!(!w.shows(setting), "{setting} before {tab}");
+            w.press_named(tab);
+            assert!(w.shows(setting), "{tab}");
+            assert!(!w.shows("Start songs the fast way"));
+            assert!(!w.shows("Keep playing when the queue ends"));
+        }
+        w.press_named("Appearance");
         let dynamic = w.find("Glassy Blur", 0);
         w.click(dynamic.center());
         w.settle();
@@ -13226,6 +13492,8 @@ mod tests {
             ":root {--accent:#80ccff;--blyrics-font-size:3rem;}".into(),
         )]);
         w.settle();
+        w.wheel(egui::pos2(640.0, 400.0), -600.0);
+        w.settle();
         let apply = w.find("Apply style", 0);
         w.click(apply.center());
         w.settle();
@@ -13251,8 +13519,7 @@ mod tests {
             let mut w = Window::new(theme);
             w.h.act(Action::Navigate(Route::Settings));
             w.settle();
-            w.wheel(egui::pos2(640.0, 400.0), -600.0);
-            w.settle();
+            w.press_named("Sound");
             assert!(!w.shows("60 Hz"), "{theme:?}: the bands only once on");
             let crossfade = w.find("Crossfade", 0);
             w.click(crossfade.center());

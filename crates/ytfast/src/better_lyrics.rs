@@ -422,17 +422,18 @@ pub fn apple_refine_guide(app: &App, painter: &Painter, rect: Rect) {
 }
 
 /// Apple Music Refine's menus: clear (glass is painted behind them,
-/// [`apple_refine_menu_glass`]), a 1 edge of white@0.15, corners 16, shadow
-/// `0 15px 50px` black@0.75, 4 above and below the entries.
+/// [`apple_refine_menu_glass`]), a 1 edge of white@0.15, corners 16, 4
+/// above and below the entries, and a soft shadow (the theme's own, `0 15px
+/// 50px` black@0.75, was a dark cloud over the page around every menu).
 pub fn apple_refine_menu_frame() -> egui::Frame {
     egui::Frame::new()
         .stroke(Stroke::new(1.0, white(38)))
         .corner_radius(CornerRadius::same(16))
         .shadow(Shadow {
-            offset: [0, 15],
-            blur: 50,
+            offset: [0, 6],
+            blur: 24,
             spread: 0,
-            color: Color32::from_rgba_premultiplied(0, 0, 0, 191),
+            color: Color32::from_black_alpha(64),
         })
         .inner_margin(egui::Margin::symmetric(0, 4))
 }

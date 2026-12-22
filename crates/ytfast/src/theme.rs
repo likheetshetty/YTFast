@@ -840,6 +840,10 @@ pub fn restyle(ctx: &egui::Context) {
         v.panel_fill = PALETTE.window();
         v.window_fill = p.menu;
         v.window_stroke = Stroke::NONE;
+        // egui's own hard, dark shadow lay under every tooltip. What has a
+        // shadow here says so itself.
+        v.popup_shadow = egui::Shadow::NONE;
+        v.window_shadow = egui::Shadow::NONE;
         v.menu_corner_radius = CornerRadius::same(8);
         v.extreme_bg_color = p.surface;
         v.faint_bg_color = p.panel;
@@ -1632,6 +1636,14 @@ pub fn held(ui: &egui::Ui, response: &Response, by: f32) -> f32 {
             down,
             crate::motion::Spring::SNAPPY,
         )
+}
+
+/// Whether covers are darkened under the pointer, as YouTube Music darkens
+/// them: in its own look only. The others lay nothing dark over a cover and
+/// put their marks on white discs (the owner's word, 23 December 2026: "an
+/// ugly dark shadow which makes everything look horrible").
+pub fn darkens_covers() -> bool {
+    current() == Theme::YouTubeMusic
 }
 
 /// How a round icon button is drawn.
