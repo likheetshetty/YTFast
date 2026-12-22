@@ -442,17 +442,15 @@ Paolino), as `audio.rs` does.
 
 ## Current state
 
-- The newest release is 1.19.2 (22 December 2026), for Windows and the Mac.
+- The newest release is 1.20.0 (23 December 2026), for Windows and the Mac.
   What each version changed, and what was tested, is in
   [docs/history.md](docs/history.md), newest first.
-- Not yet tested: 1.19.0 to 1.19.2 with the owner's account (real covers, a
-  real music video) and on the Mac; a daily check that GitHub starts by
-  itself and that is red, with its e-mail; a release without a CI run of its
-  tag.
+- Not yet tested: 1.19.0 to 1.20.0 with the owner's account (real covers, a
+  real music video, songs in the place of videos, playlists shared with
+  other people) and on the Mac; a daily check that GitHub starts by itself
+  and that is red, with its e-mail; a release without a CI run of its tag.
 - Known and not mended (from the review of 13 November 2026; look in the
-  code first): LRCLIB's search result is taken with no check of its title,
-  is preferred to YouTube's own plain words, and then judges Musixmatch's,
-  whose artist is never compared; the playlist form reads the privacy from
+  code first): the playlist form reads the privacy from
   YouTube's English words, else Private; uninstalling removes the whole
   install folder. Radar: every song comes from YouTube's own radios (Deezer
   only votes), its leanings end with each station, and nothing measures how

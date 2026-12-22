@@ -4,6 +4,73 @@ Newest first: what changed, at whose word, what was tested and where. No
 chat loads this file: search it when you need to know why something is as
 it is. Put a new entry at the top, in a few sentences.
 
+1.20.0 (23 December 2026), at the owner's word: a list of what bothered
+them in daily use.
+
+- **The window opens once, whole** ("there's a flicker of it opening, and
+  then it opens properly"). winit maximises a hidden window by showing it
+  and hiding it again (emilk/egui#7746). Measured on an invisible Windows
+  desktop, looking at the window each millisecond: 1.19.2 showed it empty
+  for 64 and 108 ms, hid it for 1.7 and 3.3 s, and showed it again; now it
+  shows once, maximised, its first picture drawn (`ytfast-window`, the one
+  crate with an `unsafe` call). The look's font is there from the first
+  frame, and a window opened on a playing song has its colours at once.
+- **Nothing dark under the pointer** ("an ugly dark shadow which makes
+  everything look horrible"): no shadow under a card, no shade over its
+  cover, no black square on a row's; Play and ⋮ are dark on white discs.
+  YouTube Music's own look keeps YouTube Music's shade. Tooltips lost
+  egui's hard shadow, and the store looks' menus their dark cloud.
+- **A card's menu stays open** ("when I try to hover into the context menu,
+  it suddenly disappears"). A card drew its ⋮, and the menu with it, only
+  under the pointer. Up next's menus went too when a radio's chips arrived
+  or the list moved on. Escape closes a menu before the player page.
+- **Songs play in the place of their music videos** (Settings, "Songs
+  instead of music videos", on). Where YouTube pairs a video with its song,
+  the queue holds the song and the Song and Video switch still plays the
+  video. A music video about to play is asked for its song first (one
+  request, its own Up next), and its radio is asked from the song: a
+  video's radio was 49 videos in 50, a song's 49 songs in 50 (measured
+  signed out, 23 December 2026). Radios, mixes and an artist's Shuffle
+  leave out fans' uploads, videos and podcast episodes; playlists the
+  listener opens keep what they hold. An album whose page names music
+  videos takes its songs from its own playlist, matched by row (one
+  request, only then).
+- **The explicit "E"** also shows on albums and singles in search, on the
+  top result, in suggestions, on an album's own page, on Radar's new
+  releases, in Your stats, on a dragged row and on more player pages; a
+  mark seen in any answer is kept for that song. YouTube marks songs, never
+  music videos (0 of 126 looked at), so most missing ones were videos. A
+  song without it beside one of the same name with it is the clean edition.
+- **Lyrics keep better time.** LRCLIB's own word times are used (72 of 100
+  well-known songs have them): words start 0.20 s from another person's
+  times, where the estimate was 0.45 s. Among LRCLIB's records the timing
+  most agree on is taken, not the nearest length: judged by records it did
+  not choose from, more than 1 s off fell from 6.1% to 3.0% of songs. A
+  line's last word lights to its end (it was cut in 34% of lines), and the
+  clock no longer leaps 0.18 s ahead after a jump.
+- **Settings and the account's menu, new** ("looks very old gen"): six
+  tabs, cards of rows whose whole width turns their switch, a small picture
+  of each look. **Menus** (Settings): each kind of menu in the listener's
+  own order, by dragging, with what they never use left out (`menus.rs`).
+- **Apple Music Refine redesigned** ("horrible"): no capsule, no floating
+  bar, YouTube Music's sizes for the menu, one glass, a calm background,
+  words that read on any cover, lyrics sized to their panel
+  (`docs/look/better-lyrics-themes.md`).
+- **Icons:** each file compared with YouTube Music's page of the day: none
+  out of date. Radar's is drawn again to YouTube's measures, with a filled
+  one; the player page's arrow is YouTube's own; the window's buttons are
+  as thick as the icons beside them; the Update badge has a download arrow.
+SHARED
+Tested on the owner's Windows laptop: formatting, Clippy and COUNT tests
+passed; the demo out of the way looked at in all eight looks at 1707 by
+1019 (cards and rows under the pointer, menus, Settings' tabs, a dragged
+entry, the account's menu, Apple Music Refine's pages, lyrics and full
+screen with pastel and dark covers, search, albums, a playlist with music
+videos). Not yet tested: with the owner's account (whether their albums
+name videos, how often a radio brings one, a paired song's mark; `ytfast
+--verbose` notes the counts), on the screen itself (the opening), with
+Bluetooth headphones, and on the Mac.
+
 Shorter instructions for the coding assistants (22 December 2026, no new
 version), at the owner's word. A chat about YTFast began with 250 KB of
 them, more than half of it this history; now it begins with 35 KB. The
