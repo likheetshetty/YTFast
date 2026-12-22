@@ -222,9 +222,10 @@ in `video.rs`) runs only when `YTFAST_TEST_VIDEO` names a YouTube H.264
 picture stream (720p, `yt-dlp -f 136`, as YouTube serves it); run it with
 `--release`. Such a file is never committed.
 
-Four tests ask the real services, and only when told to:
+Five tests ask the real services, and only when told to:
 `musixmatch_itself` when `YTFAST_TEST_MUSIXMATCH` names a folder for
-Musixmatch's session, `google_translate_itself` when
+Musixmatch's session, `lrclib_itself`
+when `YTFAST_TEST_LRCLIB` is set, `google_translate_itself` when
 `YTFAST_TEST_TRANSLATE` is set, `deezer_itself` (YOASOBI's related
 artists and radio) when `YTFAST_TEST_DEEZER` is set, and
 `discord_itself` (the Discord app on the computer says hello and takes
@@ -329,8 +330,10 @@ crates/ytfast-core/   the engine (no user interface)
   src/video.rs        the video mode's pictures: YouTube's H.264 read as
                       it downloads, decoded (rusty_h264) in time with the
                       music
-  src/lyrics.rs       LRCLIB's lyrics and LRC text; words' times
-                      estimated from a line's
+  src/lyrics.rs       lyrics and LRC text; words' times estimated from
+                      a line's
+  src/lrclib.rs       LRCLIB: choosing among its records the timing most
+                      agree on, and its word times
   src/musixmatch.rs   Musixmatch: lyrics timed word by word, people's
                       translations and rōmaji, and songs' genres
   src/translate.rs    lyrics in English and in Latin letters (people's,
