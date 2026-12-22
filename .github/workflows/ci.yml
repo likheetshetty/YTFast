@@ -1,6 +1,6 @@
-# Checks every push, and builds YTFast (the app) and ytfast-check for the two
-# computers YTFast targets. The builds are downloadable from the run's
-# "Artifacts" section.
+# Checks every push to a branch, and builds YTFast (the app) and ytfast-check
+# for the two computers YTFast targets. The builds are downloadable from the
+# run's "Artifacts" section.
 #
 # Each action is pinned to the full commit of its release (the version is in
 # the comment beside it), so a moved tag cannot change what builds the app.
@@ -8,7 +8,10 @@
 name: CI
 
 on:
+  # Branches only. A release's tag is on a commit of main that CI has checked
+  # already, and the Release workflow takes that run's apps.
   push:
+    branches: ["**"]
   pull_request:
   workflow_dispatch:
 

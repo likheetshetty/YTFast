@@ -1312,6 +1312,16 @@ starts it again.
 
 ## Current state
 
+CI runs for branches only, no longer for a release's tag (22 December 2026,
+no new version). The tag is on a commit of `main` that CI checks anyway,
+and three of the last eight tag runs (1.18.5, 1.19.0, 1.19.2) went red
+only because GitHub had no free Mac for them within 15 minutes; `main`'s
+runs on the same commits passed. The Release workflow takes any CI run
+that passed on the commit, and all of the last eight releases had one on
+`main`. Should a tagged commit ever have no run of its own (it was not the
+newest commit of its push), start one: `gh workflow run CI --ref
+v<version>`. Not yet tested: a release without the tag's run.
+
 1.19.2 (22 December 2026), at the owner's word ("Make videos bigger", to
 pictures of a trial at their window's size): in Dynamic Background a music
 video gets a wider column, as Glassy Blur and Lucid give theirs. It is 811
