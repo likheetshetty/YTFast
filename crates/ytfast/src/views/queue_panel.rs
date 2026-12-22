@@ -92,7 +92,7 @@ pub fn list(app: &App, ui: &mut egui::Ui) {
             dragging = carry(app, ui, entries, id, list);
         }
         autoplay(app, ui);
-        ui.add_space(24.0 + super::list_foot());
+        ui.add_space(24.0);
     });
     ui.data_mut(|d| match dragging {
         Some(id) => {
@@ -142,8 +142,12 @@ fn carry(
     if theme::dynamic() {
         crate::dynamic::glass(ghost.painter(), rect, CornerRadius::same(8));
     } else if theme::apple_refine() {
-        // Solid: the look's panel colour lets the row under it show.
-        crate::better_lyrics::apple_refine_solid(ghost.painter(), rect, CornerRadius::same(8));
+        crate::better_lyrics::apple_refine_panel(
+            ghost.painter(),
+            rect,
+            crate::better_lyrics::REFINE_ROW,
+            true,
+        );
     } else {
         ghost
             .painter()

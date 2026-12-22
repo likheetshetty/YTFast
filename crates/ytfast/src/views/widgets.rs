@@ -138,8 +138,7 @@ fn picture_at(
     };
     let [width, height] = texture.size();
     let aspect = width as f32 / height.max(1) as f32;
-    // Apple Music Refine: rows' covers 56 across have corners 16, 32 ones 8,
-    // and every picture a 1 edge of `rgb(175, 175, 175)` at 15%.
+    // Apple Music Refine: every picture has a 1 edge of white@0.08, as Apple's.
     let refine = theme::apple_refine();
     let radius = drawn_radius(rect, radius);
     let mut zoom = 1.;
@@ -165,7 +164,7 @@ fn picture_at(
         ui.painter().rect_stroke(
             drawn,
             radius,
-            egui::Stroke::new(1.0, Color32::from_rgba_unmultiplied(175, 175, 175, 38)),
+            egui::Stroke::new(1.0, Color32::from_white_alpha(20)),
             egui::StrokeKind::Inside,
         );
     }
@@ -192,19 +191,18 @@ fn drawn_radius(rect: Rect, radius: CornerRadius) -> CornerRadius {
 }
 
 /// Apple Music Refine's corners for a small picture in `rect` asked for
-/// with `radius`: 10 at 48 across, 16 above that up to 64, 8 for a smaller
-/// one (28 to 40). A round picture (an artist's) stays round: until 1.14.1
+/// with `radius`: 6 up to 40 across, 8 up to 100, so a smaller picture is
+/// never rounder than a larger one (cards 10, an album's cover 12, the
+/// player page's 16). A round picture (an artist's) stays round: until 1.14.1
 /// an artist in a list or among the search box's suggestions was a square
 /// with round corners.
 fn refine_radius(rect: Rect, radius: CornerRadius) -> CornerRadius {
     let side = rect.width();
     if f32::from(radius.nw) >= side.min(rect.height()) / 2.0 {
         radius
-    } else if side == 48.0 {
-        CornerRadius::same(10)
-    } else if (48.0..=64.0).contains(&side) {
-        CornerRadius::same(16)
     } else if (28.0..=40.0).contains(&side) {
+        CornerRadius::same(6)
+    } else if (40.0..=100.0).contains(&side) {
         CornerRadius::same(8)
     } else {
         radius
@@ -758,7 +756,7 @@ pub fn track_row_in(
         6
     } else if theme::lucid() {
         12
-    } else if style.album || premium || theme::dynamic() {
+    } else if style.album || premium || theme::dynamic() || theme::apple_refine() {
         8
     } else {
         0
@@ -1722,6 +1720,8 @@ pub fn card_with_text(app: &App, ui: &mut egui::Ui, card: &Card, size: f32, text
         CornerRadius::same(255)
     } else if theme::dynamic() {
         CornerRadius::same(crate::dynamic::RADIUS_ART_LG)
+    } else if theme::apple_refine() {
+        CornerRadius::same(crate::better_lyrics::REFINE_CARD)
     } else {
         CornerRadius::same(8)
     };
@@ -2521,10 +2521,11 @@ mod tests {
     fn apple_music_refine_keeps_an_artist_round() {
         let square = |side: f32| Rect::from_min_size(pos2(0.0, 0.0), Vec2::splat(side));
         let (cover, round) = (CornerRadius::same(4), CornerRadius::same(255));
-        // A row's cover and a suggestion's: 16 and 8.
-        assert_eq!(refine_radius(square(56.0), cover), CornerRadius::same(16));
-        assert_eq!(refine_radius(square(48.0), cover), CornerRadius::same(10));
-        assert_eq!(refine_radius(square(32.0), cover), CornerRadius::same(8));
+        // A row's cover and a suggestion's: 8 and 6.
+        assert_eq!(refine_radius(square(56.0), cover), CornerRadius::same(8));
+        assert_eq!(refine_radius(square(48.0), cover), CornerRadius::same(8));
+        assert_eq!(refine_radius(square(40.0), cover), CornerRadius::same(6));
+        assert_eq!(refine_radius(square(32.0), cover), CornerRadius::same(6));
         // Other sizes keep what was asked.
         assert_eq!(refine_radius(square(24.0), cover), cover);
         assert_eq!(
@@ -2544,8 +2545,8 @@ mod tests {
         // pointer) takes the cover's corners as drawn; the other looks keep
         // what the row asks.
         crate::theme::set(crate::theme::Theme::AppleMusicRefine);
-        assert_eq!(drawn_radius(square(56.0), cover), CornerRadius::same(16));
-        assert_eq!(drawn_radius(square(32.0), cover), CornerRadius::same(8));
+        assert_eq!(drawn_radius(square(56.0), cover), CornerRadius::same(8));
+        assert_eq!(drawn_radius(square(32.0), cover), CornerRadius::same(6));
         crate::theme::set(crate::theme::Theme::YouTubeMusic);
         assert_eq!(drawn_radius(square(56.0), cover), cover);
     }

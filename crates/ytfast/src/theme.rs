@@ -20,9 +20,9 @@ pub enum Theme {
     /// The playing song's cover, blurred and slowly moving, behind the
     /// whole window, with glass over it (`crate::dynamic`).
     DynamicBackground,
-    /// Better Lyrics' "Apple Music Refine" (ankit008-mishra) over YouTube
-    /// Music's look: the cover behind every page, floating bars, SF Pro
-    /// (`crate::better_lyrics`).
+    /// After Better Lyrics' "Apple Music Refine" (ankit008-mishra), drawn
+    /// anew in the manner of Apple Music's desktop app: the song's colours
+    /// behind every page, one glass, SF Pro (`crate::better_lyrics`).
     AppleMusicRefine,
     /// Better Lyrics' "Glassy Blur" (ankit008-mishra): Dynamic Background's
     /// look (its CSS carries chengggit's Dynamic Background theme), with
@@ -119,7 +119,7 @@ impl Theme {
             ),
             Self::AppleMusicRefine => (
                 "Apple Music Refine",
-                "Better Lyrics' theme: the song's cover behind it all, floating bars",
+                "The song's colours behind calm glass, with Apple Music's lyrics",
             ),
             Self::GlassyBlur => (
                 "Glassy Blur",
@@ -372,8 +372,7 @@ pub fn top_bar_height() -> f32 {
     }
 }
 
-/// The player bar: 72 (Premium 96, floating inside it; Apple Music
-/// Refine 80, its pill 60 high and 20 from the foot).
+/// The player bar: 72 (Premium 96, floating inside it).
 pub fn player_bar_height() -> f32 {
     if current() == Theme::BetterYtm {
         return 96.;
@@ -382,8 +381,6 @@ pub fn player_bar_height() -> f32 {
         96.0
     } else if darky() {
         64.0
-    } else if apple_refine() {
-        80.0
     } else {
         72.0
     }
@@ -1311,8 +1308,11 @@ pub fn menu_frame() -> egui::Frame {
     if dynamic() && !glassy_blur() {
         return crate::dynamic::menu_frame();
     }
-    if apple_refine() || glassy_blur() {
-        return crate::better_lyrics::apple_refine_menu_frame();
+    if glassy_blur() {
+        return crate::better_lyrics::glassy_menu_frame();
+    }
+    if apple_refine() {
+        return crate::better_lyrics::apple_refine_panel_frame(8);
     }
     if premium() {
         return egui::Frame::new()
@@ -1348,8 +1348,11 @@ pub fn menu(ui: &mut egui::Ui) {
     if dynamic() && !glassy_blur() {
         crate::dynamic::glass_behind(ui, crate::dynamic::RADIUS_PANEL_LG);
     }
-    if apple_refine() || glassy_blur() {
-        crate::better_lyrics::apple_refine_menu_glass(ui);
+    if glassy_blur() {
+        crate::better_lyrics::glassy_menu_glass(ui);
+    }
+    if apple_refine() {
+        crate::better_lyrics::apple_refine_panel_glass(ui);
     }
     ui.set_width(MENU_WIDTH);
     ui.spacing_mut().item_spacing.y = 0.0;
@@ -1369,8 +1372,8 @@ pub fn menu_choice(ui: &mut egui::Ui, chosen: bool, text: &str) -> Response {
 }
 
 fn menu_entry(ui: &mut egui::Ui, icon: Option<Icon>, text: &str) -> Response {
-    if apple_refine() || glassy_blur() {
-        return refine_menu_entry(ui, icon, text);
+    if glassy_blur() {
+        return glassy_menu_entry(ui, icon, text);
     }
     let (rect, response) =
         ui.allocate_exact_size(Vec2::new(ui.available_width(), 48.0), Sense::click());
@@ -1390,7 +1393,11 @@ fn menu_entry(ui: &mut egui::Ui, icon: Option<Icon>, text: &str) -> Response {
             } else {
                 (CornerRadius::ZERO, Color32::from_white_alpha(13))
             };
-            ui.painter().rect_filled(rect, corners, hover);
+            if apple_refine() {
+                entry_fill(ui, rect, hover);
+            } else {
+                ui.painter().rect_filled(rect, corners, hover);
+            }
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
         }
         // A disabled entry's words are #717171 and its icon #606060.
@@ -1436,7 +1443,7 @@ fn entry_fill_shape(row: Rect, plain: Color32) -> (Rect, CornerRadius, Color32) 
     if apple_refine() {
         (
             row.shrink2(Vec2::new(6.0, 0.0)),
-            CornerRadius::same(8),
+            CornerRadius::same(crate::better_lyrics::REFINE_ROW),
             Color32::from_white_alpha(31),
         )
     } else if dynamic() {
@@ -1450,12 +1457,12 @@ fn entry_fill_shape(row: Rect, plain: Color32) -> (Rect, CornerRadius, Color32) 
     }
 }
 
-/// Both store themes' menu entries: 34 high, padding 0 14, its words
+/// Glassy Blur's menu entries: 34 high, padding 0 14, its words
 /// (14/500 white) at the left and its icon at the right (`flex-direction:
 /// row-reverse`), white@0.12 under the pointer: 6 in from each side with
 /// corners 8, as the search box's suggestions (from edge to edge, the
 /// first and last entries' corners stood out past the menu's round ones).
-fn refine_menu_entry(ui: &mut egui::Ui, icon: Option<Icon>, text: &str) -> Response {
+fn glassy_menu_entry(ui: &mut egui::Ui, icon: Option<Icon>, text: &str) -> Response {
     let (rect, response) =
         ui.allocate_exact_size(Vec2::new(ui.available_width(), 34.0), Sense::click());
     let enabled = ui.is_enabled();
@@ -1832,11 +1839,15 @@ pub fn chip(ui: &mut egui::Ui, text: &str, chosen: bool, height: f32) -> Respons
                 PALETTE.text,
             )
         };
-        let corners = CornerRadius::same(
-            crate::import_theme::active()
-                .corners
-                .unwrap_or(if premium() { 10 } else { 8 }),
-        );
+        let corners = CornerRadius::same(crate::import_theme::active().corners.unwrap_or(
+            if premium() {
+                10
+            } else if apple_refine() {
+                crate::better_lyrics::REFINE_CARD
+            } else {
+                8
+            },
+        ));
         let drawn = crate::motion::scaled(rect, held(ui, &response, 0.04));
         ui.painter().rect_filled(drawn, corners, fill);
         if premium() && response.has_focus() {
@@ -2060,7 +2071,7 @@ pub fn focus_ring(ui: &egui::Ui, rect: Rect, corners: CornerRadius) {
 /// the bar `#3ea6ff`@0.30; off, `#909090` and white@0.30. Named `name`
 /// for screen readers. Takes 36×20.
 pub fn toggle(ui: &mut egui::Ui, on: bool, name: &str) -> Response {
-    if dynamic() {
+    if dynamic() || apple_refine() {
         return crate::dynamic::toggle(ui, on, name);
     }
     let (rect, response) = ui.allocate_exact_size(egui::vec2(36.0, 20.0), Sense::click());
@@ -2161,15 +2172,16 @@ mod tests {
 
     #[test]
     fn store_shelves_and_menus_match_chrome_at_1280() {
-        for (look, left, width) in [
-            (Theme::AppleMusicRefine, 106.0, 828.0),
-            (Theme::GlassyBlur, 100.0, 840.0),
+        for (look, left, width, margin, corners) in [
+            (Theme::AppleMusicRefine, 106.0, 828.0, 8, 14),
+            (Theme::GlassyBlur, 100.0, 840.0, 4, 16),
         ] {
             set(look);
             let grid = Grid::new(1280.0, 1040.0);
             assert_eq!((grid.left, grid.width), (left, width));
-            assert_eq!(menu_frame().inner_margin, egui::Margin::symmetric(0, 4));
-            assert_eq!(menu_frame().corner_radius, CornerRadius::same(16));
+            let frame = menu_frame();
+            assert_eq!(frame.inner_margin, egui::Margin::symmetric(0, margin));
+            assert_eq!(frame.corner_radius, CornerRadius::same(corners));
         }
         set(Theme::YouTubeMusic);
     }
@@ -2590,8 +2602,7 @@ mod tests {
         assert_eq!(side(at(521.0, 598.0), 72.0), (under, 4.0));
         assert_eq!(side(at(8.0, 880.0), 72.0), (under, 4.0));
         // The player bar's Like: YouTube Music's bar (72 high, its buttons
-        // 18 down it), Apple Music Refine's pill (its top 80 from the
-        // foot, its buttons 12 down it) and Premium's (96).
+        // 18 down it), one 80 high and Premium's (96).
         assert_eq!(side(at(1127.0, 1019.0 - 54.0), 72.0), (over, 22.0));
         assert_eq!(side(at(1127.0, 1019.0 - 68.0), 80.0), (over, 16.0));
         assert_eq!(side(at(700.0, 1019.0 - 66.0), 96.0), (over, 34.0));

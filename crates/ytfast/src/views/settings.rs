@@ -672,7 +672,7 @@ fn menu_entry(
         if theme::dynamic() {
             crate::dynamic::glass(ui.painter(), pane, corners);
         } else if theme::apple_refine() {
-            crate::better_lyrics::apple_refine_solid(ui.painter(), pane, corners);
+            crate::better_lyrics::apple_refine_panel(ui.painter(), pane, corners.nw, false);
         } else {
             ui.painter().rect_filled(pane, corners, PALETTE.menu);
         }

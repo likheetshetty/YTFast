@@ -906,7 +906,7 @@ fn sort_button(
     } else if theme::apple_refine() {
         // Apple Music Refine: its menus' glass (its panel colour was
         // clear, and the orders lay on the cards under them).
-        crate::better_lyrics::apple_refine_dialog_frame()
+        crate::better_lyrics::apple_refine_panel_frame(0)
     } else {
         egui::Frame::new()
             .fill(PALETTE.panel)
@@ -923,7 +923,7 @@ fn sort_button(
                 crate::dynamic::glass_behind(ui, crate::dynamic::RADIUS_PANEL_LG);
             }
             if theme::apple_refine() {
-                crate::better_lyrics::apple_refine_dialog_glass(ui);
+                crate::better_lyrics::apple_refine_panel_glass(ui);
             }
             ui.set_width(305.0);
             ui.spacing_mut().item_spacing = Vec2::ZERO;

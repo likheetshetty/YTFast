@@ -107,6 +107,9 @@ pub struct Wash {
     /// `brightness` and `contrast` allow. (Dynamic Background's are not: a
     /// strong colour stays stronger there.)
     pub capped: bool,
+    /// The darkest it gets, of 255: the rest is squeezed over it. A black
+    /// cover then leaves charcoal, not a hole.
+    pub floor: f32,
 }
 
 /// Dynamic Background's (and Glassy Blur's, which carries it):
@@ -118,22 +121,22 @@ pub const DYNAMIC_WASH: Wash = Wash {
     contrast: 1.0,
     dim: true,
     capped: false,
+    floor: 0.0,
 };
 
-/// Apple Music Refine's: Dynamic Background's colours made darker and
-/// deeper by the theme's own `brightness(0.55) contrast(1.3)`, a light
-/// cover dimmed further. A dark cover gives near black with one deep
-/// colour, as the theme's store pictures show; a pale or a bright one
-/// stays dark and calm: with the colours capped, no part of it is ever
-/// brighter than 144 of 255. (1.13.0 matched the pictures' colours with
-/// `saturate(3)` and no dimming, which was right for their dark covers and
-/// neon for a pale one: the owner found it ugly.)
+/// Apple Music Refine's: the cover's colours a little richer and much
+/// darker, on charcoal, a light cover dimmed further, so the page is calm and
+/// its words read whatever the cover: no part is brighter than 100 of 255 or
+/// darker than 12. (The theme's own `contrast(1.3)` crushed every colour
+/// under 53 to black, so a dark cover gave a dead black window, and left a
+/// pale one at 144; 1.13.0's `saturate(3)` was neon.)
 pub const APPLE_REFINE_WASH: Wash = Wash {
-    saturate: 1.5,
-    brightness: 0.55,
-    contrast: 1.3,
+    saturate: 1.35,
+    brightness: 0.36,
+    contrast: 1.0,
     dim: true,
     capped: true,
+    floor: 12.0,
 };
 
 impl Wash {
@@ -565,7 +568,8 @@ pub fn wash_with(soft: &ColorImage, recipe: &Wash) -> ColorImage {
     let image = toned
         .into_iter()
         .map(|rgb| {
-            let [r, g, b] = rgb.map(|c| (c * dim).round() as u8);
+            let left = 1.0 - recipe.floor / 255.0;
+            let [r, g, b] = rgb.map(|c| (recipe.floor + c * dim * left).round() as u8);
             Color32::from_rgb(r, g, b)
         })
         .collect();
@@ -1039,12 +1043,16 @@ mod tests {
         assert_eq!(Wash::of(theme::Theme::DynamicBackground), DYNAMIC_WASH);
         assert_eq!(Wash::of(theme::Theme::GlassyBlur), DYNAMIC_WASH);
         assert_eq!(Wash::of(theme::Theme::AppleMusicRefine), APPLE_REFINE_WASH);
-        // Apple Music Refine's is darker, with more contrast: mid grey
-        // (128 × 0.55 - 127.5) × 1.3 + 127.5, about 53.
+        // Apple Music Refine's is darker, on charcoal: mid grey is
+        // 12 + 128 × 0.36 × (243 / 255), about 56.
         let grey = ColorImage::new([24, 24], vec![Color32::from_rgb(128, 128, 128); 576]);
         let p = wash_with(&grey, &APPLE_REFINE_WASH).pixels[0];
-        assert!((i32::from(p.r()) - 53).abs() <= 1, "{p:?}");
+        assert!((i32::from(p.r()) - 56).abs() <= 1, "{p:?}");
         assert_eq!((p.r(), p.r()), (p.g(), p.b()));
+        // A black cover leaves charcoal.
+        let black = ColorImage::new([24, 24], vec![Color32::BLACK; 576]);
+        let p = wash_with(&black, &APPLE_REFINE_WASH).pixels[0];
+        assert_eq!(p, Color32::from_rgb(12, 12, 12));
     }
 
     /// The average light of a background, 0 to 1.
@@ -1080,17 +1088,18 @@ mod tests {
             let dynamic = light_of(&wash_with(cover, &DYNAMIC_WASH));
             let refined = light_of(&wash_with(cover, &APPLE_REFINE_WASH));
             assert!(dynamic <= 0.45, "{dynamic} for {:?}", cover.pixels[0]);
+            // (On its charcoal, which a black cover shows whole.)
             assert!(
-                refined <= dynamic + 0.001,
+                refined <= dynamic.max(0.1) + 0.001,
                 "{refined} over {dynamic} for {:?}",
                 cover.pixels[0]
             );
         }
-        // In Apple Music Refine no part of any is brighter than 144 of
-        // 255 (full, made darker and deeper: 255 × 0.55, then the contrast).
+        // In Apple Music Refine no part of any is brighter than 100 of
+        // 255 (12 + 255 × 0.36 × 243 / 255).
         for cover in &covers {
             for p in &wash_with(cover, &APPLE_REFINE_WASH).pixels {
-                assert!(p.r().max(p.g()).max(p.b()) <= 145, "{p:?}");
+                assert!(p.r().max(p.g()).max(p.b()) <= 100, "{p:?}");
             }
         }
     }

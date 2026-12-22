@@ -22,8 +22,8 @@ pub fn show(app: &App, ui: &egui::Ui) {
     let frame = match current {
         // Dynamic Background: glass, corners 24, the theme's shadow.
         _ if dynamic => crate::dynamic::dialog_frame(),
-        // Apple Music Refine: its menus' glass, darker, corners 16.
-        _ if refine => crate::better_lyrics::apple_refine_dialog_frame(),
+        // Apple Music Refine: its glass, as its menus.
+        _ if refine => crate::better_lyrics::apple_refine_panel_frame(0),
         // Premium: one frame for every dialog, corners 16.
         _ if premium => egui::Frame::new()
             .fill(PALETTE.panel)
@@ -72,7 +72,7 @@ pub fn show(app: &App, ui: &egui::Ui) {
                 crate::dynamic::glass_behind(ui, crate::dynamic::RADIUS_PANEL_LG);
             }
             if refine {
-                crate::better_lyrics::apple_refine_dialog_glass(ui);
+                crate::better_lyrics::apple_refine_panel_glass(ui);
             }
             ui.spacing_mut().item_spacing = egui::Vec2::ZERO;
             match current {

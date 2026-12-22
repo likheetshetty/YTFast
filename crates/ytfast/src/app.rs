@@ -13087,7 +13087,8 @@ mod tests {
         parts
     }
 
-    /// Selection follows the floating bar on Refine, the window elsewhere.
+    /// The bar for ticked songs stands on the window's middle line, as the
+    /// player bar's song, whatever the menu does.
     #[test]
     fn selected_songs_are_centred_over_the_player() {
         use crate::theme::Theme;
@@ -13704,79 +13705,67 @@ mod tests {
         }
     }
 
+    /// Apple Music Refine puts the menu, the player bar and what they hold
+    /// where YouTube Music does, at every window's size: no capsule, no
+    /// floating bar, no small entries. Its own: the search box on the page's
+    /// middle line between the arrows and the account, and the player bar's
+    /// song on the bar's.
     #[test]
-    fn refine_moves_navigation_into_the_capsule() {
-        use crate::theme::Theme;
-        for size in [
-            egui::vec2(1707., 1019.),
-            egui::vec2(1280., 820.),
-            egui::vec2(960., 600.),
-        ] {
-            let parts = keyed(parts_of(Theme::AppleMusicRefine, "home", size, false));
-            let bar = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(size.x, 64.));
-            let capsule = crate::better_lyrics::apple_refine_top_bar(bar, 0.);
-            for name in ["Menu", "Back", "Forward", "Account"] {
-                let button = parts
-                    .get(&("Button".to_string(), name.to_string(), 0))
-                    .unwrap();
-                assert!(capsule.contains(button.center()), "{name}: {button:?}");
-            }
-        }
-    }
-
-    /// Check the real progress track, not the Previous/Next shelf arrows.
-    #[test]
-    fn refine_progress_follows_the_floating_player() {
+    fn refine_joins_its_bars_to_the_window() {
         use crate::theme::Theme;
         for size in [
             egui::vec2(1707.0, 1019.0),
-            egui::vec2(1000.0, 700.0),
+            egui::vec2(1280.0, 820.0),
             egui::vec2(MIN_WINDOW_SIZE[0], MIN_WINDOW_SIZE[1]),
         ] {
-            let parts = keyed(parts_of(Theme::AppleMusicRefine, "home", size, false));
-            let part = |role: &str, name: &str| {
+            let at = |look| keyed(parts_of(look, "home", size, false));
+            let (youtube, refine) = (at(Theme::YouTubeMusic), at(Theme::AppleMusicRefine));
+            // In the window, the leftmost, and for the player bar's own in
+            // its bar: a shelf has a Previous and a Next too.
+            let find = |parts: &HashMap<(String, String, usize), egui::Rect>,
+                        role: &str,
+                        name: &str| {
+                let in_bar = matches!(
+                    name,
+                    "Previous" | "Pause" | "Next" | "Position in the song" | "Open the player page"
+                );
+                let from = if in_bar { size.y - 90.0 } else { 0.0 };
                 parts
                     .iter()
-                    .filter(|((r, n, _), b)| {
-                        r == role
-                            && n == name
-                            && (size.y - 80. ..=size.y - 20.).contains(&b.center().y)
-                            && (role == "Slider" || (b.center().y - (size.y - 50.)).abs() <= 1.)
+                    .filter(|((r, n, _), at)| {
+                        r == role && n == name && (from..=size.y).contains(&at.center().y)
                     })
-                    .map(|(_, rect)| *rect)
-                    .next()
+                    .map(|(_, at)| *at)
+                    .min_by(|a, b| a.left().total_cmp(&b.left()))
                     .unwrap_or_else(|| panic!("{size:?}: missing {name}"))
             };
-            // Accessibility bounds are snapped to logical pixels.
-            let line = part("Slider", "Position in the song");
-            let pill = crate::better_lyrics::apple_refine_player_bar(egui::Rect::from_min_size(
-                egui::Pos2::ZERO,
-                size,
-            ));
-            assert!(
-                (line.center().x - pill.center().x).abs() <= 0.51,
-                "{size:?}: track {line:?} in {pill:?}"
-            );
-            assert!(
-                (line.width() - (pill.width() - 120.)).abs() <= 0.51,
-                "{size:?}: track {line:?} in {pill:?}"
-            );
-            assert!(
-                (line.top() + 2. - (size.y - 32.5)).abs() <= 0.51,
-                "{size:?}: track {line:?} in {pill:?}"
-            );
-            for name in ["Previous", "Next"] {
-                let button = part("Button", name);
-                assert!(pill.contains_rect(button), "{size:?}: {name} {button:?}");
+            for (role, name) in [
+                ("Button", "Menu"),
+                ("Button", "Explore"),
+                ("Button", "Library"),
+                ("Button", "New playlist"),
+                ("Button", "Liked Music"),
+                ("Button", "Previous"),
+                ("Button", "Pause"),
+                ("Button", "Next"),
+                ("Button", "Open the player page"),
+                ("Slider", "Position in the song"),
+            ] {
+                let (a, b) = (find(&youtube, role, name), find(&refine, role, name));
+                assert!(
+                    (a.min - b.min).length() <= 1.0 && (a.max - b.max).length() <= 1.0,
+                    "{size:?} {name}: {a:?} in YouTube Music, {b:?} here"
+                );
             }
-            let likes = parts
-                .iter()
-                .filter(|(key, rect)| {
-                    key.0 == "Button" && key.1 == "Like" && pill.contains(rect.center())
-                })
-                .count();
-            // Like fits even at the minimum supported window width.
-            assert_eq!(likes, 1, "{size:?}");
+            // The song's line runs the window's width.
+            let line = find(&refine, "Slider", "Position in the song");
+            assert_eq!((line.left(), line.right()), (0.0, size.x), "{size:?}");
+            // The search box between the arrows and the account.
+            let (forward, account) = (
+                find(&refine, "Button", "Forward"),
+                find(&refine, "Button", "Account"),
+            );
+            assert!(forward.right() < account.left(), "{size:?}");
         }
     }
 }

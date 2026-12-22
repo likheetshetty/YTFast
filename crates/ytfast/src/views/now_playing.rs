@@ -42,9 +42,11 @@ pub fn show(app: &App, ui: &mut egui::Ui) {
         );
         return;
     };
-    // Apple Music Refine: Better Lyrics' player page, as Glassy Blur's,
-    // with its own cover, tabs and lyrics.
-    if theme::apple_refine() {
+    // Apple Music Refine in full screen: the song's name under its cover and
+    // the lyrics alone beside it. (Else it is laid out as Dynamic Background,
+    // with Apple's lyrics.)
+    let refine = theme::apple_refine();
+    if refine && app.fullscreen {
         return super::glassy::page(app, ui, entry);
     }
 
@@ -54,6 +56,8 @@ pub fn show(app: &App, ui: &mut egui::Ui) {
         let window = ui.ctx().content_rect().width();
         let places = if theme::lucid() && !app.fullscreen && app.video_mode {
             places_sharing(window, area, StorePanel::GlassyVideo)
+        } else if refine && video::chosen(app) {
+            video_places(window, area)
         } else {
             places(window, area, app.fullscreen)
         };
@@ -89,6 +93,13 @@ pub fn show(app: &App, ui: &mut egui::Ui) {
         NpTab::UpNext => queue_panel::list(app, &mut ui),
         NpTab::Lyrics if theme::catalog_player() => {
             super::glassy::catalog_lyrics(app, &mut ui, entry);
+        }
+        NpTab::Lyrics if refine => {
+            super::glassy::lyrics(app, &mut ui, entry, false, &super::glassy::APPLE_REFINE)
+        }
+        NpTab::Related if refine => {
+            let look = super::glassy::related_look(ui.available_width());
+            related_in(app, &mut ui, entry, &look)
         }
         NpTab::Lyrics if theme::darky() => {
             super::glassy::lyrics(app, &mut ui, entry, app.fullscreen, &super::glassy::GLASSY)
@@ -213,7 +224,11 @@ pub(super) fn places(window: f32, area: Rect, fullscreen: bool) -> Places {
         let size = catalog_limit(p.room.width());
         return centred_on_the_column(p, size);
     }
-    if !fullscreen && (theme::darky() || theme::current() == theme::Theme::DynamicBackground) {
+    if !fullscreen
+        && (theme::darky()
+            || theme::apple_refine()
+            || theme::current() == theme::Theme::DynamicBackground)
+    {
         let p = places_sharing(window, area, StorePanel::Half);
         let size = p.room.width().min(largest_cover());
         return centred_on_the_column(p, size);
@@ -377,7 +392,12 @@ fn picture(app: &App, ui: &egui::Ui, places: &Places, entry: &Entry) {
     video::switch(app, ui, places.switch);
     if video::shown(app) {
         let place = video_in(places.room);
-        video::paint(app, ui, place, CornerRadius::ZERO);
+        let corners = if theme::apple_refine() {
+            CornerRadius::same(super::glassy::APPLE_REFINE.cover_radius)
+        } else {
+            CornerRadius::ZERO
+        };
+        video::paint(app, ui, place, corners);
         cover_click(app, ui, place);
         return;
     }
@@ -395,6 +415,8 @@ fn picture(app: &App, ui: &egui::Ui, places: &Places, entry: &Entry) {
         6
     } else if theme::darky() {
         12
+    } else if theme::apple_refine() {
+        super::glassy::APPLE_REFINE.cover_radius
     } else {
         8
     });
@@ -408,6 +430,12 @@ fn picture(app: &App, ui: &egui::Ui, places: &Places, entry: &Entry) {
         ui.painter().add(shadow.as_shape(art, corners));
     }
     let thumb = entry.track.thumbnail.as_ref();
+    if theme::apple_refine()
+        && let Some(shadow) = super::glassy::APPLE_REFINE.cover_shadow
+    {
+        ui.painter()
+            .add(shadow.as_shape(widgets::shape_in(art, thumb), corners));
+    }
     if !widgets::big_picture(app, ui, art, thumb, corners) {
         ui.painter()
             .rect_filled(widgets::shape_in(art, thumb), corners, PALETTE.thumb);
@@ -1036,7 +1064,7 @@ pub(super) fn related_in(app: &App, ui: &mut egui::Ui, entry: &Entry, look: &pag
                     } else {
                         page::sections(app, ui, &route, found, look);
                     }
-                    ui.add_space(32.0 + super::list_foot());
+                    ui.add_space(32.0);
                 });
         }
         Some(crate::app::Loadable::Failed(message)) => {

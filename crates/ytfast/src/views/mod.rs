@@ -30,26 +30,14 @@ use crate::theme::{self, PALETTE};
 /// The search box's ID, to focus it from a shortcut.
 pub const SEARCH_BOX: &str = "ytfast-search-box";
 
-/// How far from its foot a page dissolves into the background under a
-/// floating bar (Apple Music Refine), gone for the last fifth of it; half
-/// as far at its top.
-const EDGE_FADE: f32 = 48.0;
-
-/// The room more that a list on the player page (Up next, Related) needs
-/// under its last thing. Apple Music Refine's page dissolves into the
-/// background over its floating bar, for the last [`EDGE_FADE`] of it, and
-/// its panel reaches 8 under that (it is laid out over YouTube Music's
-/// bar, 72 high): what ends a list, as Up next's Autoplay switch, could
-/// never be scrolled whole into sight.
-fn list_foot() -> f32 {
-    if theme::apple_refine() {
-        EDGE_FADE + 8.0
-    } else {
-        0.0
-    }
-}
+/// How far from its top a page dissolves into the background under a bar
+/// with no edge of its own (Apple Music Refine's search box and buttons).
+const EDGE_FADE: f32 = 24.0;
 
 pub fn show(app: &App, ui: &mut egui::Ui) {
+    if theme::apple_refine() {
+        crate::better_lyrics::apple_refine_veil(app, ui.ctx());
+    }
     let (album_slot, wash_slot) = backdrop::paint(ui, ui.max_rect());
     if app.now_playing && theme::catalog_player() {
         crate::dynamic::paint_again(
@@ -118,29 +106,17 @@ pub fn show(app: &App, ui: &mut egui::Ui) {
             );
             if open < 1.0 {
                 page::show(app, ui);
-                // Apple Music Refine: its search box and player bar float
-                // over the page with no edge of their own, so the page
-                // dissolves into the background at its foot and at its top
-                // (there only as far as no picture of the page's own lies
-                // under the bar) instead of ending on a line.
+                // Apple Music Refine: its top bar has no edge, so what
+                // scrolls under it dissolves into the background (as far as no
+                // picture of the page's own lies there).
                 if theme::apple_refine() {
                     let area = ui.max_rect();
-                    let clear = |_: egui::Pos2| 0.0;
-                    // With nothing playing there is no player bar: the
-                    // page runs to the window's foot as it is.
-                    if app.playback.entry.is_some() {
-                        let foot = egui::Rect::from_min_max(
-                            egui::pos2(area.left(), area.bottom() - EDGE_FADE),
-                            area.max,
-                        );
-                        crate::dynamic::fade(ui.painter(), foot, true, 1.0, &clear);
-                    }
                     let top = egui::Rect::from_min_max(
                         area.min,
-                        egui::pos2(area.right(), area.top() + EDGE_FADE / 2.0),
+                        egui::pos2(area.right(), area.top() + EDGE_FADE),
                     );
                     let plain = 1.0 - app.backdrop_at_top.get();
-                    crate::dynamic::fade(ui.painter(), top, false, plain, &clear);
+                    crate::dynamic::fade(ui.painter(), top, false, plain, &|_| 0.0);
                 }
             }
             // Premium: the playing song's colours, softly across the top
@@ -171,15 +147,14 @@ pub fn show(app: &App, ui: &mut egui::Ui) {
                         .add(backdrop::listening(rising, texture, 1.0));
                 } else {
                     player.painter().rect_filled(rect, 0.0, PALETTE.window());
-                    // Apple Music Refine: its background again (the page
-                    // rises over the page before it), under a veil darker
-                    // to the right.
+                    // Apple Music Refine: its background again, darker
+                    // (the page rises over the page before it).
                     if theme::catalog_player() && app.now_playing {
                         crate::dynamic::paint_again(player.painter(), rect);
                     }
                     if theme::apple_refine() {
                         crate::dynamic::paint_again(player.painter(), rect);
-                        crate::better_lyrics::apple_refine_veil(player.painter(), rect, 1.0);
+                        crate::better_lyrics::apple_refine_veil_again(player.painter(), rect);
                     }
                     // Darky: the song's colours behind the player page
                     // only. (Glassy Blur's are Dynamic Background's.)
@@ -195,19 +170,6 @@ pub fn show(app: &App, ui: &mut egui::Ui) {
                     }
                 }
                 now_playing::show(app, &mut player);
-                // Apple Music Refine: Up next, the lyrics and Related
-                // dissolve over the floating player bar too, into the
-                // page's background under its veil.
-                if theme::apple_refine() {
-                    let foot = egui::Rect::from_min_max(
-                        egui::pos2(area.left(), area.bottom() - EDGE_FADE),
-                        area.max,
-                    );
-                    let painter = player.painter().with_clip_rect(rect.intersect(area));
-                    crate::dynamic::fade(&painter, foot, true, 1.0, &|at| {
-                        crate::better_lyrics::apple_refine_veil_at(rect, at.x)
-                    });
-                }
             }
             if !behind.is_empty() {
                 ui.ctx()
@@ -230,8 +192,8 @@ pub fn show(app: &App, ui: &mut egui::Ui) {
     dialogs::show(app, ui);
 }
 
-/// Apple Music Refine's short message: a pill of the look's glass with
-/// white words, 12 above the player bar on the same vertical axis,
+/// Apple Music Refine's short message: a panel of the look's glass with
+/// white words, 12 above the player bar on its middle line,
 /// coming and going as YouTube Music's but rising 24. (YouTube Music's own
 /// is a near-white box at the window's left, over the menu's glass.)
 fn refine_notice(app: &App, ui: &egui::Ui) {
@@ -276,7 +238,12 @@ fn refine_notice(app: &App, ui: &egui::Ui) {
             let words = theme::fit(ui, text, theme::medium(14.0), PALETTE.text, widest, 3);
             let size = egui::vec2(words.size().x + 48.0, words.size().y.max(16.8) + 24.0);
             let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
-            crate::better_lyrics::apple_refine_notice(ui.painter(), rect);
+            crate::better_lyrics::apple_refine_panel(
+                ui.painter(),
+                rect,
+                crate::better_lyrics::REFINE_PANEL,
+                true,
+            );
             ui.painter()
                 .galley(rect.min + egui::vec2(24.0, 12.0), words, PALETTE.text);
         });
@@ -349,30 +316,4 @@ fn notice(app: &App, ui: &egui::Ui) {
                     ui.painter().galley(rect.min, words, PALETTE.ink);
                 });
         });
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// A list on Apple Music Refine's player page has room under its last
-    /// thing to scroll it clear of where the page dissolves over the
-    /// floating bar; the other looks, whose bar hides nothing of the page,
-    /// keep YouTube Music's.
-    #[test]
-    fn apple_music_refines_lists_end_clear_of_its_player_bar() {
-        theme::set(theme::Theme::AppleMusicRefine);
-        // The panel ends 8 under the page, which dissolves for 48.
-        assert_eq!(list_foot(), EDGE_FADE + 8.0);
-        for look in [
-            theme::Theme::YouTubeMusic,
-            theme::Theme::DynamicBackground,
-            theme::Theme::GlassyBlur,
-            theme::Theme::Premium,
-        ] {
-            theme::set(look);
-            assert_eq!(list_foot(), 0.0, "{look:?}");
-        }
-        theme::set(theme::Theme::YouTubeMusic);
-    }
 }

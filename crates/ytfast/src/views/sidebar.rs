@@ -101,11 +101,10 @@ pub fn show(app: &App, ui: &mut egui::Ui) {
             }
             // Apple Music Refine: glass with an edge at its right, and on
             // it YouTube Music's menu, every entry where and as large as
-            // it is there. (The theme's own entries are 24 high, 26.7
-            // apart, with playlists 43 high: on the owner's wide window
-            // they were too small.)
+            // it is there. (The theme's own entries are 24 high: on the
+            // owner's wide window they were too small.)
             if refine {
-                crate::better_lyrics::apple_refine_guide(app, ui.painter(), rect);
+                crate::better_lyrics::apple_refine_guide(ui.painter(), rect);
             }
             // The hairline between the menu and the page (Glassy Blur's:
             // `0.67px solid` white@0.10).
@@ -124,14 +123,17 @@ pub fn show(app: &App, ui: &mut egui::Ui) {
             if let Some(slot) = glide {
                 paint_glide(ui, slot, lit, "open");
             }
-            if !refine {
-                ui.add_space(24.0);
-                ui.painter().hline(
-                    (rect.left() + 24.0)..=(rect.right() - 24.0),
-                    ui.cursor().top() + 0.5,
-                    egui::Stroke::new(1.0, PALETTE.divider),
-                );
-            }
+            ui.add_space(24.0);
+            let rule = if refine {
+                PALETTE.outline
+            } else {
+                PALETTE.divider
+            };
+            ui.painter().hline(
+                (rect.left() + 24.0)..=(rect.right() - 24.0),
+                ui.cursor().top() + 0.5,
+                egui::Stroke::new(1.0, rule),
+            );
             // The divider is a border, a point high, then 24.
             if theme::premium() {
                 // Premium: "YOUR LIBRARY" over New playlist.
@@ -146,7 +148,7 @@ pub fn show(app: &App, ui: &mut egui::Ui) {
                     PALETTE.dim,
                 );
             } else {
-                ui.add_space(if refine { 8.0 } else { 25.0 });
+                ui.add_space(25.0);
             }
             new_playlist(app, ui);
             ui.add_space(16.0);
@@ -349,11 +351,21 @@ fn entry_style(lit: bool, hovered: bool) -> Option<(CornerRadius, egui::Color32)
             },
         ));
     }
+    // Apple Music Refine: white@0.12 for the page showing, white@0.07 under
+    // the pointer.
+    if theme::apple_refine() {
+        let fill = match (lit, hovered) {
+            (true, _) => 31,
+            (false, true) => 18,
+            (false, false) => return None,
+        };
+        return Some((
+            CornerRadius::same(crate::better_lyrics::REFINE_ROW),
+            egui::Color32::from_white_alpha(fill),
+        ));
+    }
     // Glassy Blur and Darky: white@0.15 for the page showing, white@0.10
     // under the pointer, corners 12.
-    if theme::apple_refine() {
-        return hovered.then(|| (CornerRadius::same(6), egui::Color32::from_white_alpha(20)));
-    }
     if theme::glassy() || theme::lucid() {
         let fill = if lit {
             egui::Color32::from_white_alpha(38)
@@ -428,8 +440,8 @@ fn showing(app: &App, route: &Route) -> bool {
         || (*route == Route::Radar && app.route == Route::Stats)
 }
 
-/// Home, Explore, Library: an icon and a name, 24 high in Refine and 48 elsewhere. With `glides`,
-/// the fill of the page showing is left to [`paint_glide`]: its place is
+/// Home, Explore, Library: an icon and a name, 48 high. With `glides`, the
+/// fill of the page showing is left to [`paint_glide`]: its place is
 /// returned.
 fn nav_item(
     app: &App,
@@ -439,8 +451,7 @@ fn nav_item(
     route: Route,
     glides: bool,
 ) -> Option<Rect> {
-    let height = if theme::apple_refine() { 24.0 } else { 48.0 };
-    let (slot, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
+    let (slot, _) = ui.allocate_exact_size(vec2(ui.available_width(), 48.0), Sense::hover());
     let premium = theme::premium();
     // Glassy Blur: 8 further in at each side (`margin: 0 8px`).
     let rect = slot.shrink2(if premium {
@@ -745,8 +756,7 @@ fn playlist_item(app: &App, ui: &mut egui::Ui, card: &Card, route: Route) {
     let left = rect.left() + inset;
     let width = rect.width() - inset - if hovered { 50.0 } else { 16.0 };
     // Its name 14/500 on an 18 line at 10.5, 3 under it the line under,
-    // 12/400 on a 16 line (measured: 10.5 and 30.5 from the top); in Apple
-    // Music Refine's 43 the two centred the same way.
+    // 12/400 on a 16 line (measured: 10.5 and 30.5 from the top).
     let top = rect.top() + (height - 56.0) / 2.0;
     theme::paint_line(
         ui,

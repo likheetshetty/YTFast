@@ -23,7 +23,12 @@ paths:
   can have other sizes and places in another look: `theme::top_bar_height`,
   `player_bar_height`, `guide_width`, `page_foot`, `now_playing::places`,
   `glassy::full_screen_places`. YouTube Music's own look stays the
-  one-to-one copy of YouTube Music.
+  one-to-one copy of YouTube Music. **Apple Music Refine is the exception**
+  (from 1.20.0): YTFast's own design after Apple Music's desktop app, as
+  the owner found the theme's copy "horrible". No capsule at the top, no
+  floating player bar, one glass, a calm background, corners that grow with
+  the part (`docs/look/better-lyrics-themes.md`, "Apple Music Refine").
+  Never bring the theme's shapes back into it.
 - Motion (`motion.rs`, from 1.16.0, at the owner's word of 14 November
   2026: the looks were "very monotonous", with "no cool UI animation").
   In every look but YouTube Music's own, which stays the copy of YouTube
@@ -91,9 +96,10 @@ paths:
   a check of `theme::glassy()` made after `theme::dynamic()` reaches Darky
   only), SF Pro and Apple Music's lyrics (`views/glassy.rs`, `Style`).
   Apple Music Refine: the playing song's cover behind every page, dark and
-  calm whatever the cover (`dynamic::APPLE_REFINE_WASH`), its glass
-  (`better_lyrics.rs`), SF Pro, and the same lyrics at its size; their
-  lyrics break lines as Chrome does (`lyric_lines::layout_as_browser`).
+  calm whatever the cover (`dynamic::APPLE_REFINE_WASH`), its one glass
+  (`better_lyrics.rs`), SF Pro, and lyrics sized to their panel; both
+  looks' lyrics break lines as Chrome does
+  (`lyric_lines::layout_as_browser`).
   Better-YTM, Spotifont and Lucid share one player page
   (`theme::catalog_player`).
 - **Compile a theme's `style.rics` before you read it.** It may use Better
@@ -127,7 +133,7 @@ paths:
   frame (the test prints it).
 - **Apple Music Refine's corners for small covers are for covers.**
   `widgets::drawn_radius` gives a picture the corners it is drawn with
-  (16 for a row's cover, 8 for a smaller one, an artist's round picture
+  (8 for a row's cover, 6 for one to 40 wide, an artist's round picture
   left round): whatever is drawn over a picture, or in its place before
   it arrives, takes them too, or its corners stand out past the cover's.
 - **A look's background is checked with four kinds of cover.** Dark,

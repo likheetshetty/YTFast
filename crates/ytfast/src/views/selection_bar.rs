@@ -34,9 +34,12 @@ pub fn show(app: &App, ui: &egui::Ui) {
                     .add(crate::dynamic::SHADOW.as_shape(bar, corners));
                 crate::dynamic::glass(ui.painter(), bar, corners);
             } else if crate::theme::apple_refine() {
-                // Apple Music Refine: glass with round corners, as its
-                // short messages'.
-                crate::better_lyrics::apple_refine_notice(ui.painter(), bar);
+                crate::better_lyrics::apple_refine_panel(
+                    ui.painter(),
+                    bar,
+                    crate::better_lyrics::REFINE_PANEL,
+                    true,
+                );
             } else {
                 ui.painter()
                     .rect_filled(bar, CornerRadius::same(2), PALETTE.panel);
@@ -132,13 +135,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn selection_stays_centred_above_the_floating_player() {
+    fn selection_stays_centred_above_the_player() {
         for width in [960., 1280., 1707.] {
             let window = Rect::from_min_size(pos2(0., 0.), vec2(width, 820.));
-            let pill = crate::better_lyrics::apple_refine_player_bar(window);
-            let selection = placement(window, 96.);
-            assert!((selection.center().x - pill.center().x).abs() < 0.01);
-            assert_eq!(selection.bottom() + 16., pill.top());
+            let selection = placement(window, 72. + 16.);
+            assert_eq!(selection.center().x, window.center().x);
+            assert_eq!(selection.bottom() + 16., window.bottom() - 72.);
         }
     }
 }

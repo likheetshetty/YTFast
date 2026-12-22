@@ -6,8 +6,13 @@
 //! Music puts it. Their values were read from the themes' CSS and measured
 //! on music.youtube.com wearing them (`docs/look/better-lyrics-themes.md`).
 //!
+//! Apple Music Refine keeps only that theme's idea (the song's colours
+//! behind everything, Apple's lyrics): its bars, menu, panels and lyrics are
+//! YTFast's own, in the manner of Apple Music's desktop app (23 December
+//! 2026; the theme's capsules looked out of place in the owner's window).
+//!
 //! This file holds what they share: their colours, the playing song's
-//! cover made into a background, and the floating bars' shapes. The views
+//! cover made into a background, and Apple Music Refine's glass. The views
 //! ask [`crate::theme::apple_refine`] and the others where they draw differently.
 
 use egui::{Color32, ColorImage, CornerRadius, Painter, Rect, Shadow, Stroke, TextureHandle};
@@ -35,11 +40,11 @@ const fn times(c: u8, alpha: u8) -> u8 {
 /// cover behind every page shows (`background: transparent` on the nav
 /// bar's and player bar's backgrounds), no hairlines. Its panels (the
 /// small surfaces that lie over a page: the bar for ticked songs, a row
-/// being dragged, the time under the pointer) are the menus' dark glass:
-/// clear, as they were until 1.14.0, their words lay on the page's.
+/// being dragged, the time under the pointer) are all but solid: clear, as
+/// they were until 1.14.0, their words lay on the page's.
 pub const APPLE_REFINE: Palette = Palette {
     window: Color32::TRANSPARENT,
-    panel: rgba(18, 18, 18, 0.92),
+    panel: rgba(38, 38, 42, 0.96),
     surface: white(26),
     surface_hover: white(51),
     field: white(26),
@@ -50,10 +55,12 @@ pub const APPLE_REFINE: Palette = Palette {
     dim: Color32::from_rgb(0xaa, 0xaa, 0xaa),
     faint: white(77),
     accent: Color32::WHITE,
-    subscribe: Color32::from_rgb(0xff, 0xff, 0xff),
-    switch: Color32::from_rgb(0x3e, 0xa6, 0xff),
-    // egui's own pop-ups (tooltips): the theme's menus' dark glass.
-    menu: rgba(18, 18, 18, 0.92),
+    subscribe: Color32::WHITE,
+    // Apple Music's key colour is white on dark (measured on its web player,
+    // December 2026): nothing here is YouTube's blue.
+    switch: Color32::WHITE,
+    // egui's own pop-ups (tooltips): the look's glass, all but solid.
+    menu: rgba(38, 38, 42, 0.96),
     danger: Color32::from_rgb(0xff, 0x4e, 0x45),
     quiet: Color32::from_rgb(0x90, 0x90, 0x90),
     disabled: Color32::from_rgb(0x71, 0x71, 0x71),
@@ -310,122 +317,120 @@ fn draw(painter: &Painter, area: Rect, state: &Backdrop, look: Theme, scale: f32
     }
 }
 
-/// A capsule or a pill floating over the page: its fill, a 1 edge and its
-/// shadow.
-#[derive(Clone, Copy, Debug)]
-pub struct Floating {
-    pub fill: Color32,
-    pub edge: Color32,
-    pub shadow: Shadow,
-}
+/// Apple Music Refine's one glass: Apple Music's own dark material
+/// (`#262628` at 60%, measured on its web player) over the song's colours.
+/// The menu, the player bar and everything that opens over a page are made
+/// of it, so the window reads as one thing. White words on it have at least
+/// 11:1, second lines 6:1, whatever the cover.
+const GLASS: Color32 = rgba(38, 38, 40, 0.60);
 
-impl Floating {
-    /// Paints it in `rect`, its ends round.
-    pub fn paint(&self, painter: &Painter, rect: Rect) {
-        let corners = CornerRadius::same((rect.height() / 2.0).min(255.0) as u8);
-        painter.add(self.shadow.as_shape(rect, corners));
-        painter.rect_filled(rect, corners, self.fill);
-        painter.rect_stroke(
-            rect,
-            corners,
-            Stroke::new(1.0, self.edge),
-            egui::StrokeKind::Inside,
-        );
-    }
-}
+/// The edge of that glass: white@0.10.
+const GLASS_EDGE: Color32 = white(26);
 
-/// Apple Music Refine's top bar: `rgba(30, 30, 30, 0.75)`, a 1 edge of
-/// white@0.08, shadow `0 10px 30px` black@0.40.
-pub const APPLE_REFINE_TOP: Floating = Floating {
-    fill: rgba(30, 30, 30, 0.75),
-    edge: white(20),
-    shadow: Shadow {
-        offset: [0, 10],
-        blur: 30,
-        spread: 0,
-        color: Color32::from_rgba_premultiplied(0, 0, 0, 102),
-    },
+/// The corners of what opens over a page: menus, dialogs, the search box's
+/// suggestions, short messages.
+pub const REFINE_PANEL: u8 = 14;
+/// An entry or a row under the pointer.
+pub const REFINE_ROW: u8 = 8;
+/// Cards' covers, chips and the search box.
+pub const REFINE_CARD: u8 = 10;
+
+/// The shadow under what opens over a page: soft, `0 6px 24px` black@0.25, as
+/// the other looks' menus. (Bars
+/// joined to the window have none: a shadow under see-through glass shows
+/// through it as a stain.)
+const PANEL_SHADOW: Shadow = Shadow {
+    offset: [0, 6],
+    blur: 24,
+    spread: 0,
+    color: Color32::from_rgba_premultiplied(0, 0, 0, 64),
 };
 
-/// The dark translucent player capsule specified in style.rics.
-pub const APPLE_REFINE_PLAYER: Floating = Floating {
-    fill: rgba(30, 30, 30, 0.85),
-    edge: white(20),
-    shadow: Shadow {
-        offset: [0, 10],
-        blur: 40,
-        spread: 0,
-        color: Color32::from_rgba_premultiplied(0, 0, 0, 128),
-    },
-};
-
-/// Where Apple Music Refine's top bar floats in the window `bar` (the top
-/// bar's whole strip): 4 from the top, 54 high, 95% of the page's width
-/// (the window less the room YouTube Music keeps for a scroll bar), at
-/// most 1400, centred; on Windows it stops 8 before the window's buttons.
-pub fn apple_refine_top_bar(bar: Rect, buttons: f32) -> Rect {
-    let page = bar.width();
-    let width = (page * 0.95).min(1400.0);
-    let left = bar.left() + (page - width) / 2.0;
-    let mut right = left + width;
-    if buttons > 0.0 {
-        right = right.min(bar.right() - buttons - 8.0);
-    }
-    Rect::from_min_max(
-        egui::pos2(left, bar.top() + 4.0),
-        egui::pos2(right, bar.top() + 58.0),
-    )
+/// Apple Music Refine's bars, joined to the window's edges: its glass with
+/// no corner, edge or shadow. The song's colours are painted right behind.
+pub fn apple_refine_bar(painter: &Painter, rect: Rect) {
+    painter.rect_filled(rect, 0.0, GLASS);
 }
 
-/// Search field inside the dark capsule.
-pub const APPLE_REFINE_GLASS: Floating = Floating {
-    fill: white(26),
-    edge: white(20),
-    shadow: Shadow::NONE,
-};
-
-/// Where Apple Music Refine's player bar floats: 20 from the window's foot,
-/// 60 high, 92% of the window (`area`), at most 1200,
-/// centred in it.
-pub fn apple_refine_player_bar(area: Rect) -> Rect {
-    let width = (area.width() * 0.92).min(1200.0);
-    Rect::from_min_size(
-        egui::pos2(area.center().x - width / 2.0, area.bottom() - 20.0 - 60.0),
-        egui::vec2(width, 60.0),
-    )
-}
-
-/// Apple Music Refine's menu on the left (`#guide-wrapper`): glass,
-/// `rgba(10, 10, 10, 0.15)` over the background, with a 1 edge of
-/// white@0.06 at its right. (Its `backdrop-filter: saturate(200%)`, which
-/// makes the menu glow in the cover's colours, is left out: it was neon
-/// over a pale cover.)
-///
-/// While the player page is open the menu goes as dark as the page's left
-/// edge under its veil (black@0.15 more), so the two stay one surface.
-/// (The theme's own menu stays lighter than its player page there.)
-pub fn apple_refine_guide(app: &App, painter: &Painter, rect: Rect) {
-    painter.rect_filled(rect, 0.0, rgba(10, 10, 10, 0.15));
-    let open = player_page_open(painter.ctx(), app);
-    if open > 0.0 {
-        painter.rect_filled(
-            rect,
-            0.0,
-            Color32::from_black_alpha((VEIL_LEFT * open).round() as u8),
-        );
-    }
+/// Apple Music Refine's menu on the left: the look's glass, a 1 edge at its
+/// right.
+pub fn apple_refine_guide(painter: &Painter, rect: Rect) {
+    apple_refine_bar(painter, rect);
     painter.vline(
         rect.right() - 0.5,
         rect.y_range(),
-        Stroke::new(1.0, white(15)),
+        Stroke::new(1.0, GLASS_EDGE),
     );
 }
 
-/// Apple Music Refine's menus: clear (glass is painted behind them,
-/// [`apple_refine_menu_glass`]), a 1 edge of white@0.15, corners 16, 4
-/// above and below the entries, and a soft shadow (the theme's own, `0 15px
-/// 50px` black@0.75, was a dark cloud over the page around every menu).
-pub fn apple_refine_menu_frame() -> egui::Frame {
+/// The frame of what opens over a page in Apple Music Refine, `margin`
+/// above and below what it holds: clear (its glass is painted behind it,
+/// [`apple_refine_panel_glass`]), a 1 edge, corners 14 and a shadow.
+pub fn apple_refine_panel_frame(margin: i8) -> egui::Frame {
+    egui::Frame::new()
+        .stroke(Stroke::new(1.0, GLASS_EDGE))
+        .corner_radius(CornerRadius::same(REFINE_PANEL))
+        .shadow(PANEL_SHADOW)
+        .inner_margin(egui::Margin::symmetric(0, margin))
+}
+
+/// Glass behind a menu, a dialog or another pop-up of Apple Music Refine,
+/// as large as it was last frame. Call first inside it.
+pub fn apple_refine_panel_glass(ui: &egui::Ui) {
+    glass_behind(ui, CornerRadius::same(REFINE_PANEL), GLASS);
+}
+
+/// Apple Music Refine's glass painted at once in `rect`, hiding wholly what
+/// lies under it, with its edge and, when it `floats`, its shadow: a short
+/// message, the bar for ticked songs, the time under the pointer, a row
+/// carried in Up next, the small window's buttons over the song's words.
+pub fn apple_refine_panel(painter: &Painter, rect: Rect, corners: u8, floats: bool) {
+    let corners = CornerRadius::same(corners);
+    if floats {
+        painter.add(PANEL_SHADOW.as_shape(rect, corners));
+    }
+    glass(painter, rect, corners, GLASS);
+    painter.rect_stroke(
+        rect,
+        corners,
+        Stroke::new(1.0, GLASS_EDGE),
+        egui::StrokeKind::Inside,
+    );
+}
+
+/// How dark Apple Music Refine's background goes while the player page is
+/// open, of 255 (a quarter), so the lyrics' quiet lines read on any cover.
+const PLAYER_VEIL: f32 = 64.0;
+
+/// How much of white Apple Music Refine's lyrics are until sung: enough to
+/// read over any cover under that veil, quiet beside the line sung.
+pub const REFINE_QUIET: f32 = 0.42;
+
+/// Apple Music Refine's background goes darker as the player page opens:
+/// all of it, behind the bars and the menu too, so the window stays one
+/// surface with no seam. Call before anything else is painted.
+pub fn apple_refine_veil(app: &App, ctx: &egui::Context) {
+    let open = player_page_open(ctx, app);
+    if open > 0.0 {
+        ctx.layer_painter(egui::LayerId::background()).rect_filled(
+            ctx.content_rect(),
+            0.0,
+            Color32::from_black_alpha((PLAYER_VEIL * open).round() as u8),
+        );
+    }
+}
+
+/// The same over the background painted again in `rect` (the player page
+/// rising over the page before it).
+pub fn apple_refine_veil_again(painter: &Painter, rect: Rect) {
+    painter.rect_filled(rect, 0.0, Color32::from_black_alpha(PLAYER_VEIL as u8));
+}
+
+/// Glassy Blur's menus: clear (glass is painted behind them,
+/// [`glassy_menu_glass`]), a 1 edge of white@0.15, corners 16, 4 above and
+/// below the entries, and a soft shadow (the theme's own, `0 15px 50px`
+/// black@0.75, was a dark cloud over the page around every menu).
+pub fn glassy_menu_frame() -> egui::Frame {
     egui::Frame::new()
         .stroke(Stroke::new(1.0, white(38)))
         .corner_radius(CornerRadius::same(16))
@@ -438,69 +443,22 @@ pub fn apple_refine_menu_frame() -> egui::Frame {
         .inner_margin(egui::Margin::symmetric(0, 4))
 }
 
-/// Glass behind a menu as large as it was last frame: the background as
-/// it lies there, under `rgba(10, 10, 10, 0.25)` (the theme's
+/// Glass behind Glassy Blur's menus as large as they were last frame: the
+/// background as it lies there, under `rgba(10, 10, 10, 0.25)` (the theme's
 /// `backdrop-filter: blur(80px)`, which leaves little but the colours
 /// behind). Call first inside the menu.
-pub fn apple_refine_menu_glass(ui: &egui::Ui) {
-    glass_behind(ui, rgba(10, 10, 10, 0.25));
-}
-
-/// Apple Music Refine's dialogs: clear (glass is painted behind them,
-/// [`apple_refine_dialog_glass`]), a 1 edge of white@0.15, corners 16 and
-/// the menus' shadow; their parts keep their own padding. (YouTube
-/// Music's dialogs are filled with the panel colour, which was clear in
-/// this look: a dialog's words lay on the page's.)
-pub fn apple_refine_dialog_frame() -> egui::Frame {
-    apple_refine_menu_frame().inner_margin(egui::Margin::ZERO)
-}
-
-/// Glass behind a dialog as large as it was last frame: the background as
-/// it lies there under `rgba(12, 12, 14, 0.62)`, darker than a menu's, as
-/// a dialog holds words to read and fields to fill in. Call first inside
-/// the dialog.
-pub fn apple_refine_dialog_glass(ui: &egui::Ui) {
-    glass_behind(ui, rgba(12, 12, 14, 0.62));
+pub fn glassy_menu_glass(ui: &egui::Ui) {
+    glass_behind(ui, CornerRadius::same(16), rgba(10, 10, 10, 0.25));
 }
 
 /// Glass behind what is being drawn in a menu, a dialog or another pop-up,
-/// as large as it was last frame, corners 16, under `veil`.
-fn glass_behind(ui: &egui::Ui, veil: Color32) {
+/// as large as it was last frame, under `veil`.
+fn glass_behind(ui: &egui::Ui, corners: CornerRadius, veil: Color32) {
     let layer = ui.layer_id();
     if let Some(rect) = ui.ctx().memory(|m| m.area_rect(layer.id)) {
         let painter = ui.ctx().layer_painter(layer);
-        glass(&painter, rect, CornerRadius::same(16), veil);
+        glass(&painter, rect, corners, veil);
     }
-}
-
-/// Apple Music Refine's surface for what must hide wholly what lies under
-/// it: a row carried over the other rows in Up next, and the small
-/// window's capsule of buttons over the song's words. Dark, with the
-/// pills' 1 edge of white@0.12. Through the look's glass the words under
-/// them showed faintly.
-pub fn apple_refine_solid(painter: &Painter, rect: Rect, corners: CornerRadius) {
-    painter.rect_filled(rect, corners, Color32::from_rgb(26, 26, 30));
-    painter.rect_stroke(
-        rect,
-        corners,
-        Stroke::new(1.0, white(31)),
-        egui::StrokeKind::Inside,
-    );
-}
-
-/// Apple Music Refine's short messages: a pill (corners 20 at most) of the
-/// look's menu glass (the background as it lies there under `rgba(10, 10,
-/// 10, 0.25)`), with a 1 edge of white@0.15 and the pills' soft shadow.
-pub fn apple_refine_notice(painter: &Painter, rect: Rect) {
-    let corners = CornerRadius::same((rect.height() / 2.0).min(20.0) as u8);
-    painter.add(APPLE_REFINE_GLASS.shadow.as_shape(rect, corners));
-    glass(painter, rect, corners, rgba(10, 10, 10, 0.25));
-    painter.rect_stroke(
-        rect,
-        corners,
-        Stroke::new(1.0, white(38)),
-        egui::StrokeKind::Inside,
-    );
 }
 
 /// Glass in `rect`: the background drawn there as it lies behind
@@ -514,45 +472,6 @@ pub fn glass(painter: &Painter, rect: Rect, corners: CornerRadius, veil: Color32
 /// (the same animation, by its name).
 pub fn player_page_open(ctx: &egui::Context, app: &App) -> f32 {
     ctx.animate_bool_with_time(egui::Id::new("player-page-open"), app.now_playing, 0.3)
-}
-
-/// The veil's black at its left and right ends, of 255 (0.15 and 0.45).
-const VEIL_LEFT: f32 = 38.0;
-const VEIL_RIGHT: f32 = 115.0;
-
-/// Apple Music Refine's veil over its player page: `linear-gradient(to
-/// right, rgba(0, 0, 0, 0.15), rgba(0, 0, 0, 0.45))`, `strength` of it,
-/// from `rect`'s left to its right.
-pub fn apple_refine_veil(painter: &Painter, rect: Rect, strength: f32) {
-    let black = |most: f32| Color32::from_black_alpha((most * strength.clamp(0.0, 1.0)) as u8);
-    let left = black(VEIL_LEFT);
-    let right = black(VEIL_RIGHT);
-    let mut mesh = egui::Mesh::default();
-    mesh.colored_vertex(rect.left_top(), left);
-    mesh.colored_vertex(rect.right_top(), right);
-    mesh.colored_vertex(rect.right_bottom(), right);
-    mesh.colored_vertex(rect.left_bottom(), left);
-    mesh.add_triangle(0, 1, 2);
-    mesh.add_triangle(0, 2, 3);
-    painter.add(egui::Shape::mesh(mesh));
-}
-
-/// The veil's black at `x`, 0 to 1, as [`apple_refine_veil`] paints it
-/// across `rect` at full strength.
-pub fn apple_refine_veil_at(rect: Rect, x: f32) -> f32 {
-    let across = ((x - rect.left()) / rect.width().max(1.0)).clamp(0.0, 1.0);
-    (VEIL_LEFT + (VEIL_RIGHT - VEIL_LEFT) * across) / 255.0
-}
-
-/// The veil over what is above and below the player page while it is open
-/// (the top bar's strip and the player bar's, as wide as the page), so the
-/// page's darkness runs from the window's top to its foot, with no lighter
-/// band where the bars float. (The theme veils its player page only.)
-pub fn apple_refine_veil_beside(app: &App, painter: &Painter, strip: Rect) {
-    let open = player_page_open(painter.ctx(), app);
-    if open > 0.0 {
-        apple_refine_veil(painter, strip, open);
-    }
 }
 
 /// The look's colours, for a look of this file.
@@ -593,31 +512,6 @@ mod tests {
         assert!(p.r() > p.g() && (45..=52).contains(&p.r()), "{p:?}");
     }
 
-    #[test]
-    fn the_player_bar_floats_as_the_theme_measured() {
-        // The player bar: 92% of the whole window, centred in it,
-        // 20 from the foot.
-        let area = Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1280.0, 820.0));
-        let pill = apple_refine_player_bar(area);
-        assert!((pill.left() - 51.2).abs() < 0.1 && (pill.width() - 1177.6).abs() < 0.1);
-        assert_eq!((pill.bottom(), pill.height()), (800.0, 60.0));
-    }
-
-    /// The veil's black at a point is what the veil paints there: 0.15 at
-    /// the page's left, 0.45 at its right, evenly between.
-    #[test]
-    fn the_veil_at_a_point_is_the_veil_painted() {
-        let page = Rect::from_min_size(egui::pos2(240.0, 64.0), egui::vec2(1000.0, 600.0));
-        assert!((apple_refine_veil_at(page, 240.0) - 38.0 / 255.0).abs() < 1e-6);
-        assert!((apple_refine_veil_at(page, 1240.0) - 115.0 / 255.0).abs() < 1e-6);
-        assert!((apple_refine_veil_at(page, 740.0) - 76.5 / 255.0).abs() < 1e-6);
-        // Outside the page it is the nearer end's.
-        assert_eq!(
-            apple_refine_veil_at(page, 0.0),
-            apple_refine_veil_at(page, 240.0)
-        );
-    }
-
     /// Apple Music Refine's panels can be seen: what YouTube Music's look
     /// fills with its panel colour (the bar for ticked songs, a row being
     /// dragged, the time under the pointer) lies over the page, so a clear
@@ -628,9 +522,62 @@ mod tests {
         assert!(APPLE_REFINE.panel.a() >= 230, "{:?}", APPLE_REFINE.panel);
         // The window itself stays clear, for the song's colours.
         assert_eq!(APPLE_REFINE.window, Color32::TRANSPARENT);
-        let frame = apple_refine_dialog_frame();
+        let frame = apple_refine_panel_frame(0);
         assert!(frame.stroke.width >= 1.0 && frame.stroke.color.a() > 0);
-        assert_eq!(frame.corner_radius, CornerRadius::same(16));
+        assert_eq!(frame.corner_radius, CornerRadius::same(REFINE_PANEL));
         assert_eq!(frame.inner_margin, egui::Margin::ZERO);
+    }
+
+    /// Words read in Apple Music Refine whatever the cover: on the page and
+    /// on its glass, white words and second lines (white@0.70) have the
+    /// 4.5:1 that small words need, and the lyrics' quiet lines, large and
+    /// bold, the 3:1 that large ones need, on the player page's darker
+    /// background.
+    #[test]
+    fn apple_music_refines_words_read_on_any_cover() {
+        type Rgb = [f32; 3];
+        let linear = |c: f32| {
+            let c = c / 255.0;
+            if c <= 0.04045 {
+                c / 12.92
+            } else {
+                ((c + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        let light =
+            |c: Rgb| 0.2126 * linear(c[0]) + 0.7152 * linear(c[1]) + 0.0722 * linear(c[2]) + 0.05;
+        let over =
+            |top: f32, share: f32, under: Rgb| under.map(|c| top * share + c * (1.0 - share));
+        let ratio = |words: Rgb, under: Rgb| light(words) / light(under);
+        let glass = |under: Rgb| {
+            let left = 1.0 - f32::from(GLASS.a()) / 255.0;
+            [
+                f32::from(GLASS.r()) + under[0] * left,
+                f32::from(GLASS.g()) + under[1] * left,
+                f32::from(GLASS.b()) + under[2] * left,
+            ]
+        };
+        let second = f32::from(APPLE_REFINE.secondary.a()) / 255.0;
+        for r in [0, 64, 128, 192, 255] {
+            for g in [0, 64, 128, 192, 255] {
+                for b in [0, 64, 128, 192, 255] {
+                    let cover = ColorImage::new([24, 24], vec![Color32::from_rgb(r, g, b); 576]);
+                    let wash =
+                        crate::dynamic::wash_with(&cover, &crate::dynamic::APPLE_REFINE_WASH);
+                    let p = wash.pixels[0];
+                    let page = [f32::from(p.r()), f32::from(p.g()), f32::from(p.b())];
+                    for surface in [page, glass(page)] {
+                        assert!(ratio([255.0; 3], surface) >= 7.0, "{r} {g} {b}");
+                        let words = over(255.0, second, surface);
+                        let found = ratio(words, surface);
+                        assert!(found >= 4.5, "{r} {g} {b}: {found}");
+                    }
+                    let player = over(0.0, PLAYER_VEIL / 255.0, page);
+                    let quiet = over(255.0, REFINE_QUIET, player);
+                    let found = ratio(quiet, player);
+                    assert!(found >= 3.0, "{r} {g} {b}: {found}");
+                }
+            }
+        }
     }
 }

@@ -51,7 +51,7 @@ Older Premium settings fall back to YouTube Music.
 | Appearance | Source | Layout |
 |---|---|---|
 | YouTube Music | [Web player](https://music.youtube.com/) | Near-black canvas, 64-point top bar, 240-point expanded guide, full-width bottom bar and text tabs |
-| Apple Music Refine | [ankit008-mishra](https://github.com/better-lyrics/themes/tree/master/themes/apple-music-v3) | Dark floating capsules, centred cover, icon tabs, 58-point lyrics and song details under the cover in full screen |
+| Apple Music Refine | [ankit008-mishra](https://github.com/better-lyrics/themes/tree/master/themes/apple-music-v3) | YTFast's own design since 1.20.0, after Apple Music's desktop app (below); before, the theme's dark floating capsules, icon tabs and 58-point lyrics |
 | Glassy Blur | [ankit008-mishra](https://github.com/better-lyrics/themes/tree/master/themes/glassy-blur) | Translucent navigation, inset entries, top-aligned cover capped at 55% of window height, icon tabs and 50-point lyrics |
 | Dynamic Background | [chengggit](https://github.com/better-lyrics/themes/tree/master/themes/dynamic-background) | Artwork wash, 40-point search field, text tabs and rounded cover |
 | Darky | [ankit008-mishra](https://github.com/better-lyrics/themes/tree/master/themes/darky) | Dark navigation, 56-point top bar, 64-point player and floating icon tabs |
@@ -79,7 +79,7 @@ the demo's logical coordinates from `tools/look/demo.ps1 list`.
 |---|---|
 | Home | The first song starts at y=244, or 236 in Glassy Blur. The first card on a five-card shelf is 146.4 wide, or 148.8 in Glassy Blur. |
 | Explore | Desktop tiles are 110 high with a 26 icon above a 20 label and corners of 16. Three or four destinations fit on one row. |
-| Apple Music Refine | Expanded navigation rows are 24 high. The search field is 44 high. The bottom capsule spans 92% of the whole window up to 1200. Its left edge is 51.2 and its bottom edge is 800. |
+| Apple Music Refine (the theme; YTFast left it in 1.20.0) | Expanded navigation rows are 24 high. The search field is 44 high. The bottom capsule spans 92% of the whole window up to 1200. Its left edge is 51.2 and its bottom edge is 800. |
 | Glassy Blur | The search field is 40 high. Video uses a 37% side panel and a 28 gap. Audio uses a 50% panel and a 56 gap. |
 | Both store menus | Entries are 240 × 34 with icons at the right. Corners are 16 with four points above and below the entries. |
 | Full-screen lyrics | Refine starts at x=512 with a 400 cover. Glassy Blur starts at x=581.6 with a 451 cover. YTFast keeps the title under the art, the mode switch and playback controls. |
@@ -187,6 +187,39 @@ and was what put the theme on YouTube Music's page. 1.11.0 had pasted the file i
 everything written in rics: for Glassy Blur, half the theme.
 
 ## Apple Music Refine
+
+**Since 1.20.0 this look is YTFast's own design, not the theme's.** The
+owner (23 December 2026): "Apple Music Refiner is horrible. I know we've
+copied this from Better Lyrics with permission, but I thought at least
+we'd implement it better than them." 1.19.0 had brought back the theme's
+top capsule, floating player pill and 24-high menu, which the owner had
+rejected in November. What it is now, at 1707 by 1019:
+
+- **Bars:** the player bar is 72 high, the window's whole width and joined
+  to its foot, the song's line its upper edge; no capsule at the top; the
+  menu has YouTube Music's sizes, the page showing filled white@0.12.
+- **Middle lines:** Back and Forward 16 after the menu, the search box
+  (at most 560 by 42) on the middle of what is right of the menu; the song
+  on the middle of the player bar.
+- **One glass** for every bar, menu, dialog and message:
+  `rgba(38, 38, 40, 0.60)` (Apple Music's own on the web), edge white@0.10,
+  and for what floats one soft shadow (`0 6 24` black@0.25).
+- **The background:** the cover's colours at saturate 1.35, brightness
+  0.36, never darker than 12 nor lighter than 99 of 255, so white words
+  read at 7:1 and second lines at 4.5:1 on any cover
+  (`apple_music_refines_words_read_on_any_cover`).
+- **Corners grow with the part:** 6 (covers to 40 wide), 8 (rows, and
+  their covers), 10 (cards, chips, the search box), 12 (an album's cover),
+  14 (menus, dialogs, messages), 16 (the player page's cover).
+- **The player page** has Dynamic Background's places (a cover of 605, a
+  video of 811), with words for its tabs.
+- **Lyrics:** bold, a sixteenth of their panel's width (28 to 44; 60 in
+  full screen), lines 1.2 apart, the ones not sung at white@0.42 and never
+  blurred past reading.
+
+Apple Music itself has a floating pill at its foot; the joined bar is for
+the owner ("I hate this floating player bar"). What follows is the theme
+as it was measured, and what YTFast drew before.
 
 Its file is plain CSS (no rics). Its store pictures are of an older
 version, at 125%. YTFast takes the sizes and places from the theme as it
@@ -517,7 +550,7 @@ Full-screen breakpoints, animation and browser filters remain approximate.
   the player page only (`dynamic::paint`).
 - Apple Music Refine's background is Dynamic Background's engine too
   (`dynamic::paint`, `dynamic::Wash` for its colours), while the rest of
-  the window is YouTube Music's look in its own glass and corners.
+  the window has a glass and corners of its own.
 - `views/glassy.rs`: the lyrics of both, from one code, each by its
   `Style` (`GLASSY`, `APPLE_REFINE`: the lyrics' size and width, words
   rising, how lines wait and light). The player page they are drawn on is
@@ -526,8 +559,8 @@ Full-screen breakpoints, animation and browser filters remain approximate.
   Darky's background (`Recipe`, made from the playing song's cover by the
   backend, `Request::Backdrop`, off the window's thread: decoded at 160
   or 64 across, blurred and toned as the CSS filters say), and Apple
-  Music Refine's glass (`APPLE_REFINE_GLASS`, `apple_refine_bar`,
-  `apple_refine_guide`, its menus', dialogs' and short messages').
+  Music Refine's glass (`apple_refine_bar`, `apple_refine_guide`,
+  `apple_refine_panel`, `apple_refine_panel_frame`).
 - `theme::apple_refine()`, `theme::glassy()` (Glassy Blur and Darky; after
   `theme::dynamic()`, Darky only) and `theme::darky()` say which is drawn.
   Such a check may choose a colour, a corner, a fill or a frame, and from

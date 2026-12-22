@@ -1,11 +1,11 @@
-//! The player page of two looks from Better Lyrics' theme store, both by
-//! ankit008-mishra, which share Apple Music's lyrics: Glassy Blur (on
-//! Dynamic Background's background, `views::dynamic`) and Apple Music
-//! Refine (on its own, darker one, `dynamic::APPLE_REFINE_WASH`). Each look's
-//! cover, icon tabs and lyrics, in SF Pro Display Bold, as its [`Style`]
-//! says. Full-screen column widths and artwork positions measured on
-//! music.youtube.com wearing the themes as Better Lyrics compiles them
-//! (`docs/look/better-lyrics-themes.md`).
+//! Apple Music's lyrics, in two looks: Glassy Blur (Better Lyrics' theme by
+//! ankit008-mishra, on Dynamic Background's background, `views::dynamic`),
+//! whose player page is drawn here, and Apple Music Refine, whose lyrics,
+//! Related's columns and full screen are. In SF Pro Display Bold, as each
+//! look's [`Style`] says. Glassy Blur's sizes and places were measured on
+//! music.youtube.com wearing the theme as Better Lyrics compiles it
+//! (`docs/look/better-lyrics-themes.md`); Apple Music Refine's are YTFast's
+//! own, after Apple Music's desktop app.
 
 use std::sync::Arc;
 
@@ -20,29 +20,25 @@ use crate::queue::Entry;
 use crate::theme::{self, Icon, PALETTE};
 use crate::views::{lyric_lines, now_playing, page, queue_panel, video, widgets};
 
-/// How a look draws its player page here.
+/// How a look draws its lyrics and its full screen here.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Style {
     /// The cover's corners.
     pub cover_radius: u8,
     /// Its shadow, if it has one.
     pub cover_shadow: Option<Shadow>,
-    /// A thin outline round it, if it has one.
-    pub cover_outline: Option<Color32>,
-    /// Its largest side, as a share of the window's height, if capped.
-    pub cover_share: Option<f32>,
-    /// Centred in its room under the switch (YouTube Music's), not at its
-    /// top.
-    pub cover_centred: bool,
-    /// The tabs' icons, their sizes, and how far below the tab's middle
-    /// each sits: Up next, Lyrics, Related.
-    pub tab_icons: [(Icon, f32, f32); 3],
-    /// A line under the tabs.
-    pub tab_line: bool,
-    /// The lyrics' size (`--blyrics-font-size`).
+    /// The lyrics' size (`--blyrics-font-size`); Apple Music Refine's
+    /// follows the panel ([`refine_size`]).
     pub size: f32,
     /// How much wider than the panel the lyrics' lines are.
     pub wider: f32,
+    /// Where the line being sung sits: its middle this far down the panel.
+    pub at: f32,
+    /// How much of white the words not being sung are.
+    pub inactive: f32,
+    /// How far each stroke of the line being sung is drawn again to either
+    /// side, in points (none: 0).
+    pub bolder: f32,
     /// The words rise into place as they are sung for lyrics timed by the
     /// line too, not only for those timed word by word.
     pub rise_always: bool,
@@ -52,23 +48,20 @@ pub(super) struct Style {
     /// How long the words' colour takes to change, in seconds
     /// (`--blyrics-lyric-scroll-duration`).
     pub lit_seconds: f32,
-    /// Full screen as the theme's picture in the store shows it.
     pub full_screen: FullScreenLayout,
 }
 
-/// Full-screen columns in the two store stylesheets.
+/// The two looks' columns in full screen.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum FullScreenLayout {
     Glassy,
     Refine,
 }
 
-/// Glassy Blur's: the cover at most 55% of the window's height at the top
-/// of its room (`max-width: 55vh`, `margin: 0 auto`), corners 16, shadow
-/// `0 20px 50px` black@0.40; its own icons (35, 42, 35); the lyrics 50
-/// (the Dynamic Background part's `:root` comes after the Apple part's 3rem
-/// and 5rem), every word rising as sung, all lines at 40% before the first
-/// (Dynamic Background's `opacity: 0.4`); the words' colour over 0.5 s.
+/// Glassy Blur's: the cover's corners 16, shadow `0 20px 50px` black@0.40;
+/// the lyrics 50 (the Dynamic Background part's `:root` comes after the
+/// Apple part's 3rem and 5rem), every word rising as sung, all lines at 20%
+/// of white until sung; the words' colour over 0.5 s.
 pub(super) const GLASSY: Style = Style {
     cover_radius: 16,
     cover_shadow: Some(Shadow {
@@ -77,71 +70,65 @@ pub(super) const GLASSY: Style = Style {
         spread: 0,
         color: Color32::from_rgba_premultiplied(0, 0, 0, 102),
     }),
-    cover_outline: None,
-    cover_share: Some(COVER_SHARE),
-    cover_centred: false,
-    tab_icons: [
-        (Icon::GlassyQueue, 35.0, 0.0),
-        (Icon::GlassyLyrics, 42.0, 0.0),
-        (Icon::GlassyRelated, 35.0, 0.0),
-    ],
-    tab_line: false,
     size: 50.0,
     wider: WIDER,
+    at: 0.37,
+    inactive: 0.2,
+    bolder: BOLDER,
     rise_always: true,
     under: 1.0,
     lit_seconds: 0.5,
     full_screen: FullScreenLayout::Glassy,
 };
 
-/// Apple Music Refine's: the cover as large as YouTube Music makes it,
-/// centred in its room, corners 20 (`2rem`), a `0.67px` outline of
-/// `rgb(175 175 175 / 15%)`, no shadow; its tabs the characters ≡, ❞ and ∞
-/// in SF Pro (50, 50 and 41), each in a block 60 high centred in its tab:
-/// their ink 28 by 25 a little low, 38 by 24 high (a quotation mark) and
-/// 37 by 18 a little low, drawn with Glassy Blur's icons sized and placed
-/// to match; over a `0.67px` line of white@0.10; the lyrics `5.8rem` (58),
-/// words rising only
-/// when timed word by word (`translateY(0px) !important` for lyrics timed
-/// by the line), every line at full before the first, on lines as wide as
-/// the panel less the room Chrome keeps for the scroll bar on Windows
-/// (measured: 449 in a panel 464 wide); what is under a line at 55%
-/// (`opacity: 0.55`); the words' colour over 0.4 s.
+/// Apple Music Refine's: a large cover, corners 16, with a soft shadow; the
+/// lyrics as Apple Music's: bold, close together, every line one can read,
+/// the line sung white and a little larger, those after it softer the
+/// further they are, those before it staying, quieter ([`refine_line`]).
 pub(super) const APPLE_REFINE: Style = Style {
-    cover_radius: 20,
-    cover_shadow: None,
-    cover_outline: Some(Color32::from_rgba_premultiplied(26, 26, 26, 38)),
-    cover_share: None,
-    cover_centred: true,
-    tab_icons: [
-        (Icon::GlassyQueue, 38.0, 3.5),
-        (Icon::GlassyLyrics, 62.0, -5.0),
-        (Icon::GlassyRelated, 40.0, 2.5),
-    ],
-    tab_line: true,
-    size: 58.0,
-    wider: -page::CHROME_SCROLL_BAR,
+    cover_radius: 16,
+    cover_shadow: Some(Shadow {
+        offset: [0, 16],
+        blur: 48,
+        spread: 0,
+        color: Color32::from_rgba_premultiplied(0, 0, 0, 89),
+    }),
+    size: 44.0,
+    wider: 0.0,
+    at: 0.30,
+    inactive: crate::better_lyrics::REFINE_QUIET,
+    bolder: 0.0,
     rise_always: false,
-    under: 0.55,
-    lit_seconds: 0.4,
+    under: 0.85,
+    lit_seconds: 0.35,
     full_screen: FullScreenLayout::Refine,
 };
 
-/// The look being drawn's.
-pub(super) fn style() -> &'static Style {
-    if theme::apple_refine() {
-        &APPLE_REFINE
-    } else {
-        &GLASSY
+/// Apple Music Refine's lyrics in a panel `width` wide: a sixteenth of it,
+/// so a line holds five or six words at every window's size (42 in the
+/// owner's window, 29 at 1280), from 28 to 44, and to 60 in full screen.
+fn refine_size(width: f32, full_screen: bool) -> f32 {
+    let most = if full_screen { 60.0 } else { APPLE_REFINE.size };
+    (width / 16.0).clamp(28.0, most)
+}
+
+/// Apple Music Refine's line `i` with line `current` being sung (its
+/// brightness is its look's own, [`Style::inactive`]): the next line sharp,
+/// those after it softer by 0.6 a line to 2.4 (more only smears), those
+/// sung left in place at 60%. Before any line is sung all wait as after it.
+fn refine_line(i: usize, current: Option<usize>) -> LineLook {
+    let next = current.map_or(0, |c| c + 1);
+    LineLook {
+        opacity: if i + 1 < next { 0.6 } else { 1.0 },
+        blur: (i.saturating_sub(next) as f32 * 0.6).min(2.4),
+        lit: current == Some(i),
+        seconds: 0.35,
     }
 }
 
 /// Glassy Blur's cover at most 55% of the window's height (`max-width:
 /// 55vh`), on the page and in full screen.
 pub(super) const COVER_SHARE: f32 = 0.55;
-/// The player bar the player page is laid out over
-/// (`--ytmusic-player-bar-height`), whatever the look draws.
-const PAGE_BAR: f32 = 72.0;
 /// Glassy Blur's lyrics' scroll area is 10 wider than the panel
 /// (`#tab-renderer`, measured: 474 beside a panel 464 wide), its scroll bar
 /// hidden.
@@ -153,17 +140,14 @@ const PAD_Y: f32 = 20.0;
 const PAD_EM: f32 = 0.25;
 /// Above the first line (`.blyrics-container { padding-top: 2rem }`).
 const TOP: f32 = 20.0;
-/// Every line is drawn at 95% from its left middle (`scale(0.95)`): the
-/// theme's rule for the line being sung loses to its rule for all lines.
+/// Every line is drawn at 95% from its left middle (`scale(0.95)`; not in
+/// Apple Music Refine): the theme's rule for the line being sung loses to its rule for all lines.
 const SCALE: f32 = 0.95;
-/// Where the line being sung sits: its middle 37% of the way down (Better
-/// Lyrics' `blyrics-target-scroll-pos-ratio`).
-const AT: f32 = 0.37;
-/// Words not being sung: white at 20% (`--blyrics-lyric-inactive-color`).
-const INACTIVE: f32 = 0.2;
 
-fn line_brightness(lit: f32) -> f32 {
-    let inactive = crate::import_theme::inactive(INACTIVE);
+/// A line's share of white, `lit` of the way from `inactive` (an imported
+/// style's when it has one) to full.
+fn line_brightness(lit: f32, inactive: f32) -> f32 {
+    let inactive = crate::import_theme::inactive(inactive);
     inactive + (1.0 - inactive) * lit
 }
 /// How far a word sits below its place until it is sung
@@ -182,33 +166,28 @@ const SUNG_BLUR: f32 = 5.0;
 /// points at the lyrics' size.
 const BOLDER: f32 = 0.7;
 
-/// The player page in Glassy Blur and Apple Music Refine, over the
-/// background the caller painted.
+/// Glassy Blur's player page, over the background the caller painted (in
+/// full screen, Apple Music Refine's too).
 pub(super) fn page(app: &App, ui: &mut egui::Ui, entry: &Entry) {
-    let style = style();
     let area = ui.max_rect();
     let window = ui.ctx().content_rect();
     if app.fullscreen {
+        let style = if theme::apple_refine() {
+            &APPLE_REFINE
+        } else {
+            &GLASSY
+        };
         return full_screen(app, ui, entry, area, window, style);
     }
-    // Apple Music Refine's player bar floats 20 over the window's foot,
-    // taking 80 of it, but its player page is laid out over YouTube
-    // Music's 72 (measured: the panel's foot 72 over the window's).
-    let area = Rect::from_min_max(
-        area.min,
-        pos2(
-            area.right(),
-            area.bottom() + (theme::player_bar_height() - PAGE_BAR).max(0.0),
-        ),
-    );
-    let share = if theme::glassy_blur() && video::shown(app) {
+    let style = &GLASSY;
+    let share = if video::shown(app) {
         now_playing::StorePanel::GlassyVideo
     } else {
         now_playing::StorePanel::Half
     };
     let places = now_playing::places_sharing(window.width(), area, share);
     video::switch(app, ui, places.switch);
-    let (art, room) = cover_places(&places, area, window, style);
+    let (art, room) = cover_places(&places, area, window);
     picture(app, ui, entry, art, room, style);
     let mut panel = ui.new_child(
         UiBuilder::new()
@@ -216,7 +195,7 @@ pub(super) fn page(app: &App, ui: &mut egui::Ui, entry: &Entry) {
             .layout(Layout::top_down(egui::Align::Min)),
     );
     panel.spacing_mut().item_spacing.y = 0.0;
-    tabs(app, &mut panel, entry, style);
+    tabs(app, &mut panel, entry);
     match app.np_tab {
         NpTab::UpNext => queue_panel::list(app, &mut panel),
         NpTab::Lyrics => lyrics(app, &mut panel, entry, false, style),
@@ -236,7 +215,7 @@ const RELATED_COLUMN: f32 = 280.0;
 /// across the panel, each at least 280 wide, 16 apart (more columns scroll
 /// sideways). YouTube Music's own columns are 216 wide whatever the room,
 /// which cuts nearly every name short ("Blue Note ...").
-fn related_look(width: f32) -> page::Look {
+pub(super) fn related_look(width: f32) -> page::Look {
     let panel = page::Look::PANEL;
     let gap = panel.column_gap;
     let across = ((width + gap) / (RELATED_COLUMN + gap))
@@ -251,15 +230,8 @@ fn related_look(width: f32) -> page::Look {
 /// Where the cover goes left of the panel, and the room it is in. The
 /// Song and Video switch (32 high) and the page's space above again under
 /// it come first (64 under the column's top at 1280, where that space is
-/// 32; measured on both themes); then Glassy Blur's cover sits at the
-/// room's top (`margin: 0 auto`), Apple Music Refine's in its middle
-/// (YouTube Music's).
-pub(super) fn cover_places(
-    places: &now_playing::Places,
-    area: Rect,
-    window: Rect,
-    style: &Style,
-) -> (Rect, Rect) {
+/// 32; measured); then the cover sits at the room's top (`margin: 0 auto`).
+pub(super) fn cover_places(places: &now_playing::Places, area: Rect, window: Rect) -> (Rect, Rect) {
     let column_top = places.switch.top();
     let above = (column_top - area.top()).max(0.0);
     let room = Rect::from_min_max(
@@ -269,16 +241,7 @@ pub(super) fn cover_places(
         ),
         places.room.max,
     );
-    // Without a share of its own, YouTube Music's largest (800).
-    let largest = style
-        .cover_share
-        .map_or(800.0, |share| window.height() * share);
-    let art = if style.cover_centred {
-        now_playing::cover_in(room, largest)
-    } else {
-        top_square_in(room, largest)
-    };
-    (art, room)
+    (top_square_in(room, window.height() * COVER_SHARE), room)
 }
 
 /// The largest square in `room` of at most `largest`, at its top, centred
@@ -292,26 +255,15 @@ pub(super) fn top_square_in(room: Rect, largest: f32) -> Rect {
 }
 
 /// The cover at `art`, or in the video mode the video in `room`, with the
-/// look's corners, shadow and outline.
+/// look's corners and shadow.
 fn picture(app: &App, ui: &egui::Ui, entry: &Entry, art: Rect, room: Rect, style: &Style) {
     let corners = CornerRadius::same(style.cover_radius);
-    let edge = |place: Rect| {
-        if let Some(color) = style.cover_outline {
-            ui.painter().rect_stroke(
-                place,
-                corners,
-                egui::Stroke::new(0.67, color),
-                egui::StrokeKind::Outside,
-            );
-        }
-    };
     if video::shown(app) {
         let place = now_playing::video_in(room);
         if let Some(shadow) = style.cover_shadow {
             ui.painter().add(shadow.as_shape(place, corners));
         }
         video::paint(app, ui, place, corners);
-        edge(place);
         super::dynamic::cover_click(app, ui, place);
         return;
     }
@@ -323,7 +275,6 @@ fn picture(app: &App, ui: &egui::Ui, entry: &Entry, art: Rect, room: Rect, style
     if !widgets::big_picture(app, ui, art, thumb, corners) {
         ui.painter().rect_filled(place, corners, PALETTE.thumb);
     }
-    edge(place);
     super::dynamic::cover_click(app, ui, art);
     video::note(app, ui, art);
 }
@@ -332,27 +283,18 @@ fn picture(app: &App, ui: &egui::Ui, entry: &Entry, art: Rect, room: Rect, style
 /// Lyrics' quotes and Related's infinity, the panel's width shared between
 /// them, each 50 high with 8 at either side, corners 8. The one chosen at
 /// full strength on white@0.15, the others at 40% (80% on white@0.08 under
-/// the pointer), changing over 0.2 s; under them, in Apple Music Refine, a
-/// line of white@0.10. Lyrics stays at 15% when the song has none. (The
-/// themes show the others at 5%, which hides that they are there.)
-fn tabs(app: &App, ui: &mut egui::Ui, entry: &Entry, style: &Style) {
+/// the pointer), changing over 0.2 s. Lyrics stays at 15% when the song has none. (The
+/// theme shows the others at 5%, which hides that they are there.)
+fn tabs(app: &App, ui: &mut egui::Ui, entry: &Entry) {
     let (bar, _) = ui.allocate_exact_size(vec2(ui.available_width(), 50.0), Sense::hover());
-    if style.tab_line {
-        ui.painter().hline(
-            bar.x_range(),
-            bar.top() + 48.7,
-            egui::Stroke::new(0.67, Color32::from_white_alpha(26)),
-        );
-    }
     let no_lyrics = matches!(app.lyrics.get(&entry.track.video_id), Some(State::Missing));
-    let [queue, words, related] = style.tab_icons;
     let tabs = [
-        (NpTab::UpNext, queue, "Up next"),
-        (NpTab::Lyrics, words, "Lyrics"),
-        (NpTab::Related, related, "Related"),
+        (NpTab::UpNext, Icon::GlassyQueue, 35.0, "Up next"),
+        (NpTab::Lyrics, Icon::GlassyLyrics, 42.0, "Lyrics"),
+        (NpTab::Related, Icon::GlassyRelated, 35.0, "Related"),
     ];
     let slot = bar.width() / tabs.len() as f32;
-    for (index, (tab, (icon, size, below), name)) in tabs.into_iter().enumerate() {
+    for (index, (tab, icon, size, name)) in tabs.into_iter().enumerate() {
         let left = bar.left() + slot * index as f32;
         let rect = Rect::from_min_max(
             pos2(left + 8.0, bar.top()),
@@ -389,7 +331,7 @@ fn tabs(app: &App, ui: &mut egui::Ui, entry: &Entry, style: &Style) {
         theme::paint_icon(
             ui,
             icon,
-            rect.translate(vec2(0.0, below)),
+            rect,
             size,
             Color32::WHITE.gamma_multiply(strength),
         );
@@ -531,6 +473,9 @@ fn catalog_line(i: usize, current: Option<usize>, synced: bool, plain: bool) -> 
     if !synced || plain {
         return look;
     }
+    if theme::apple_refine() {
+        return refine_line(i, current);
+    }
     if theme::lucid() {
         look.seconds = 0.4;
     }
@@ -566,16 +511,31 @@ fn lines(app: &App, ui: &mut egui::Ui, lyrics: &Lyrics, video_id: &str, style: &
     // The look's size where the panel has room for it (449 wide at 1280,
     // as measured); in a smaller window smaller, so a line stays a few
     // rows of words, not one word a row.
-    let size =
-        crate::import_theme::lyric_size(style.size).min((ui.available_width() / 7.7).max(24.0));
-    let scale = if theme::catalog_player() { 1. } else { SCALE };
+    let refine = theme::apple_refine();
+    let wanted = if refine {
+        refine_size(ui.available_width(), app.fullscreen)
+    } else {
+        style.size
+    };
+    let size = crate::import_theme::lyric_size(wanted).min((ui.available_width() / 7.7).max(24.0));
+    let scale = if refine || theme::catalog_player() {
+        1.
+    } else {
+        SCALE
+    };
     let line_height = size
         * if theme::spotifont() {
             1.25
+        } else if refine {
+            1.2
         } else {
             LINE_SPACING
         };
-    let (pad_x, pad_y) = if theme::better_ytm() {
+    let (pad_x, pad_y) = if refine {
+        // The words start where the tabs' do; two thirds of a line between
+        // lines.
+        (12.0, size * 0.34)
+    } else if theme::better_ytm() {
         (size * 0.4, size * 0.65)
     } else if theme::spotifont() {
         (15., 15.)
@@ -610,7 +570,7 @@ fn lines(app: &App, ui: &mut egui::Ui, lyrics: &Lyrics, video_id: &str, style: &
     let target = match current {
         Some(i) => middles
             .get(i)
-            .map(|middle| (middle - viewport * AT).max(0.0)),
+            .map(|middle| (middle - viewport * style.at).max(0.0)),
         None => Some(0.0),
     };
     let offset = lyric_lines::follow(ui, id.with("scroll"), target, follow);
@@ -706,6 +666,9 @@ fn lines(app: &App, ui: &mut egui::Ui, lyrics: &Lyrics, video_id: &str, style: &
                 let painter = ui.painter();
                 let galley = if theme::better_ytm() && !plain && lit < 1. {
                     scale_line(&galley, 0.58 + 0.42 * lit)
+                } else if refine && !plain && lit < 1. {
+                    // The line sung is a little larger than the others.
+                    scale_line(&galley, 0.96 + 0.04 * lit)
                 } else {
                     galley
                 };
@@ -722,6 +685,7 @@ fn lines(app: &App, ui: &mut egui::Ui, lyrics: &Lyrics, video_id: &str, style: &
                                 by_word: lyrics.timed_words,
                                 rise: !theme::lucid() && (style.rise_always || lyrics.timed_words),
                                 size,
+                                inactive: style.inactive,
                             },
                         );
                         rising |= moving;
@@ -738,11 +702,11 @@ fn lines(app: &App, ui: &mut egui::Ui, lyrics: &Lyrics, video_id: &str, style: &
                                 glow.galley(at + offset, shaped.lit_only.clone(), Color32::WHITE);
                             }
                         }
-                        bold(painter, at, &shaped.lit_only, None);
+                        bold(painter, at, &shaped.lit_only, None, style.bolder);
                         painter.galley(at, shaped.drawn, Color32::WHITE);
                     }
                     _ => {
-                        let alpha = opacity * (line_brightness(lit));
+                        let alpha = opacity * line_brightness(lit, style.inactive);
                         // Words not sung sit 3 lower (as the look has it).
                         let drop = if !theme::lucid() && (style.rise_always || lyrics.timed_words) {
                             DROP * scale * (1.0 - lit)
@@ -751,7 +715,7 @@ fn lines(app: &App, ui: &mut egui::Ui, lyrics: &Lyrics, video_id: &str, style: &
                         };
                         let at = at + vec2(0.0, drop);
                         if blur < 0.05 && lit > 0.99 {
-                            bold(painter, at, &galley, Some(alpha));
+                            bold(painter, at, &galley, Some(alpha), style.bolder);
                         }
                         blurred(painter, at, &galley, alpha, blur * scale);
                     }
@@ -763,7 +727,7 @@ fn lines(app: &App, ui: &mut egui::Ui, lyrics: &Lyrics, video_id: &str, style: &
                         painter,
                         pos2(at.x, y),
                         under,
-                        opacity * under_share(k, lit, style.under),
+                        opacity * under_share(k, lit, style),
                         blur * scale,
                     );
                     y += under.size().y;
@@ -801,13 +765,13 @@ fn lines(app: &App, ui: &mut egui::Ui, lyrics: &Lyrics, video_id: &str, style: &
 /// How much of white a line under a lyric line shows (the first: in Latin
 /// letters, or in English when that is all there is; the second: in
 /// English), by how far its line has lit (0 to 1). Under a line not sung
-/// it is the look's quiet share (white@0.20 times `under`, as the themes
+/// it is the look's quiet share (`inactive` times `under`, as the themes
 /// have it for every line); under the line being sung it lights with it,
 /// to 78% and 62%, so the line can be read along with. (The themes leave
-/// it at the quiet share there too: 11% in Apple Music Refine, which
-/// nobody could read beside a line 58 high.)
-fn under_share(k: usize, lit: f32, under: f32) -> f32 {
-    let quiet = crate::import_theme::inactive(INACTIVE) * under;
+/// it at the quiet share there too, which nobody could read beside a line
+/// that large.)
+fn under_share(k: usize, lit: f32, style: &Style) -> f32 {
+    let quiet = crate::import_theme::inactive(style.inactive) * style.under;
     let most = if k == 0 { 0.78 } else { 0.62 };
     quiet + (most - quiet) * lit.clamp(0.0, 1.0)
 }
@@ -834,6 +798,8 @@ struct Sung {
     rise: bool,
     /// The lyrics' size.
     size: f32,
+    /// How much of white a word not sung yet is.
+    inactive: f32,
 }
 
 /// The line being sung, as `sung` says: white where lit (word by word when
@@ -848,6 +814,7 @@ fn sung_line(galley: &Arc<Galley>, words: &[Word], sung: Sung) -> (SungLine, boo
         by_word,
         rise: rises,
         size,
+        inactive,
     } = sung;
     let white = |share: f32| {
         crate::import_theme::lyric_color().gamma_multiply((share * opacity).clamp(0., 1.))
@@ -860,7 +827,7 @@ fn sung_line(galley: &Arc<Galley>, words: &[Word], sung: Sung) -> (SungLine, boo
                 words,
                 position,
                 white(1.0),
-                white(crate::import_theme::inactive(INACTIVE)),
+                white(crate::import_theme::inactive(inactive)),
                 feather,
             ),
             lyric_lines::sung(
@@ -873,7 +840,7 @@ fn sung_line(galley: &Arc<Galley>, words: &[Word], sung: Sung) -> (SungLine, boo
             ),
         )
     } else {
-        let share = line_brightness(lit);
+        let share = line_brightness(lit, inactive);
         (recolor(galley, white(share)), recolor(galley, white(lit)))
     };
     if !rises {
@@ -995,15 +962,14 @@ fn lowered(
     Arc::new(moved)
 }
 
-/// The thicker strokes Chrome gives the lyrics (`BOLDER`): `galley` again
-/// a little to each side, in white at `alpha`, or in its own colours.
-fn bold(painter: &Painter, at: Pos2, galley: &Arc<Galley>, alpha: Option<f32>) {
-    for offset in [
-        vec2(-BOLDER, 0.0),
-        vec2(BOLDER, 0.0),
-        vec2(0.0, -BOLDER),
-        vec2(0.0, BOLDER),
-    ] {
+/// Thicker strokes (Glassy Blur's, as Chrome gives them): `galley` again
+/// `by` to each side, in white at `alpha`, or in its own colours. Nothing
+/// when `by` is 0.
+fn bold(painter: &Painter, at: Pos2, galley: &Arc<Galley>, alpha: Option<f32>, by: f32) {
+    if by <= 0.0 {
+        return;
+    }
+    for offset in [vec2(-by, 0.0), vec2(by, 0.0), vec2(0.0, -by), vec2(0.0, by)] {
         match alpha {
             Some(alpha) => painter.galley_with_override_text_color(
                 at + offset,
@@ -1115,9 +1081,10 @@ pub(super) struct FullScreen {
     pub panel: Rect,
 }
 
-/// Use the page's horizontal padding and the themes' fullscreen panel
-/// percentages. Refine reserves a 400-point artwork column before shrinking
-/// the panel. Glassy caps the art at 55vh and centres it in its column.
+/// The page's margins, and in them the cover's column and the lyrics'.
+/// Glassy Blur's theme gives the lyrics 55% and the cover at most 55% of the
+/// window's height. Apple Music Refine halves the width, with a cover up to
+/// 60% of the height (640 at most); each is centred in its column.
 fn full_screen_places(
     area: Rect,
     window: Rect,
@@ -1132,7 +1099,12 @@ fn full_screen_places(
     };
     let inner = area.shrink2(vec2(pad, 0.));
     let (share, gap, limit, center) = match (layout, video) {
-        (FullScreenLayout::Refine, false) => (0.66, pad, 400., window.center().y),
+        (FullScreenLayout::Refine, false) => (
+            0.5,
+            pad,
+            (window.height() * 0.6).min(640.),
+            window.center().y - 36.,
+        ),
         (FullScreenLayout::Glassy, false) => (
             0.55,
             0.,
@@ -1142,10 +1114,7 @@ fn full_screen_places(
         (FullScreenLayout::Glassy, true) => (0.36, 0., inner.width(), inner.center().y),
         (FullScreenLayout::Refine, true) => (0.25, pad, inner.width(), inner.center().y),
     };
-    let mut column = inner.width() * (1. - share) - gap;
-    if layout == FullScreenLayout::Refine && !video {
-        column = column.max(400_f32.min(inner.width() * 0.5));
-    }
+    let column = (inner.width() * (1. - share) - gap).max(0.);
     let panel = Rect::from_min_max(pos2(inner.left() + column + gap, inner.top()), inner.max);
     let below = if video { 0. } else { 90. };
     let height = (inner.height() - video::SWITCH_ROOM - below).max(0.);
@@ -1256,70 +1225,73 @@ mod tests {
     }
 
     #[test]
-    fn apple_music_refines_cover_is_centred_under_the_switch() {
-        // Measured on music.youtube.com wearing the theme, 1920 by 1080:
-        // the column 648 wide from (336, 128), the cover 648 at (336, 260),
-        // corners 20.
-        let (places, area, window) = places_at_1920();
-        assert_eq!(places.switch.min, pos2(336.0, 128.0));
-        assert!((places.switch.width() - 648.0).abs() < 0.01);
-        let (art, _) = cover_places(&places, area, window, &APPLE_REFINE);
-        assert!((art.width() - 648.0).abs() < 0.01, "{art:?}");
-        assert!((art.left() - 336.0).abs() < 0.01, "{art:?}");
-        assert!((art.top() - 260.0).abs() < 0.01, "{art:?}");
-        assert_eq!(APPLE_REFINE.cover_radius, 20);
-        assert!(APPLE_REFINE.cover_shadow.is_none());
-        // On a laptop's window it is as large as fits under the switch.
-        let window = Rect::from_min_size(Pos2::ZERO, vec2(1280.0, 820.0));
-        let area = Rect::from_min_max(pos2(240.0, 64.0), pos2(1280.0, 748.0));
-        let places =
-            now_playing::places_sharing(window.width(), area, now_playing::StorePanel::Half);
-        let (art, room) = cover_places(&places, area, window, &APPLE_REFINE);
-        assert_eq!(art.width(), room.width().min(room.height()));
-        assert_eq!(art.center(), room.center());
-    }
-
-    #[test]
     fn glassy_blurs_cover_sits_at_the_top_under_the_switch() {
         // At 1280 by 820: 64 under the column's top (the switch, and 32).
         let window = Rect::from_min_size(Pos2::ZERO, vec2(1280.0, 820.0));
         let area = Rect::from_min_max(pos2(240.0, 64.0), pos2(1280.0, 748.0));
         let places =
             now_playing::places_sharing(window.width(), area, now_playing::StorePanel::Half);
-        let (art, room) = cover_places(&places, area, window, &GLASSY);
+        let (art, room) = cover_places(&places, area, window);
         assert_eq!(art.top(), places.switch.top() + 64.0);
         assert_eq!(art.top(), room.top());
         assert!(art.width() <= 820.0 * COVER_SHARE + 0.01);
         // At 1920, the page's space above is 64: the cover 96 under the
         // column's top (that space again, and 32).
         let (places, area, window) = places_at_1920();
-        let (art, _) = cover_places(&places, area, window, &GLASSY);
+        let (art, _) = cover_places(&places, area, window);
         assert_eq!(art.top(), places.switch.top() + 96.0);
     }
 
     #[test]
     fn each_look_has_its_own_lyrics() {
-        // Glassy Blur 50, Apple Music Refine 58 (`5.8rem`), a quarter of
-        // the size at the sides; only Glassy Blur's words rise as sung in
-        // lyrics timed by the line.
+        // Only Glassy Blur's words rise as sung in lyrics timed by the line.
         assert_eq!(GLASSY.size, 50.0);
-        assert_eq!(APPLE_REFINE.size, 58.0);
-        assert_eq!(APPLE_REFINE.size * PAD_EM, 14.5);
         assert_eq!(
             (GLASSY.rise_always, APPLE_REFINE.rise_always),
             (true, false)
         );
-        assert_eq!(APPLE_REFINE.lit_seconds, 0.4);
-        assert!((INACTIVE * APPLE_REFINE.under - 0.11).abs() < 1e-6);
-        assert_eq!((GLASSY.tab_line, APPLE_REFINE.tab_line), (false, true));
+        // Apple Music Refine's follow the panel: at 1280, in the owner's
+        // window, at 1920, and in full screen there.
+        for (panel, full, size) in [
+            (464.0, false, 29.0),
+            (677.5, false, 42.3),
+            (744.0, false, 44.0),
+            (300.0, false, 28.0),
+            (789.5, true, 49.3),
+            (1200.0, true, 60.0),
+        ] {
+            let found = refine_size(panel, full);
+            assert!((found - size).abs() < 0.05, "{panel}: {found}");
+        }
     }
 
-    /// The demo's lyrics break where Chrome breaks them wearing Apple Music
-    /// Refine at 1280 by 820 on the owner's screen (150%): SF Pro Display
-    /// Bold 58 at 95% on lines 449 wide (the panel's 464 less Chrome's
-    /// scroll bar on Windows), less 14.5 at each side.
+    /// Apple Music Refine's lyrics around the line being sung: it alone is
+    /// lit; the next is sharp and those after it softer, never smeared;
+    /// those sung stay in sight, quieter. Scrolled by hand all are sharp.
     #[test]
-    fn apple_music_refines_lines_break_where_chromes_do() {
+    fn apple_music_refines_lines_stay_readable_round_the_one_sung() {
+        theme::set(theme::Theme::AppleMusicRefine);
+        let look = |i| catalog_line(i, Some(3), true, false);
+        assert!((0..12).all(|i| look(i).lit == (i == 3)));
+        assert!((0..3).all(|i| look(i).opacity == 0.6 && look(i).blur == 0.0));
+        assert_eq!((look(3).opacity, look(3).blur), (1.0, 0.0));
+        assert_eq!((look(4).opacity, look(4).blur), (1.0, 0.0));
+        let blurs: Vec<f32> = (4..12).map(|i| look(i).blur).collect();
+        assert!(blurs.windows(2).all(|two| two[0] <= two[1]), "{blurs:?}");
+        assert!(blurs.iter().all(|blur| *blur <= 2.4), "{blurs:?}");
+        // Before the first line, it is the next one.
+        assert_eq!(catalog_line(0, None, true, false).blur, 0.0);
+        assert!(!catalog_line(0, None, true, false).lit);
+        assert_eq!(catalog_line(9, Some(3), true, true).blur, 0.0);
+        theme::set(theme::Theme::YouTubeMusic);
+    }
+
+    /// Lines break where Chrome breaks them (measured with Better Lyrics'
+    /// Apple Music Refine at 1280 by 820 on the owner's screen, 150%): SF
+    /// Pro Display Bold 58 at 95% on lines 449 wide (the panel's 464 less
+    /// Chrome's scroll bar on Windows), less 14.5 at each side.
+    #[test]
+    fn lines_break_where_chromes_do() {
         const MEASURED: [&str; 12] = [
             "Streetlights / hum a song we / used to know",
             "Every window / glowing soft / and slow",
@@ -1334,14 +1306,11 @@ mod tests {
             "So turn it up, / the chorus / coming through",
             "Every road I / take comes / back to you",
         ];
-        if cfg!(windows) {
-            assert_eq!(464.0 + APPLE_REFINE.wider, 449.0);
-        }
         let ctx = egui::Context::default();
         let mut fonts = theme::install(&ctx);
         fonts.set_face(theme::Face::SfPro);
         ctx.set_pixels_per_point(1.5);
-        let size = APPLE_REFINE.size;
+        let size = 58.0;
         let font = fastframe_fonts::Weight::Bold.font_id(size * SCALE);
         let inner = (449.0 - 2.0 * size * PAD_EM) * SCALE;
         let mut broken = Vec::new();
@@ -1373,7 +1342,7 @@ mod tests {
     #[test]
     fn full_screen_columns_follow_the_browser_and_keep_the_song_visible() {
         for (layout, left, top, width, panel) in [
-            (FullScreenLayout::Refine, 56., 210., 400., 512.),
+            (FullScreenLayout::Refine, 74., 128., 492., 640.),
             (FullScreenLayout::Glassy, 93.3, 152.5, 451., 581.6),
         ] {
             for size in [vec2(1280., 820.), vec2(960., 600.), vec2(1920., 1080.)] {
@@ -1437,18 +1406,15 @@ mod tests {
     #[test]
     fn a_translation_lights_with_its_line() {
         for style in [&GLASSY, &APPLE_REFINE] {
-            let quiet = INACTIVE * style.under;
-            assert!((under_share(0, 0.0, style.under) - quiet).abs() < 1e-6);
-            assert!((under_share(1, 0.0, style.under) - quiet).abs() < 1e-6);
-            assert!((under_share(0, 1.0, style.under) - 0.78).abs() < 1e-6);
-            assert!((under_share(1, 1.0, style.under) - 0.62).abs() < 1e-6);
+            let quiet = style.inactive * style.under;
+            assert!((under_share(0, 0.0, style) - quiet).abs() < 1e-6);
+            assert!((under_share(1, 0.0, style) - quiet).abs() < 1e-6);
+            assert!((under_share(0, 1.0, style) - 0.78).abs() < 1e-6);
+            assert!((under_share(1, 1.0, style) - 0.62).abs() < 1e-6);
             // Part way, between the two; never past them.
-            let half = under_share(0, 0.5, style.under);
+            let half = under_share(0, 0.5, style);
             assert!(half > quiet && half < 0.78, "{half}");
-            assert_eq!(
-                under_share(0, 2.0, style.under),
-                under_share(0, 1.0, style.under)
-            );
+            assert_eq!(under_share(0, 2.0, style), under_share(0, 1.0, style));
         }
     }
 }
