@@ -738,92 +738,110 @@ fn menu_entry(
     Some(response)
 }
 
+/// The themes of Better Lyrics' store: those YTFast draws whole, those it
+/// takes details from, and those it only names, in cards as Settings'.
 fn store(app: &App, ui: &mut egui::Ui, id: egui::Id) {
     use crate::catalog::ENTRIES;
-    ui.add_space(20.);
+    ui.add_space(24.0);
     ui.horizontal(|ui| {
-        theme::label(ui, "Better Lyrics", theme::bold(28.), PALETTE.text);
+        theme::label(ui, "Themes", theme::bold(32.0), PALETTE.text);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if theme::pill_button(ui, "Back to Settings", false).clicked() {
                 ui.data_mut(|d| d.insert_temp(id, false));
             }
         });
     });
-    ui.add_space(10.);
+    ui.add_space(8.0);
     text(
         ui,
-        "Native themes change the full layout. Partial styles apply only the listed details to your current layout and keep your local import saved.",
+        "From Better Lyrics' store. A whole look changes everything; a partial style lays its details over the look you wear.",
     );
-    ui.add_space(14.);
+    ui.add_space(16.0);
     let input = id.with("query");
     let mut query = ui
         .data_mut(|d| d.remove_temp::<String>(input))
         .unwrap_or_default();
-    ui.add(
-        egui::TextEdit::singleline(&mut query)
-            .hint_text("Search themes or creators")
-            .desired_width(f32::INFINITY)
-            .margin(egui::Margin::same(10)),
-    );
+    egui::Frame::new()
+        .fill(PALETTE.field)
+        .corner_radius(CornerRadius::same(10))
+        .inner_margin(egui::Margin::symmetric(14, 11))
+        .show(ui, |ui| {
+            ui.add(
+                egui::TextEdit::singleline(&mut query)
+                    .hint_text("Search themes or creators")
+                    .desired_width(f32::INFINITY)
+                    .font(theme::regular(15.0))
+                    .frame(egui::Frame::NONE),
+            );
+        });
     let filter = query.trim().to_lowercase();
     ui.data_mut(|d| d.insert_temp(input, query));
-    let mut last = "";
-    for item in ENTRIES.iter().filter(|e| e.matches(&filter)) {
-        let native = item.native();
-        let group = if native.is_some() {
-            "Native themes"
-        } else if item.style.is_some() {
-            "Partial styles"
-        } else {
-            "Source only"
-        };
-        if group != last {
-            ui.add_space(18.);
-            heading(ui, group);
-            last = group;
+    ui.add_space(24.0);
+    let mut found = false;
+    type Belongs = fn(&crate::catalog::Entry) -> bool;
+    let groups: [(&str, Belongs); 3] = [
+        ("Whole looks", |item| item.native().is_some()),
+        ("Partial styles", |item| {
+            item.native().is_none() && item.style.is_some()
+        }),
+        ("Not in YTFast", |item| {
+            item.native().is_none() && item.style.is_none()
+        }),
+    ];
+    for (group, belongs) in groups {
+        let items: Vec<_> = ENTRIES
+            .iter()
+            .filter(|item| belongs(item) && item.matches(&filter))
+            .collect();
+        if items.is_empty() {
+            continue;
         }
-        ui.push_id(item.id, |ui| {
-            let width = ui.available_width();
-            ui.horizontal(|ui| {
-                ui.vertical(|ui| {
-                    ui.set_width((width - 158.).max(120.));
-                    theme::label(ui, item.title, theme::medium(16.), PALETTE.text);
-                    text(ui, &format!("{}  ·  v{}", item.by, item.version));
-                    if let Some(style) = item.style {
-                        text(ui, &style.summary());
-                    }
-                });
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    let active = if let Some(t) = native {
-                        app.settings.theme == t
-                            && !app.settings.use_import
-                            && app.settings.catalog_style.is_none()
-                    } else {
-                        app.settings.catalog_style.as_deref() == Some(item.id)
-                    };
-                    if active {
-                        theme::label(ui, "Active", theme::medium(14.), PALETTE.text);
-                    } else if (native.is_some() || item.style.is_some())
-                        && theme::pill_button(ui, "Apply", true).clicked()
-                    {
-                        app.act(
-                            native
-                                .map(Action::SetTheme)
-                                .unwrap_or(Action::CatalogStyle(item.id)),
-                        );
-                    }
-                    ui.hyperlink_to("Source", format!("https://github.com/{}", item.repo));
-                });
-            });
-            ui.add_space(6.);
-            ui.separator();
-            ui.add_space(6.);
+        found = true;
+        heading(ui, group);
+        card(ui, |ui| {
+            for item in items {
+                ui.push_id(item.id, |ui| theme_row(app, ui, item));
+            }
         });
+        ui.add_space(8.0);
     }
-    if last.is_empty() {
-        ui.add_space(20.);
+    if !found {
         text(ui, "No matching themes. Try a title or creator.");
     }
+}
+
+/// A theme of the store: its name, who made it and what it changes; at the
+/// right where it comes from, and Apply.
+fn theme_row(app: &App, ui: &mut egui::Ui, item: &crate::catalog::Entry) {
+    let native = item.native();
+    let mut about = format!("{}  \u{00B7}  v{}", item.by, item.version);
+    if let Some(style) = item.style {
+        about.push_str("  \u{00B7}  ");
+        about.push_str(&style.summary());
+    }
+    let worn = match native {
+        Some(look) => {
+            app.settings.theme == look
+                && !app.settings.use_import
+                && app.settings.catalog_style.is_none()
+        }
+        None => app.settings.catalog_style.as_deref() == Some(item.id),
+    };
+    row(ui, item.title, &about, 160.0, Sense::hover(), |ui| {
+        ui.spacing_mut().item_spacing.x = 16.0;
+        if worn {
+            theme::label(ui, "Active", theme::medium(14.0), PALETTE.text);
+        } else if (native.is_some() || item.style.is_some())
+            && theme::pill_button(ui, "Apply", false).clicked()
+        {
+            app.act(
+                native
+                    .map(Action::SetTheme)
+                    .unwrap_or(Action::CatalogStyle(item.id)),
+            );
+        }
+        ui.hyperlink_to("Source", format!("https://github.com/{}", item.repo));
+    });
 }
 
 /// A drop is read off the window thread. Preview before replacing a saved look.
