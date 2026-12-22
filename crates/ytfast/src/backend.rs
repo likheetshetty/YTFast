@@ -2258,21 +2258,22 @@ struct Song<'a> {
 }
 
 /// How long Musixmatch may take to answer for a song's lyrics (two
-/// requests, and the first time a session of its own). Lyrics come
-/// without it after that.
-const MUSIXMATCH_PATIENCE: std::time::Duration = std::time::Duration::from_secs(4);
+/// requests, and the first time a session of its own), and LRCLIB when
+/// there are lyrics to show without it. Lyrics come without them after
+/// that.
+const LYRICS_PATIENCE: std::time::Duration = std::time::Duration::from_secs(4);
 
-/// Lyrics that follow the song when any can be found: Musixmatch's, timed
-/// word by word, else YouTube Music's own timed lyrics, else LRCLIB's,
-/// else YouTube Music's plain ones. Musixmatch is asked beside the others,
-/// so it adds no wait unless it is the slowest; the song it finds stays
-/// with whichever lyrics show, for people's translation of them. With the
-/// song's genre, when Musixmatch named it.
+/// The best lyrics found for the song (`ytfast_core::lyrics::choose`):
+/// Musixmatch, YouTube Music and LRCLIB are asked at once, and LRCLIB is
+/// waited for only when the other two do not settle it. The song
+/// Musixmatch finds stays with whichever lyrics show, for people's
+/// translation of them. With the song's genre, when Musixmatch named it.
 async fn find_lyrics(
     shared: &Shared,
     session: &Session,
     song: &Song<'_>,
 ) -> (Option<ytfast_core::lyrics::Lyrics>, Option<String>) {
+    use ytfast_core::lyrics::{Sources, choose, same_words};
     let musixmatch = async {
         // Without the song's length, Musixmatch's song could be another
         // version of it.
@@ -2280,7 +2281,7 @@ async fn find_lyrics(
             return None;
         };
         let found = client.find(song.title, song.artist, song.album, duration);
-        match tokio::time::timeout(MUSIXMATCH_PATIENCE, found).await {
+        match tokio::time::timeout(LYRICS_PATIENCE, found).await {
             Ok(Ok(found)) => found,
             Ok(Err(e)) => {
                 log::info!("Musixmatch did not answer: {e}");
@@ -2292,38 +2293,70 @@ async fn find_lyrics(
             }
         }
     };
-    let (found, timed_by_line) = tokio::join!(musixmatch, lyrics_by_line(shared, session, song));
-    let genre = found.as_ref().and_then(|f| f.genre.clone());
-    let lyrics = match found {
-        // Only the song's own words: another version's (another language's)
-        // are left out, with its translations.
-        Some(ytfast_core::musixmatch::Found {
-            lyrics: Some(words),
-            ..
-        }) => match timed_by_line {
-            Some(theirs) if !ytfast_core::lyrics::same_words(&words, &theirs) => {
-                log::info!("Musixmatch's lyrics are another version's; the song's own show");
-                Some(theirs)
-            }
-            _ => Some(words),
-        },
-        Some(found) => timed_by_line.map(|mut lyrics| {
-            lyrics.musixmatch = Some(found.song);
-            lyrics
-        }),
-        None => timed_by_line,
+    let asked = tokio::time::Instant::now();
+    let both = async { tokio::join!(musixmatch, youtube_lyrics(shared, session, song.video_id)) };
+    let lrclib = ytfast_core::lrclib::find(
+        &shared.download,
+        song.title,
+        song.artist,
+        song.album,
+        song.duration,
+    );
+    tokio::pin!(both, lrclib);
+    let mut answered = None;
+    let (found, youtube) = loop {
+        tokio::select! {
+            found = &mut both => break found,
+            records = &mut lrclib, if answered.is_none() => answered = Some(records),
+        }
     };
+    let (mut words, mut genre, mut unsure, mut on_musixmatch) = (None, None, false, None);
+    if let Some(found) = found {
+        (words, genre, unsure) = (found.lyrics, found.genre, found.another_artist);
+        on_musixmatch = Some(found.song);
+    }
+    // Word by word, and the song's own words: nothing better can come.
+    let settled = matches!((&words, &youtube), (Some(words), Some(own)) if same_words(words, own));
+    if answered.is_none() && !settled {
+        let showable = words.is_some() || youtube.as_ref().is_some_and(|l| l.synced);
+        answered = if showable {
+            let records = tokio::time::timeout_at(asked + LYRICS_PATIENCE, lrclib).await;
+            records.ok()
+        } else {
+            Some(lrclib.await)
+        };
+    }
+    let records = match answered {
+        Some(Ok(records)) => records,
+        Some(Err(e)) => {
+            log::info!("LRCLIB did not answer: {e}");
+            Vec::new()
+        }
+        None => Vec::new(),
+    };
+    let on_musixmatch = on_musixmatch.map(|song| (song, words.clone()));
+    let mut lyrics = choose(Sources {
+        musixmatch: words,
+        musixmatch_unsure: unsure,
+        youtube,
+        lrclib: records,
+    });
+    // Another version's translations are not this one's.
+    if let (Some(lyrics), Some((on_musixmatch, words))) = (&mut lyrics, on_musixmatch)
+        && words.map_or(!unsure, |words| same_words(&words, lyrics))
+    {
+        lyrics.musixmatch = Some(on_musixmatch);
+    }
     (lyrics, genre)
 }
 
-/// YouTube Music's own timed lyrics, else LRCLIB's, else YouTube Music's
-/// plain ones.
-async fn lyrics_by_line(
+/// YouTube Music's own lyrics: timed by the line, or plain.
+async fn youtube_lyrics(
     shared: &Shared,
     session: &Session,
-    song: &Song<'_>,
+    video_id: &str,
 ) -> Option<ytfast_core::lyrics::Lyrics> {
-    let youtube = match details(shared, session, song.video_id).await {
+    match details(shared, session, video_id).await {
         Ok(SongDetails {
             lyrics_id: Some(id),
             ..
@@ -2335,25 +2368,6 @@ async fn lyrics_by_line(
         Err(e) => {
             log::info!("the song's details did not load: {e}");
             None
-        }
-    };
-    if youtube.as_ref().is_some_and(|l| l.synced) {
-        return youtube;
-    }
-    match ytfast_core::lyrics::lrclib(
-        &shared.download,
-        song.title,
-        song.artist,
-        song.album,
-        song.duration,
-    )
-    .await
-    {
-        Ok(Some(found)) if found.synced || youtube.is_none() => Some(found),
-        Ok(_) => youtube,
-        Err(e) => {
-            log::info!("LRCLIB did not answer: {e}");
-            youtube
         }
     }
 }

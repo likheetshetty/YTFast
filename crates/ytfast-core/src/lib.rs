@@ -39,6 +39,7 @@ pub mod genre;
 pub mod helpers;
 pub mod innertube;
 pub mod library;
+pub mod lrclib;
 pub mod lyrics;
 pub mod musixmatch;
 pub mod net;

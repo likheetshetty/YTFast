@@ -236,6 +236,24 @@ const TAIL_MARGIN: Duration = Duration::from_millis(20);
 /// wrong, and must not hold up the next song for long.
 const LONGEST_LATENCY: Duration = Duration::from_secs(3);
 
+/// The most a device takes at once as its stream starts (0.2 s on Windows),
+/// and some to spare ([`not_heard`]).
+const FIRST_BUFFER: Duration = Duration::from_millis(300);
+
+/// How much of the sound `given` so far the device has yet to play, for one
+/// that reports `latency`. A stream that has just started has taken its
+/// first buffer but tells its latency only at its next step, about 0.01 s
+/// later: nothing is heard yet. (Taken as no latency, the position leapt
+/// 0.18 s ahead there at each song's start and each jump, and a report of
+/// it read then lit the lyrics that much early for 0.1 s.)
+fn not_heard(given: Duration, latency: Duration) -> Duration {
+    if latency.is_zero() && given < FIRST_BUFFER {
+        given
+    } else {
+        latency
+    }
+}
+
 /// Samples of silence after a song's end ([`Playing`]), for a device that
 /// plays sound `latency` after it is given: whole frames, so the channels
 /// stay in step.
@@ -1446,7 +1464,7 @@ impl Player {
         self.offset
             + given
                 .saturating_sub(silent)
-                .saturating_sub(self.output.clock().latency())
+                .saturating_sub(not_heard(given, self.output.clock().latency()))
     }
 
     /// Where the song ends, once its decoding has ended: a few seconds
@@ -1836,6 +1854,70 @@ mod tests {
             );
             player.stop();
         }
+    }
+
+    /// A stream that starts has taken 0.18 s of sound before it tells its
+    /// latency: none of it is heard yet.
+    #[test]
+    fn nothing_is_heard_before_the_device_tells_its_latency() {
+        let ms = Duration::from_millis;
+        assert_eq!(not_heard(ms(184), Duration::ZERO), ms(184));
+        assert_eq!(not_heard(ms(194), ms(200)), ms(200));
+        assert_eq!(not_heard(ms(900), ms(210)), ms(210));
+        // A device that never tells: what it was given counts.
+        assert_eq!(not_heard(ms(900), Duration::ZERO), Duration::ZERO);
+    }
+
+    /// The position keeps to the sound through a jump, a pause and Play
+    /// again: the lyrics are lit by it. By how much it is off is printed.
+    /// (Only on a computer at rest: beside a build, streams start late.)
+    #[test]
+    #[ignore = "needs a sound device"]
+    fn the_position_keeps_to_the_sound_through_jumps_and_pauses() {
+        let mut player = Player::open().expect("a sound device");
+        player.set_volume(0.0);
+        player.play_song(SongData::complete(tone()), 1.0).unwrap();
+        // The furthest from the clock in the next 0.8 s, from `at`.
+        let furthest = |player: &Player, at: f64, what: &str| {
+            let started = Instant::now();
+            let mut off = 0.0_f64;
+            let mut last = player.position();
+            // The device takes sound in steps of about 0.01 s, and tells
+            // its latency after each: it may go back by as much.
+            let mut back = 0.0_f64;
+            while started.elapsed() < Duration::from_millis(800) {
+                std::thread::sleep(Duration::from_millis(3));
+                let now = player.position();
+                back = back.max(last.saturating_sub(now).as_secs_f64());
+                last = now;
+                let ahead = now.as_secs_f64() - at - started.elapsed().as_secs_f64();
+                if ahead.abs() > off.abs() {
+                    off = ahead;
+                }
+            }
+            eprintln!("{what}: {off:+.3} s at most, back {back:.3} s");
+            assert!(off.abs() < 0.08, "{what}: {off:+.3} s");
+            assert!(back < 0.025, "{what}: back {back:.3} s");
+        };
+        furthest(&player, 0.0, "from the start");
+        for _ in 0..3 {
+            // Asked again, as the audio thread does: a spare that holds
+            // silence is replaced.
+            for _ in 0..3 {
+                player.prepare_spare();
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            player.seek(Duration::from_millis(300)).unwrap();
+            furthest(&player, 0.3, "after a jump");
+            player.pause();
+            std::thread::sleep(Duration::from_millis(400));
+            let at = player.position().as_secs_f64();
+            std::thread::sleep(Duration::from_millis(400));
+            assert!((player.position().as_secs_f64() - at).abs() < 0.001);
+            player.resume();
+            furthest(&player, at, "after a pause");
+        }
+        player.stop();
     }
 
     /// A spare that holds silence is not kept: another takes its place.

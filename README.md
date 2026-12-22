@@ -118,8 +118,8 @@ Mac build comes from the same code but has been tried less.
   yt-dlp's challenge solver kept running in Deno, and plays while it
   downloads. If that fails, yt-dlp itself finds the song. YTFast downloads
   yt-dlp and Deno and checks both against their published fingerprints.
-- **Lyrics** come from Musixmatch (timed word by word), YouTube Music or
-  [LRCLIB](https://lrclib.net) (a free lyrics database). The next song's
+- **Lyrics** come from Musixmatch or [LRCLIB](https://lrclib.net) (a free
+  lyrics database), timed word by word, or YouTube Music. The next song's
   lyrics load while the current one plays. Translations come from
   Musixmatch (written by people) or Google Translate.
 - **Videos** are YouTube's own, decoded by YTFast itself (H.264, up to

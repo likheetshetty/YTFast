@@ -239,6 +239,20 @@ pub fn video_to_song(segments: &[Segment], video: f64) -> Option<f64> {
     })
 }
 
+/// As [`video_to_song`], but while the video shows a scene of its own
+/// after some of the song (between two stretches, or past the last), where
+/// the song stopped: its lyrics wait there. `None` only before the song
+/// begins in the video.
+pub fn video_to_song_so_far(segments: &[Segment], video: f64) -> Option<f64> {
+    video_to_song(segments, video).or_else(|| {
+        let ms = video * 1000.0;
+        segments
+            .iter()
+            .rfind(|s| (s.video_ms + s.length_ms) as f64 <= ms)
+            .map(|s| (s.song_ms + s.length_ms) as f64 / 1000.0)
+    })
+}
+
 /// As [`video_to_song`], but where the video shows what the song does not
 /// have, where the song's music goes on next (or its end): where the song
 /// plays from when the video is left there.
@@ -1473,6 +1487,14 @@ mod tests {
         // 55 s, where it goes on.
         assert_eq!(video_to_song(&with_a_scene, 85.0), None);
         assert!((video_to_song_or_next(&with_a_scene, 85.0) - 55.0).abs() < 1e-9);
+        // The lyrics wait where the song stopped, in the scene and after
+        // the song; before it none is sung.
+        assert_eq!(video_to_song_so_far(&despacito, 10.0), None);
+        for (map, scene) in [(&with_a_scene[..], 85.0), (&despacito, 1_000.0)] {
+            let held = video_to_song_so_far(map, scene).unwrap();
+            let next = video_to_song_or_next(map, scene);
+            assert!((held - next).abs() < 1.0, "{held} {next}");
+        }
         assert!((song_to_video(&with_a_scene, 60.0) - 97.081).abs() < 1e-9);
         // Music the video leaves out (54.937 s to 55 s of the song): where
         // the video goes on.

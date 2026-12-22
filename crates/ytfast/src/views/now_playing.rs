@@ -944,8 +944,9 @@ fn lines(app: &App, ui: &mut egui::Ui, lyrics: &Lyrics, video_id: &str) {
         let sung = crate::import_theme::inactive(if premium { PREMIUM_SUNG } else { SUNG });
         let coming = crate::import_theme::inactive(if premium { 0.5 } else { COMING });
         for (i, line) in lyrics.lines.iter().enumerate() {
+            let sung_now = clock.is_some_and(|at| lyrics.sung_now(i, at, current));
             let goal = match current {
-                Some(c) if c == i => LIT,
+                _ if sung_now => LIT,
                 Some(c) if i < c => sung,
                 _ if lyrics.synced => coming,
                 _ => 1.0,
@@ -991,7 +992,7 @@ fn lines(app: &App, ui: &mut egui::Ui, lyrics: &Lyrics, video_id: &str) {
                 let painter = ui.painter();
                 match clock {
                     // The line being sung, word by word.
-                    Some(position) if current == Some(i) && !line.words.is_empty() => {
+                    Some(position) if sung_now && !line.words.is_empty() => {
                         let unsung = shade(bright.min(coming));
                         let lit = lyric_lines::sung(
                             &galley,

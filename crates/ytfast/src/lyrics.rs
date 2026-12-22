@@ -26,7 +26,7 @@ pub struct Line {
     pub start: Option<f64>,
     pub text: String,
     /// Its words' times and places in `text`: the source's own (Musixmatch
-    /// times each word), else estimated from the line's
+    /// and LRCLIB time each word), else estimated from the line's
     /// (`ytfast_core::lyrics::estimate_words`). Empty for lyrics without
     /// times.
     pub words: Vec<Word>,
@@ -80,8 +80,24 @@ impl Lyrics {
             .rposition(|l| l.start.is_some_and(|s| s <= at))
     }
 
+    /// Whether line `i` is being sung at `position`: the current one, or one
+    /// before it whose last word is not over yet. A line lights a little
+    /// before it is sung ([`LINE_LEAD`]), often while the one before still
+    /// ends (in 34% of the lines of 79 songs people timed), and two voices
+    /// can overlap.
+    pub fn sung_now(&self, i: usize, position: f64, current: Option<usize>) -> bool {
+        current.is_some_and(|c| {
+            i == c
+                || i < c
+                    && self.lines[i]
+                        .words
+                        .last()
+                        .is_some_and(|word| word.sung(position) < 1.0)
+        })
+    }
+
     /// How long until the lyrics look different as the song plays on from
-    /// `position`, in seconds: [`WORD_FRAME`] while a word of the line being
+    /// `position`, in seconds: [`WORD_FRAME`] while a word of a line being
     /// sung lights, else until the next word or line starts. `None` when
     /// nothing more changes (lyrics without times, or after the last line's
     /// last word). Between words the window need not be drawn.
@@ -96,7 +112,8 @@ impl Lyrics {
                 next = Some(next.map_or(wait, |n: f64| n.min(wait)));
             }
         };
-        if let Some(line) = current.and_then(|i| self.lines.get(i)) {
+        let sung = (0..=current.unwrap_or(0)).filter(|i| self.sung_now(*i, position, current));
+        for line in sung.filter_map(|i| self.lines.get(i)) {
             for word in &line.words {
                 let sung = word.sung(position);
                 if sung > 0.0 && sung < 1.0 {
@@ -301,5 +318,55 @@ mod tests {
             ..lyrics
         };
         assert_eq!(plain.next_change(1.2), None);
+    }
+
+    /// A line's last word lights to its end, though the next line lights a
+    /// little before it starts: until 1.19.2 the line was let go with its
+    /// last word part lit (70% here).
+    #[test]
+    fn a_lines_last_word_lights_to_its_end() {
+        use ytfast_core::lyrics as core;
+        let line = |start: u64, end: u64, text: &str| core::LyricLine {
+            start_ms: Some(start),
+            end_ms: Some(end),
+            text: text.into(),
+            words: Vec::new(),
+        };
+        let lyrics = Lyrics::from(core::Lyrics {
+            lines: vec![
+                line(1_000, 2_000, "Paper planes tonight"),
+                line(2_000, 3_000, "Over the harbour lights"),
+                line(3_000, 4_000, "Nobody knows where"),
+            ],
+            synced: true,
+            ..core::Lyrics::default()
+        });
+        let last = *lyrics.lines[0].words.last().unwrap();
+        // The next line lights, and this one is sung to its end.
+        assert_eq!(lyrics.current(1.85), Some(1));
+        assert!(last.sung(1.85) < 1.0);
+        assert!(lyrics.sung_now(0, 1.85, Some(1)) && lyrics.sung_now(1, 1.85, Some(1)));
+        assert_eq!(lyrics.next_change(1.85), Some(WORD_FRAME));
+        assert!(!lyrics.sung_now(0, 1.96, Some(1)));
+        // Not lines to come, nor any before the first.
+        assert!(!lyrics.sung_now(2, 1.85, Some(1)));
+        assert!(!lyrics.sung_now(0, 0.5, None));
+    }
+
+    /// Two lines at the same time (two voices, or a line and its
+    /// translation) both light, for as long as they are sung.
+    #[test]
+    fn lines_at_the_same_time_light_together() {
+        use ytfast_core::lyrics as core;
+        let lines = core::parse_lrc("[00:10.00]One voice\n[00:10.00]Another one\n[00:14.00]Both");
+        let lyrics = Lyrics::from(core::Lyrics {
+            lines,
+            synced: true,
+            ..core::Lyrics::default()
+        });
+        let current = lyrics.current(10.4);
+        assert_eq!(current, Some(1));
+        assert!(lyrics.sung_now(0, 10.4, current));
+        assert!(lyrics.lines[0].words[1].start > 10.1);
     }
 }

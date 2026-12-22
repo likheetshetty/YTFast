@@ -223,7 +223,7 @@ async fn ask_google(http: &reqwest::Client, text: &str, language: &str) -> Resul
             ("dt", "t"),
             ("dt", "rm"),
         ])
-        .header(reqwest::header::USER_AGENT, crate::lyrics::USER_AGENT)
+        .header(reqwest::header::USER_AGENT, crate::lrclib::USER_AGENT)
         .form(&[("q", text)])
         .send();
     let response = tokio::time::timeout(PATIENCE, request)

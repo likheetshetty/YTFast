@@ -16,7 +16,6 @@
 //! When Musixmatch says YTFast asks too often, it is left alone for 15
 //! minutes.
 
-use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -26,16 +25,13 @@ use musixmatch_inofficial::storage::SessionStorage;
 use musixmatch_inofficial::{Error, Musixmatch as Client};
 
 use crate::genre::{self, Tag};
-use crate::lyrics::{LyricLine, Lyrics, Word};
+use crate::lyrics::{LyricLine, Lyrics, Word, same_version, with_breaks};
 use crate::redact;
 
 /// How far Musixmatch's length of a song may be from YouTube's, in seconds.
 const CLOSE_ENOUGH_SECONDS: f64 = 4.0;
 /// How long Musixmatch is left alone once it refuses YTFast.
 const REST: Duration = Duration::from_secs(15 * 60);
-/// A pause this long between two lines, in seconds, shows as a line of its
-/// own (♪), as YouTube Music's lyrics have.
-const BREAK_SECONDS: f32 = 4.0;
 /// How much of a song's lyrics people must have translated (of 1) for the
 /// translation to be offered.
 const TRANSLATED_ENOUGH: f32 = 0.8;
@@ -70,6 +66,9 @@ pub struct Found {
     pub song: Song,
     pub lyrics: Option<Lyrics>,
     pub genre: Option<String>,
+    /// Its artist has another name than the one asked for: it may be
+    /// another song of that title.
+    pub another_artist: bool,
 }
 
 pub struct Musixmatch {
@@ -129,6 +128,7 @@ impl Musixmatch {
             return Ok(None);
         }
         let genre = genre_of(&track);
+        let another_artist = another_artist(artist, &track.artist_name);
         let statuses = &track.track_lyrics_translation_status;
         let song = Song {
             track_id: track.track_id,
@@ -144,6 +144,7 @@ impl Musixmatch {
                 song,
                 lyrics: None,
                 genre,
+                another_artist,
             }));
         }
         let asked = self.client.track_richsync(
@@ -158,6 +159,7 @@ impl Musixmatch {
                     song,
                     lyrics: None,
                     genre,
+                    another_artist,
                 }));
             }
             Err(e) => return Err(self.failed(e)),
@@ -181,6 +183,7 @@ impl Musixmatch {
             song,
             lyrics,
             genre,
+            another_artist,
         }))
     }
 
@@ -288,43 +291,24 @@ fn close_enough(length: u32, duration: f64) -> bool {
     length == 0 || (f64::from(length) - duration).abs() <= CLOSE_ENOUGH_SECONDS
 }
 
-/// Whether Musixmatch's song is the version asked for: a word in its name
-/// that marks another version ("Idol (English Version)" for "Idol", a
-/// remix, a live recording) must be in the name asked for too.
-fn same_version(asked: &str, found: &str) -> bool {
-    const OTHER: [&str; 20] = [
-        "english",
-        "japanese",
-        "korean",
-        "chinese",
-        "spanish",
-        "french",
-        "german",
-        "italian",
-        "portuguese",
-        "remix",
-        "live",
-        "acoustic",
-        "instrumental",
-        "karaoke",
-        "cover",
-        "sped",
-        "slowed",
-        "nightcore",
-        "reverb",
-        "orchestral",
-    ];
-    let words = |name: &str| -> HashSet<String> {
-        name.to_lowercase()
-            .split(|c: char| !c.is_alphanumeric())
-            .filter(|w| !w.is_empty())
-            .map(str::to_string)
+/// Whether two names of artists share no word, as far as can be told: a
+/// name in another script (周杰倫, Jay Chou) says nothing. Letters with
+/// marks are left out ("Beyoncé", "Beyonce").
+fn another_artist(asked: &str, found: &str) -> bool {
+    let words = |name: &str| -> Vec<String> {
+        name.split(|c: char| !c.is_alphanumeric())
+            .map(|word| word.chars().filter(char::is_ascii_alphanumeric).collect())
+            .map(|word: String| word.to_lowercase())
+            .filter(|word| word.len() > 1)
             .collect()
     };
     let (asked, found) = (words(asked), words(found));
-    OTHER
-        .iter()
-        .all(|word| !found.contains(*word) || asked.contains(*word))
+    let share = |a: &String| {
+        found
+            .iter()
+            .any(|b| a.starts_with(b.as_str()) || b.starts_with(a.as_str()))
+    };
+    !asked.is_empty() && !found.is_empty() && !asked.iter().any(share)
 }
 
 /// Musixmatch's lines timed word by word as YTFast's lines: each piece of
@@ -334,7 +318,7 @@ fn same_version(asked: &str, found: &str) -> bool {
 fn lines_of(richsync: &[RichsyncLine]) -> Vec<LyricLine> {
     let ms = |seconds: f32| (seconds.max(0.0) * 1000.0).round() as u64;
     let mut lines = Vec::new();
-    for (i, line) in richsync.iter().enumerate() {
+    for line in richsync {
         let mut text = String::new();
         let mut words = Vec::new();
         for (k, piece) in line.l.iter().enumerate() {
@@ -371,17 +355,8 @@ fn lines_of(richsync: &[RichsyncLine]) -> Vec<LyricLine> {
             text,
             words,
         });
-        if let Some(next) = richsync.get(i + 1)
-            && next.ts - line.te >= BREAK_SECONDS
-        {
-            lines.push(LyricLine {
-                start_ms: Some(ms(line.te)),
-                end_ms: Some(ms(next.ts)),
-                ..LyricLine::default()
-            });
-        }
     }
-    lines
+    with_breaks(lines)
 }
 
 /// Musixmatch's session, in a file only this user can read.
@@ -483,6 +458,19 @@ mod tests {
         assert_eq!(lines[3].text, "Again");
         assert_eq!(words(&lines[3]), [("Again".into(), 30_000, 31_500)]);
         assert_eq!(lines.len(), 4);
+    }
+
+    #[test]
+    fn another_artists_song_of_that_name() {
+        assert!(another_artist("Lionel Richie", "Adele"));
+        assert!(!another_artist("Adele", "Adele feat. Someone"));
+        assert!(!another_artist(
+            "The Kid LAROI & Justin Bieber",
+            "The Kid LAROI"
+        ));
+        assert!(!another_artist("Beyoncé", "Beyonce"));
+        // Another script says nothing.
+        assert!(!another_artist("周杰倫", "Jay Chou"));
     }
 
     #[test]

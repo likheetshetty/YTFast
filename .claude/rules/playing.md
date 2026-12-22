@@ -90,7 +90,9 @@ paths:
 - The song's position is what is heard: what the device was given, less
   the latency it reports (`Player::position`). Counting only what it was
   given ran 0.2 s ahead of the sound on the owner's laptop, so the lyrics
-  lit early and the video's pictures came early by as much.
+  lit early and the video's pictures came early by as much. A stream just
+  started tells no latency for about 0.01 s, while it has 0.18 s of sound:
+  none of that is heard yet (`not_heard` in `audio.rs`).
 - A song that plays to its end is finished only once its end has been
   heard: silence follows it for the latency the device reports, and 20 ms
   more (`Playing` in `audio.rs`), so the fresh stream for the next song

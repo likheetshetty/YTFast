@@ -602,11 +602,11 @@ fn lines(app: &App, ui: &mut egui::Ui, lyrics: &Lyrics, video_id: &str) {
             );
             super::lyric_lines::name(&response, text, line.start.is_some());
             new_tops.push(rect.top() - origin);
-            let (bright, blur) = if response.hovered() || !lyrics.synced {
+            let sung_now = clock.is_some_and(|at| lyrics.sung_now(i, at, current));
+            let (bright, blur) = if response.hovered() || !lyrics.synced || sung_now {
                 (LIT, 0.0)
             } else {
                 match current {
-                    Some(c) if c == i => (LIT, 0.0),
                     Some(c) if i < c => (crate::import_theme::inactive(SUNG), BLURRED),
                     Some(c) if i == c + 1 => (crate::import_theme::inactive(NEXT), 0.0),
                     None if i == 0 => (crate::import_theme::inactive(NEXT), 0.0),
@@ -624,9 +624,7 @@ fn lines(app: &App, ui: &mut egui::Ui, lyrics: &Lyrics, video_id: &str) {
                 }
                 match clock {
                     // The line being sung, word by word.
-                    Some(position)
-                        if current == Some(i) && !line.words.is_empty() && blur < 0.02 =>
-                    {
+                    Some(position) if sung_now && !line.words.is_empty() && blur < 0.02 => {
                         let white = |share: f32| {
                             crate::import_theme::lyric_color().gamma_multiply(share.clamp(0., 1.))
                         };

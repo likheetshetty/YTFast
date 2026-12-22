@@ -1,32 +1,47 @@
 ---
 paths:
-  - "crates/ytfast-core/src/{lyrics,musixmatch,translate,video}.rs"
+  - "crates/ytfast-core/src/{lyrics,lrclib,musixmatch,translate,video}.rs"
   - "crates/ytfast/src/lyrics.rs"
   - "crates/ytfast/src/views/{lyric_lines,now_playing,video,glassy}.rs"
 ---
 
 # Lyrics and the video mode
 
-- Lyrics: Musixmatch's, timed word by word, else YouTube Music's timed
-  lyrics, else LRCLIB's (lrclib.net, found by title, artist, album and
-  length), else YouTube Music's plain ones (`backend::find_lyrics`).
-  Musixmatch is asked beside the others (at most 4 s), through
-  musixmatch-inofficial, as its Android app asks; its song must be YouTube's
-  length (4 s either way) and version, and its lines must be half the
-  same as YouTube's or LRCLIB's (`lyrics::same_words`: under the English
-  title "Idol" it holds YOASOBI's English version of アイドル, the same
-  length). Lyrics timed by the line get their words' times estimated, by
+- Lyrics: timed word by word when anyone has them so (Musixmatch's, else
+  LRCLIB's), else by the line (YouTube Music's, else LRCLIB's), else YouTube
+  Music's plain ones (`lyrics::choose`, given what `backend::find_lyrics`
+  asked all three for at once; LRCLIB is waited for only when Musixmatch's
+  words are not there, or cannot be checked against YouTube's, and at most
+  4 s when there is something to show).
+  Musixmatch is asked through musixmatch-inofficial, as its Android app
+  asks; its song must be YouTube's length (4 s either way) and version, and
+  its words the same as YouTube's or LRCLIB's (`lyrics::same_words`, by
+  pairs of neighbouring words, however each breaks its lines: under the
+  English title "Idol" it holds YOASOBI's English version of アイドル, the
+  same length). LRCLIB (lrclib.net, `lrclib.rs`) holds a song many times
+  over, timed by different people: one search by title and artist (which
+  LRCLIB compares itself) brings up to 20 records, and the timing most of
+  them agree on is taken (`lrclib::by_agreement`), not the one nearest in
+  length, which was more than half a second off for one song in seven. A
+  record can hold two timings: its LRC text, by the line, and a "Lyricsfile"
+  with each word's time (72 of 100 well-known songs, December 2026), which
+  is taken only within half a second of the best lines known. Its words are
+  0.20 s from another person's on average, the estimate below 0.45 s (28
+  songs). Lyrics timed by the line get their words' times estimated, by
   syllables at the song's own pace, the last word held two syllables
   longer (`lyrics::estimate_words`; tuned against JamendoLyrics, 79 songs
   whose words people timed: words start 0.335 s from the singing on
-  average, and text alone cannot do much better), so every
+  average, and text alone cannot do much better: letters, commas and
+  repeated lines were tried in December 2026 and gained nothing sure), so every
   timed song lights word by word: each word lit from its left as it is
   sung, by the colours of its letters (`views/lyric_lines.rs`, in each
   look). The window is drawn 30 times a second only while the lyrics
   change (a word lighting, the lines gliding, fading or blurring:
   `WORD_FRAME`, `lyric_lines::ease`, each asked when meant with
   `theme::repaint_in`), else when the next word or line starts
-  (`Lyrics::next_change`). The 25 a second meant before ran at about 42
+  (`Lyrics::next_change`). A line lights 0.2 s before it is sung, and the
+  one before it stays lit until its last word is over (`Lyrics::sung_now`):
+  two lines can be lit at once. The 25 a second meant before ran at about 42
   by egui's timing, and the glides and fades at the screen's 60; each
   drawn frame costs the processor a few ms whatever it shows. The
   line being sung stays a third of the way down, gliding to each new
@@ -64,7 +79,8 @@ paths:
   other version from the same music (`App::moment_in`,
   `Command::Play { from }`), and the lyrics, timed to the song, follow
   the video by the same map (`App::lyrics_clock`; none lit in the
-  video's own intro). The picture is YouTube's H.264 (Baseline or Main)
+  video's own intro; in a scene of its own later on, and after the song,
+  they wait where the song stopped). The picture is YouTube's H.264 (Baseline or Main)
   up to 720 lines (`read::best_video`): YouTube Music's web player, whose
   requests the fast way makes, is offered no AV1, and VP9 only in WebM.
   It is found with the sound the fast way (`direct::Found::video`, so the
@@ -82,10 +98,14 @@ paths:
   graphics card's own decoder would take most of that off the processor,
   but reaching it (Media Foundation, VideoToolbox, or a shader for the
   colours) needs `unsafe` code, which the workspace forbids.
-- **Lyrics are checked against each other.** Musixmatch can hold another
-  version under the same name (YOASOBI's アイドル sung in English, as
-  "Idol", the same length): its word-timed lyrics show only when half
-  their lines are YouTube's or LRCLIB's too (`lyrics::same_words`).
+- **Lyrics are checked against each other** (`lyrics::choose`; add a test
+  there for a new rule). YouTube's words are always the song's: another
+  source's are taken only when they are the same words, whoever's times
+  they have. Musixmatch can hold another version under the same name
+  (YOASOBI's アイドル sung in English, as "Idol", the same length); one by
+  an artist of another name shows only when another source has its words
+  too. Its times a second or more off the song's own lines (YouTube's, or
+  LRCLIB's when four agree) are another cut's, and are moved to them.
   Musixmatch's list of translations is empty for some songs that have
   them (Lemon): ask anyway (`Song::may_have`). Its rōmaji is a
   "translation" into `rj`.

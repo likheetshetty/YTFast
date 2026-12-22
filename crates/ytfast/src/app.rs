@@ -3684,14 +3684,15 @@ impl App {
 
     /// Where the song playing is for its lyrics, which are timed to the
     /// song: while its music video plays, the video's moment as the song's
-    /// (by YouTube's map); `None` while the video shows what the song does
-    /// not have (its own intro, a scene between).
+    /// (by YouTube's map); `None` in the video's own intro. In a scene of
+    /// the video's own later on, and after the song, where the song
+    /// stopped: the lyrics wait there, rather than going back to their top.
     pub fn lyrics_clock(&self) -> Option<f64> {
         // Carried on between the player's reports (ten a second), so words
         // light smoothly.
         let position = self.clock();
         match self.playing_video_map() {
-            Some(map) => ytfast_core::read::video_to_song(&map, position),
+            Some(map) => ytfast_core::read::video_to_song_so_far(&map, position),
             None => Some(position),
         }
     }
@@ -11272,6 +11273,34 @@ mod tests {
         at(&mut h, 30.0);
         assert_eq!(h.app.lyrics_clock(), Some(30.0));
         assert_eq!(h.app.lyrics_moment(30.0), 30.0);
+    }
+
+    /// While the video shows a scene of its own, and after the song, the
+    /// lyrics wait at the line the song stopped at (they went back to
+    /// their top before).
+    #[test]
+    fn lyrics_wait_through_a_videos_own_scene() {
+        let mut h = Harness::new();
+        let mut a = song_with_video("a", "va");
+        a.more.as_mut().unwrap().segments = vec![
+            ytfast_core::read::Segment {
+                song_ms: 0,
+                video_ms: 21_000,
+                length_ms: 60_000,
+            },
+            ytfast_core::read::Segment {
+                song_ms: 60_000,
+                video_ms: 100_000,
+                length_ms: 60_000,
+            },
+        ];
+        h.app.video_mode = true;
+        h.act(Action::PlayNext(a));
+        h.ready();
+        at(&mut h, 90.0);
+        assert_eq!(h.app.lyrics_clock(), Some(60.0));
+        at(&mut h, 170.0);
+        assert_eq!(h.app.lyrics_clock(), Some(120.0));
     }
 
     /// A song without a video has Video greyed out: pressing it does

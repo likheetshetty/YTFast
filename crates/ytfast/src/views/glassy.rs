@@ -630,7 +630,10 @@ fn lines(app: &App, ui: &mut egui::Ui, lyrics: &Lyrics, video_id: &str, style: &
             lyric_lines::name(&response, text, line.start.is_some());
             new_middles.push(rect.center().y - origin);
             let plain = manual || response.hovered();
-            let mut look = catalog_line(i, current, lyrics.synced, plain);
+            // A line before the current one still sung looks as it does.
+            let being_sung = clock.is_some_and(|at| lyrics.sung_now(i, at, current));
+            let of = if being_sung { Some(i) } else { current };
+            let mut look = catalog_line(i, of, lyrics.synced, plain);
             if theme::spotifont() && !plain && current.is_some_and(|c| c == i + 1) {
                 let end = lyrics.lines[i + 1].start;
                 if let (Some(start), Some(t)) = (end, clock)
@@ -672,7 +675,7 @@ fn lines(app: &App, ui: &mut egui::Ui, lyrics: &Lyrics, video_id: &str, style: &
                 } else {
                     galley
                 };
-                let sung_now = current == Some(i) && blur < 0.05;
+                let sung_now = being_sung && blur < 0.05;
                 match clock {
                     Some(position) if sung_now && !line.words.is_empty() => {
                         let (shaped, moving) = sung_line(
