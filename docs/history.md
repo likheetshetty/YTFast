@@ -60,8 +60,19 @@ them in daily use.
   out of date. Radar's is drawn again to YouTube's measures, with a filled
   one; the player page's arrow is YouTube's own; the window's buttons are
   as thick as the icons beside them; the Update badge has a download arrow.
-SHARED
-Tested on the owner's Windows laptop: formatting, Clippy and COUNT tests
+- **Playlists made with other people** (the owner has none, and asked for
+  what such playlists offer). A shared playlist shows who added each song,
+  its votes, and the people who make it, and sorts by Top voted and
+  YouTube's other orders. The Edit form has a Collaborate tab: let others
+  add songs, copy the invite link, close it to new people, or stop; and a
+  Voting choice. New playlist has a Collaborate switch. An invite link
+  pasted into search opens the playlist and asks before joining; members
+  can add songs, take out their own, and leave. The faces, totals and
+  orders rest on a real signed-out reply; sharing, joining and voting
+  follow ytmusicapi's code and notes, and the list of people was never
+  seen in a real reply. The form now reads a playlist's privacy from
+  YouTube's own field, its English words only when that is missing.
+Tested on the owner's Windows laptop: formatting, Clippy and 632 tests
 passed; the demo out of the way looked at in all eight looks at 1707 by
 1019 (cards and rows under the pointer, menus, Settings' tabs, a dragged
 entry, the account's menu, Apple Music Refine's pages, lyrics and full

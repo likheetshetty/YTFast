@@ -460,8 +460,7 @@ Paolino), as `audio.rs` does.
   other people) and on the Mac; a daily check that GitHub starts by itself
   and that is red, with its e-mail; a release without a CI run of its tag.
 - Known and not mended (from the review of 13 November 2026; look in the
-  code first): the playlist form reads the privacy from
-  YouTube's English words, else Private; uninstalling removes the whole
+  code first): uninstalling removes the whole
   install folder. Radar: every song comes from YouTube's own radios (Deezer
   only votes), its leanings end with each station, and nothing measures how
   its picks do.
