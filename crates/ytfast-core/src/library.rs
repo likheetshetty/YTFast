@@ -92,7 +92,7 @@ impl VotePermission {
     pub fn words(self) -> (&'static str, &'static str) {
         match self {
             Self::Everyone => ("Everyone", "Anyone who can see it can vote"),
-            Self::Collaborators => ("Collaborators only", "Only the people who joined can vote"),
+            Self::Collaborators => ("Collaborators only", "Only people who joined"),
             Self::Off => ("Off", "No one can vote"),
         }
     }

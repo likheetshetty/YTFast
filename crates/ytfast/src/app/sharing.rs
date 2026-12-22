@@ -546,8 +546,8 @@ impl App {
             playlist_id: playlist_id.clone(),
             title,
             own: true,
+            // (On shows while YouTube carries it out, and after.)
             sharing: Box::new(Sharing {
-                on: true,
                 allow_new: true,
                 ..Sharing::default()
             }),

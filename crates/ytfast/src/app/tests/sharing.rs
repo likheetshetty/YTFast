@@ -420,6 +420,17 @@ fn a_new_playlist_is_shared_once_made() {
     );
     w.settle();
     assert!(w.shows("Copy invite link"));
+    // Refused: it is not shared, and says why.
+    w.h.answer(Event::Shared {
+        playlist_id: "PLnew".into(),
+        change: ShareChange::Invite {
+            unlist: false,
+            settling: true,
+        },
+        result: Err("not now".into()),
+    });
+    w.settle();
+    assert!(!w.shows("Copy invite link") && w.says("not now"));
 }
 
 #[test]

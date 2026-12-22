@@ -585,8 +585,18 @@ fn form(
         (32, 32.0, 40.0)
     };
     let field = if premium { premium_field } else { field };
+    // A card leaves 16 under itself.
+    let card_last = match &form {
+        Form::New(_) => true,
+        Form::Edit(_, sharing) => sharing.tab == FormTab::Collaborate,
+    };
     egui::Frame::new()
-        .inner_margin(egui::Margin::symmetric(24, above))
+        .inner_margin(egui::Margin {
+            left: 24,
+            right: 24,
+            top: above,
+            bottom: if card_last { above - 16 } else { above },
+        })
         .show(ui, |ui| {
             ui.set_width(width - 48.0);
             if let Form::Edit(playlist_id, sharing) = &mut form

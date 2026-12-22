@@ -60,7 +60,8 @@ fn faces_width(count: usize, side: f32, overlap: f32) -> f32 {
 
 /// Round faces from `at` on, each over the next, thinly ringed: `side`
 /// across, `overlap` shared, at most `most`. One without a picture shows
-/// the first letter of `names`.
+/// the first letter of `names`, the others none (whose they are is not
+/// known).
 fn faces(
     app: &App,
     ui: &egui::Ui,
@@ -74,7 +75,7 @@ fn faces(
         let left = at.x + index as f32 * (side - overlap);
         let rect = Rect::from_min_size(pos2(left, at.y), Vec2::splat(side));
         let photo = pictures.get(index).map(|picture| picture.url.as_str());
-        super::topbar::face(app, ui, rect, names, photo);
+        super::topbar::face(app, ui, rect, if index == 0 { names } else { "" }, photo);
         ui.painter().circle_stroke(
             rect.center(),
             side / 2.0,
@@ -154,8 +155,13 @@ pub fn votes(
         let icon = if chosen { filled } else { plain };
         if !arrows {
             // The account's own vote, else the arrow that says what the
-            // number counts.
-            if chosen || (vote == Vote::Up && mine == Vote::None) {
+            // number counts, up or down.
+            let says = if total.starts_with('-') {
+                Vote::Down
+            } else {
+                Vote::Up
+            };
+            if chosen || (mine == Vote::None && vote == says) {
                 theme::paint_icon(ui, icon, at, 16.0, strong(vote));
             }
             continue;
@@ -294,7 +300,7 @@ pub fn new_switch(ui: &mut egui::Ui, on: bool) -> bool {
         let row = settings::row(
             ui,
             "Collaborate",
-            "People with the invite link can add songs. Everyone with a link can see the playlist.",
+            "People with the invite link can add songs. Anyone with a link can see the playlist.",
             60.0,
             Sense::click(),
             |ui| turned = theme::toggle(ui, on, "Collaborate").clicked(),
@@ -475,7 +481,8 @@ fn people(app: &App, ui: &mut egui::Ui, sharing: &Sharing, names: &str) {
         }
         return;
     }
-    let tallest = ui.ctx().content_rect().height() * 0.32;
+    // The rest of the window it is in takes 500.
+    let tallest = (ui.ctx().content_rect().height() - 500.0).clamp(100.0, 312.0);
     egui::ScrollArea::vertical()
         .id_salt("playlist-people")
         .max_height(tallest)

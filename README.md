@@ -51,6 +51,8 @@ YouTube Music **Premium** accounts, on **Mac (Apple Silicon)** and **Windows**.
 - **Your account, live**: likes, playlists, saves and subscriptions go
   straight to YouTube Music, and every song you play reaches your History,
   so your recommendations keep learning.
+- **Playlists with friends**: invite them by a link or join theirs, see who
+  added each song, and vote.
 - **YouTube Music's keyboard shortcuts** (press `?` to see them), your
   keyboard's media keys, and the computer's own media controls.
 - **Updates itself**: new versions download in the background and install
