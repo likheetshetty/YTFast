@@ -71,6 +71,17 @@ paths:
   skips `ui` for a minimized window, closed from the taskbar). With no
   window eframe saves nothing: `store.rs` does, only then, never beside
   eframe's own saving.
+- **A new window opens behind a curtain** (Windows; `ytfast_window`,
+  `AppWindow`). winit maximises a hidden window by showing it and hiding it
+  again, and the window is on the screen before its first picture is handed
+  over: a maximised YTFast flashed empty for some 60 ms, went for seconds,
+  and came back (until 1.20.0). Now the saved `maximized` is taken out as
+  the window is made (`window_builder`), the window is cloaked, shown and
+  then maximised, and uncloaked in the second frame. Never hide it in
+  between. The demo out of the way cannot show the fault (its window is
+  never maximised): it was measured on an invisible Windows desktop
+  (`CreateDesktopW`), looking at the window every millisecond. That call is
+  the workspace's only `unsafe` code, in a crate of its own.
 - **A minimised window's place is not the window's.** eframe writes the
   window's place and size (the `window` entry of its file) just before it
   asks the app to save, as Windows gives them: for a minimised window,

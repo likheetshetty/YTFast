@@ -215,13 +215,36 @@ fn main() -> eframe::Result<()> {
     #[cfg(target_os = "macos")]
     let shell = shell.idle(fastframe_tray::idle);
     let result = shell.run(|lease| {
+        let mut options = native_options(persistence_path.clone(), away);
+        // On Windows a maximised window is made as it is when not, and
+        // maximised below, behind the curtain: winit maximises a hidden
+        // window by showing it and hiding it again, which flashed.
+        let maximize = std::rc::Rc::new(std::cell::Cell::new(false));
+        if cfg!(windows) {
+            let maximize = std::rc::Rc::clone(&maximize);
+            options.window_builder = Some(Box::new(move |window| {
+                maximize.set(window.maximized == Some(true));
+                window.with_maximized(false)
+            }));
+        }
         eframe::run_native(
             "YtFast",
-            native_options(persistence_path.clone(), away),
+            options,
             Box::new(move |cc| {
+                // Out of sight until its first picture is drawn
+                // (`AppWindow::logic` lifts the curtain).
+                let curtain = ytfast_window::Curtain::over(cc);
+                if maximize.get()
+                    && let Some(window) = cc.winit_window()
+                {
+                    // Shown first, then maximised, and never hidden again:
+                    // hiding it here upsets its keyboard focus too.
+                    window.set_visible(true);
+                    window.set_maximized(true);
+                }
                 let mut app = lease.take(&cc.egui_ctx);
                 app.attach(&cc.egui_ctx);
-                Ok(Box::new(app::AppWindow::new(app)))
+                Ok(Box::new(app::AppWindow::new(app, curtain)))
             }),
         )
     });

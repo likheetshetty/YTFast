@@ -13,8 +13,8 @@ What is in which program:
 
 Contents:
 
-  1. Icons: YouTube Music's own (Google's), Material Symbols (Apache
-     License 2.0) and Lucide (ISC licence; some from Feather, MIT licence)
+  1. Icons: YouTube Music's own (Google's) and Lucide (ISC licence; some
+     from Feather, MIT licence)
   2. The Roboto, Inter and Noto Emoji fonts (SIL Open Font License 1.1),
      and Apple's SF Pro Display Bold (for the owner's own use only)
   3. egui's own fonts: Ubuntu Light, Noto Emoji, Hack, emoji-icon-font
@@ -27,7 +27,7 @@ YTFast fetches them from their makers' own releases the first time it
 signs in, and checks them against their published fingerprints.
 
 ============================================================================
-1. Icons: YouTube Music's, Material Symbols and Lucide (https://lucide.dev)
+1. Icons: YouTube Music's and Lucide (https://lucide.dev)
 ============================================================================
 
 Most of YTFast's icons are YouTube Music's own, copied from its web page
@@ -35,12 +35,8 @@ Most of YTFast's icons are YouTube Music's own, copied from its web page
 owner's own use. They are Google's, Copyright Google LLC, and come under
 no open licence: they are not shared here for any other use.
 
-Radar's icon is Google's Material Symbols (https://fonts.google.com/icons),
-Copyright Google LLC, under the Apache License 2.0, whose text is in
-section 5.
-
-The spinner is Lucide's, as are icons that come through fastframe. Their
-licence:
+Radar's icon is YTFast's own. The icons that come through fastframe are
+Lucide's. Their licence:
 
 ISC License
 

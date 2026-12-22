@@ -66,7 +66,7 @@ enum Caption {
 /// of `bar`, on its middle line, drawn as YTFast's other small buttons
 /// are: round, 36 across, a soft white@0.12 disc under the pointer (close's
 /// red, `#e5484d`, with its glyph white), and glyphs 12 across in lines
-/// 1.5 thick with round ends, in the bar's white (its quieter grey while
+/// 2 thick with round ends, as the icons beside them, in the bar's white (its quieter grey while
 /// the window is in the background). A hand under the pointer, as every
 /// button.
 ///
@@ -149,10 +149,10 @@ pub fn buttons(ui: &egui::Ui, bar: Rect) {
     }
 }
 
-/// A caption button's glyph, 12 across, centred on `center`: lines 1.5
-/// thick with round ends (a dot at each end), squares with corners 2.5.
+/// A caption button's glyph, 12 across, centred on `center`: lines 2
+/// thick with round ends (a dot at each end), squares with corners 3.
 fn glyph(ui: &egui::Ui, caption: Caption, maximized: bool, center: egui::Pos2, color: Color32) {
-    const WIDTH: f32 = 1.5;
+    const WIDTH: f32 = 2.0;
     let painter = ui.painter();
     let stroke = Stroke::new(WIDTH, color);
     let c = center;
@@ -198,7 +198,7 @@ fn glyph(ui: &egui::Ui, caption: Caption, maximized: bool, center: egui::Pos2, c
             painter.add(egui::Shape::line(points, stroke));
         }
         Caption::Maximize => {
-            let square = Rect::from_center_size(c, Vec2::splat(11.0));
+            let square = Rect::from_center_size(c, Vec2::splat(12.0));
             painter.rect_stroke(
                 square,
                 CornerRadius::same(3),
@@ -207,8 +207,8 @@ fn glyph(ui: &egui::Ui, caption: Caption, maximized: bool, center: egui::Pos2, c
             );
         }
         Caption::Close => {
-            line(pos2(c.x - 5.0, c.y - 5.0), pos2(c.x + 5.0, c.y + 5.0));
-            line(pos2(c.x + 5.0, c.y - 5.0), pos2(c.x - 5.0, c.y + 5.0));
+            line(pos2(c.x - 5.5, c.y - 5.5), pos2(c.x + 5.5, c.y + 5.5));
+            line(pos2(c.x + 5.5, c.y - 5.5), pos2(c.x - 5.5, c.y + 5.5));
         }
     }
 }

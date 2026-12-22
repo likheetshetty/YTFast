@@ -293,7 +293,7 @@ fn badge_width(ui: &egui::Ui) -> f32 {
     12.0 + 18.0 + 6.0 + words.size().x + 14.0
 }
 
-/// The update badge, as Spotifast's: a pill 32 high with a "new" mark (in
+/// The update badge, as Spotifast's: a pill 32 high with an arrow down (in
 /// the switches' colour) and "Update", that stays while a newer version is
 /// known and opens the update window. Its words for the pointer and
 /// screen readers say which version.
@@ -313,7 +313,7 @@ fn update_badge(app: &App, ui: &egui::Ui, rect: Rect, version: &str) {
         pos2(rect.left() + 12.0, rect.center().y - 9.0),
         Vec2::splat(18.0),
     );
-    theme::paint_icon(ui, Icon::NewReleases, mark, 18.0, PALETTE.switch());
+    theme::paint_icon(ui, Icon::Update, mark, 18.0, PALETTE.switch());
     ui.painter().text(
         pos2(mark.right() + 6.0, rect.center().y),
         Align2::LEFT_CENTER,

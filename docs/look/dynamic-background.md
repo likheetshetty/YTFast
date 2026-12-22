@@ -47,12 +47,11 @@ its coordinates moved by slow waves.
   rows down by up to 26 as the look changed. Its words are a little wider,
   so a long title may take a second line where Roboto's took one.
 - Covers: cards and large covers corners 20, middling 12, small 4.
-- A song's or a video's card: YouTube Music's play arrow in the middle
-  of its cover, also without the pointer, as in every look since 1.15.0.
-  (The theme has a small button, 40, 12 from the cover's lower right
-  corner, under the pointer only: its "Big Persistent Play Button To
-  Small". YTFast drew that until 1.15.0; it put a button in another
-  place than the other looks did.)
+- A card's play button: 40, 12 from the cover's lower right corner, under
+  the pointer only (the theme's "Big Persistent Play Button To Small"); a
+  video's, 52 in the middle. It and ⋮ are dark on white discs, and the
+  cover is not darkened: the theme lays black at 50% over it, which the
+  owner found ugly (23 December 2026).
 - Song rows: YouTube Music's sizes, covers r 4, no lines between rows.
 - An artist's picture at 80%, fading out over its lower 40% into the
   background, across the whole window.

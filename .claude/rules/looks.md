@@ -32,7 +32,7 @@ paths:
   other grows. A button's disc comes in under the pointer, and the button
   gives a little while it is held down (`theme::lit`, `theme::held`: round
   buttons, pills, chips, the player bar's). A like's thumb pops. A card's
-  cover lifts toward the pointer, a shadow under it, and gives under a
+  cover lifts toward the pointer and gives under a
   press. The menu's fill for the page showing glides from entry to entry
   (`sidebar::paint_glide`). A page fades in when it is gone to. The player
   page fades in as it rises. Its cover is a little smaller while the song
@@ -59,8 +59,10 @@ paths:
   at 18 and under where it has one (menus: `Icon::small`, chosen in
   `theme::paint_icon`). As on YouTube Music, the menu on the left fills
   the icon of the page showing, shuffle and repeat fill while on, and a
-  pinned list's badge is the filled pin. Radar's icon is Material
-  Symbols', the spinner Lucide's.
+  pinned list's badge is the filled pin. Radar's two icons are YTFast's
+  own, drawn to YouTube's measures (22 of 24 across, lines 2, round ends).
+  Compared with YouTube Music's page file by file on 23 December 2026: none
+  was out of date.
 
 ## Easy to get wrong
 
@@ -71,6 +73,14 @@ paths:
   November 2026). 1.19.0 was compared with the originals at 1280 by 820
   only, and drew Dynamic Background's cover at 400 where it was 735; they
   asked for it, and for music videos, bigger the same day.
+- **Nothing dark comes with the pointer** (the owner's word, 23 December
+  2026: "an ugly dark shadow which makes everything look horrible"). Only
+  YouTube Music's own look darkens a cover under the pointer
+  (`theme::darkens_covers`). In every other, Play and ⋮ over a cover, and
+  the mark on a song's row, stand on a white disc with a dark mark
+  (`widgets::on_disc`), which can be read on any cover; no shadow, no
+  gradient, no black disc, and tooltips have none of egui's own shadow.
+  `the_pointer_brings_nothing_dark` (`app.rs`) looks at what is drawn.
 - **What each look keeps of its own.** Dynamic Background: the playing
   song's colours behind everything (`dynamic.rs`), glass, Inter on
   Roboto's line heights (`theme::on_robotos_lines`: without them each
@@ -129,9 +139,10 @@ paths:
 - **The icons are YouTube Music's own.** Draw them with
   `theme::paint_icon`, which takes YouTube's 18 design at 18 and under
   (`Icon::small`). A new one: take YouTube's file for that place (read
-  the page's `yt-icon`: fonts.gstatic.com
+  the page's `yt-icon`: `https://fonts.gstatic.com/s/i/` and then
   `youtube_outline_experimental/<name>/v<N>/<size>px.svg`, `youtube_fill_`
-  for a filled one), its 18 design too when a menu draws it, and add it to
+  for a filled one; the page's main script lists every name, version and
+  size), its 18 design too when a menu draws it, and add it to
   `Icon` (and to `small`). They are Google's, not open: for the owner's
   use only (THIRD-PARTY-NOTICES.txt says so).
 - **egui's `has_glyph` cannot see emoji.** It counts a character as

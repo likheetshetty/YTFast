@@ -36,7 +36,7 @@ const PAGES: [((Icon, Icon), &str, Route); 4] = [
     ),
     // YTFast's own recommendations, apart from YouTube's (the owner's
     // choice, 20 October 2026).
-    ((Icon::Radar, Icon::Radar), "Radar", Route::Radar),
+    ((Icon::Radar, Icon::RadarFilled), "Radar", Route::Radar),
 ];
 
 pub fn show(app: &App, ui: &mut egui::Ui) {

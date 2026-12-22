@@ -1172,18 +1172,17 @@ fn page_arrow(app: &App, ui: &mut egui::Ui, rect: Rect) {
             egui::Stroke::new(2.0, PALETTE.text),
         ));
     } else {
-        // YouTube Music's triangle, in a 24 box: from (4, 7) and (20, 7) to
-        // (12, 19), turned half a circle when closed.
-        let icon = Rect::from_center_size(rect.center(), Vec2::splat(24.0));
-        let point = |x: f32, y: f32| {
-            let (dx, dy) = (x - 12.0, y - 13.0);
-            icon.center() + vec2(dx * cos - dy * sin, dx * sin + dy * cos)
-        };
-        ui.painter().add(egui::Shape::convex_polygon(
-            vec![point(4.0, 7.0), point(20.0, 7.0), point(12.0, 19.0)],
-            PALETTE.text,
-            egui::Stroke::NONE,
-        ));
+        // YouTube Music's own triangle (ARROW_DROP_DOWN), its corners round,
+        // turned half a circle when closed about its own middle, 13 down
+        // its box of 24.
+        let icon = Rect::from_center_size(rect.center() - vec2(0.0, 1.0), Vec2::splat(24.0));
+        Icon::DropDown
+            .image(PALETTE.text, 24.0)
+            .rotate(angle, vec2(0.5, 13.0 / 24.0))
+            .paint_at(
+                ui,
+                egui::emath::GuiRounding::round_to_pixels(icon, ui.pixels_per_point()),
+            );
     }
     if response.clicked() {
         app.act(Action::ToggleNowPlaying);

@@ -170,6 +170,14 @@ pub const SOFT: usize = 24;
 
 /// A new song's colours take this long to come in (`kawarpTransitionDuration`).
 const FADE: f64 = 1.5;
+/// Whether a cover is a new window's first, there as it opens (YTFast ran
+/// on without one, its song playing): it has nothing to fade in from, and
+/// fading, the window came up near black for a second. One that arrives
+/// later (at a start, once the sign-in is read) fades in as any other.
+/// `now` counts from the window's opening.
+fn comes_with_the_window(one_before: bool, now: f64) -> bool {
+    !one_before && now < 0.4
+}
 /// How often a new song's colours are drawn as they come in: 30 times a
 /// second, for 1.5 s.
 const FRAME: std::time::Duration = std::time::Duration::from_millis(33);
@@ -242,7 +250,11 @@ pub fn paint(app: &App, ui: &egui::Ui) {
         state.previous = state.current.take().map(|(_, texture)| texture);
         state.current = Some((url, texture));
         state.made = Some(made);
-        state.arrived = now;
+        state.arrived = if comes_with_the_window(state.previous.is_some(), now) {
+            now - FADE
+        } else {
+            now
+        };
     }
     let fade = ((now - state.arrived) / FADE).clamp(0.0, 1.0) as f32;
     let fade = theme::bezier(0.42, 0.0, 0.58, 1.0, fade);
@@ -870,6 +882,15 @@ pub fn lerp(a: Color32, b: Color32, t: f32) -> Color32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Only a new window's own cover is there at once: one that comes later,
+    /// and every song after, fades in.
+    #[test]
+    fn only_a_cover_that_comes_with_the_window_is_there_at_once() {
+        assert!(comes_with_the_window(false, 0.1));
+        assert!(!comes_with_the_window(false, 5.0), "a start's");
+        assert!(!comes_with_the_window(true, 0.1), "another song's");
+    }
 
     #[test]
     fn a_cover_becomes_a_soft_darker_richer_background() {

@@ -12,6 +12,7 @@ path = "src/main.rs"
 
 [dependencies]
 ytfast-core = { path = "../ytfast-core" }
+ytfast-window = { path = "../ytfast-window" }
 anyhow = "1"
 log = "0.4"
 env_logger = { version = "0.11", default-features = false, features = ["auto-color", "humantime"] }

@@ -621,8 +621,7 @@ fastframe_icons::icons! {
     /// icons, from fonts.gstatic.com, each named after the icon YouTube
     /// names for that place: TAB_HOME, MIX, QUEUE_PLAY_NEXT...), drawn at
     /// 24, with the 18 design YouTube draws in menus where it has one
-    /// ([`Icon::small`]). Radar's is Material Symbols', the spinner
-    /// Lucide's.
+    /// ([`Icon::small`]). Radar's is YTFast's own.
     pub enum Icon {
         prefix: "ytfast-icon-",
         directory: "../assets/icons/",
@@ -636,6 +635,7 @@ fastframe_icons::icons! {
         Library => "bookmark",
         /// YTFast's own fourth: Radar's.
         Radar => "radar",
+        RadarFilled => "radar-fill",
         Search => "search",
         Close => "close",
         /// The top bar's back and forward.
@@ -669,8 +669,6 @@ fastframe_icons::icons! {
         PinFilled => "pin-fill",
         /// A cover still on its way.
         Music => "music-note",
-        /// Lucide's, until YouTube Music's spinner is copied.
-        Loading => "loader-circle",
         // Menus' icons, each the icon YouTube names for that entry (MIX,
         // QUEUE_PLAY_NEXT, ADD_TO_REMOTE_QUEUE...).
         Mix => "mix",
@@ -693,11 +691,8 @@ fastframe_icons::icons! {
         History => "history",
         Settings => "settings",
         LogOut => "logout",
-        // The account menu's (ACCOUNT_BOX, PAID, PRIVACY_TIP, HELP).
-        AccountBox => "account-box",
-        Paid => "paid",
-        Policy => "policy",
-        Help => "help",
+        /// A newer YTFast: the top bar's Update badge (DOWNLOAD).
+        Update => "download",
         // A playlist's privacy (PUBLIC, LINK, LOCK), and a menu's arrow.
         Public => "public",
         Link => "link",
@@ -762,10 +757,6 @@ fastframe_icons::icons! {
         Delete18 => "delete-18",
         Settings18 => "settings-18",
         LogOut18 => "logout-18",
-        AccountBox18 => "account-box-18",
-        Paid18 => "paid-18",
-        Policy18 => "policy-18",
-        Help18 => "help-18",
         Link18 => "link-18",
         Lock18 => "lock-18",
         DropDown18 => "arrow-drop-down-18",
@@ -776,13 +767,14 @@ fastframe_icons::icons! {
         RemoveFromHistory18 => "delete-history-18",
         NotRecommended18 => "do-not-disturb-on-18",
         DismissQueue18 => "clear-all-18",
+        Update18 => "download-18",
     }
 }
 
 impl Icon {
     /// The design YouTube draws at 18 and under (menus, the search box),
-    /// where it has one: its lines as thick at 18 as the 24 design's at
-    /// 24. The icon itself otherwise (YouTube draws Play next's and Add
+    /// where it has one: the 24 design made smaller, fitted to 18's own
+    /// pixels. The icon itself otherwise (YouTube draws Play next's and Add
     /// to queue's 24 designs at 18).
     pub fn small(self) -> Self {
         match self {
@@ -812,10 +804,6 @@ impl Icon {
             Self::Delete => Self::Delete18,
             Self::Settings => Self::Settings18,
             Self::LogOut => Self::LogOut18,
-            Self::AccountBox => Self::AccountBox18,
-            Self::Paid => Self::Paid18,
-            Self::Policy => Self::Policy18,
-            Self::Help => Self::Help18,
             Self::Link => Self::Link18,
             Self::Lock => Self::Lock18,
             Self::DropDown => Self::DropDown18,
@@ -826,6 +814,7 @@ impl Icon {
             Self::RemoveFromHistory => Self::RemoveFromHistory18,
             Self::NotRecommended => Self::NotRecommended18,
             Self::DismissQueue => Self::DismissQueue18,
+            Self::Update => Self::Update18,
             other => other,
         }
     }
@@ -1166,6 +1155,11 @@ impl ScriptFonts {
         if matches!(self.state, Loading::Reading(_)) {
             self.state = Loading::Added;
         }
+    }
+
+    #[cfg(test)]
+    pub fn face(&self) -> Face {
+        self.face
     }
 
     /// Sets everything in `face` (Inter for Dynamic Background, SF Pro for
@@ -1742,7 +1736,19 @@ pub fn tip(response: Response, words: impl Into<egui::WidgetText>) -> Response {
         .popup
         .align(tip_side(response.rect, window, bar))
         .gap(tip_gap(response.rect, window, bar));
+    // On glass where the look's menus are, not egui's near-black box.
+    let glass = dynamic() || apple_refine();
+    if glass {
+        tooltip.popup = tooltip.popup.frame(
+            egui::Frame::new()
+                .corner_radius(CornerRadius::same(crate::dynamic::RADIUS_HIGHLIGHT))
+                .inner_margin(egui::Margin::symmetric(10, 6)),
+        );
+    }
     tooltip.show(|ui| {
+        if glass {
+            crate::dynamic::glass_behind(ui, crate::dynamic::RADIUS_HIGHLIGHT);
+        }
         // As egui's own: the words wrap at a tooltip's width.
         ui.set_max_width(ui.spacing().tooltip_width);
         ui.add(egui::Label::new(words));

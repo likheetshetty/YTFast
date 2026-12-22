@@ -224,6 +224,18 @@ paths:
   must add exactly one widget of its own, as `track_row_in` does: the rows
   not drawn are counted as one each, which keeps every row's ID (its open
   menu, its keyboard focus) the same wherever the list is scrolled.
+- **What shows only under the pointer stays while its menu is open**
+  (`widgets::menu_open`). A menu is a layer of its own: the pointer in it
+  has left the card or the row, a ⋮ no longer drawn takes its menu with
+  it, and egui drops the menu. Cards lost theirs so until 1.20.0. Up next's
+  rows are known by their queue entry, not their place, or a radio's chips
+  arriving above them would close an open menu too.
+- **Menus go through `menus::Items`.** A view says what a menu could offer
+  (an `Entry`, its icon, words and action), in any order; the listener's
+  own order and what they left out (Settings, Menus; `Settings::menus`) are
+  applied as it shows. A new entry needs a key that never changes, and its
+  place in `Kind::entries`; saved orders put it after the entry it follows
+  there.
 - **A song's menu knows where it was opened** (`widgets::Place`): only a
   row on a playlist's own page offers "Remove from playlist", only Up next
   edits the queue. Greyed-out songs (`Track::playable` false) stay on
@@ -272,5 +284,7 @@ or more songs lined up by hand asks first; the menu on the left has
 YTFast's own Radar under Library (G then R), with its station's Play
 button, whose cards' menus offer "Not interested"; its playlists open
 their menu on a right-click; the account's menu has only History,
-Settings and Sign out (YouTube Music's other entries open web pages).
+Your stats, Settings and Sign out (YouTube Music's other entries open web
+pages) and is YTFast's own design since 1.20.0, as is Settings: six tabs
+(`settings::Tab`) of cards of rows, a row's whole width turning its switch.
 

@@ -1,0 +1,2 @@
+<!-- YTFast's own icon for Radar, drawn to YouTube Music's measures (22 of 24 across, lines 2 thick, round ends). -->
+<svg xmlns="http://www.w3.org/2000/svg" height="24" viewBox="0 0 24 24" width="24"><mask id="m"><rect width="24" height="24" fill="#fff"/><g fill="none" stroke="#000" stroke-width="2" stroke-linecap="round"><path d="M17.1 14.05A5.5 5.5 0 1 0 14.05 17.1M12 12l5.6 5.6"/></g><circle cx="12" cy="12" r="2" fill="#000"/></mask><circle cx="12" cy="12" r="11" fill="#ffffff" mask="url(#m)"/></svg>

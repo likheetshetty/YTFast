@@ -392,10 +392,12 @@ crates/ytfast/        the app: an egui window on fastframe
                       the store looks' lyrics (glassy: Glassy Blur's and
                       Apple Music Refine's)
   assets/             icons (YouTube Music's own, from its web page, for
-                      the owner's use: not open; Radar's is Material
-                      Symbols'), the Roboto and Noto Emoji fonts (OFL)
-                      and the app's own mark
+                      the owner's use: not open; Radar's is YTFast's
+                      own), the Roboto and Noto Emoji fonts (OFL) and the
+                      app's own mark
   build.rs            the icon and name in the Windows program
+crates/ytfast-window/ the curtain over a new window on Windows, so it is
+                      first seen whole: the one crate with an `unsafe` call
 crates/ytfast-check/  step 0: the guided check program
 crates/ytfast-release/ making a release: the signing key, the update
                       archive, checksums.txt and its signature

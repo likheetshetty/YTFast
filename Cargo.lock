@@ -6372,6 +6372,7 @@ dependencies = [
  "tokio",
  "winreg",
  "ytfast-core",
+ "ytfast-window",
 ]
 
 [[package]]
@@ -6426,6 +6427,14 @@ dependencies = [
  "sha2 0.10.9",
  "tempfile",
  "zip",
+]
+
+[[package]]
+name = "ytfast-window"
+version = "1.19.2"
+dependencies = [
+ "raw-window-handle",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

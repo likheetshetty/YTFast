@@ -1379,6 +1379,9 @@ impl App {
     /// without one): what egui needs in it, set up again, as the window
     /// before took all it held.
     pub fn attach(&mut self, ctx: &egui::Context) {
+        // The look's font from the first frame: set only as the window drew
+        // (until 1.20.0), the first one showed in Roboto and changed.
+        self.wear_look();
         crate::theme::install_in(ctx, &mut self.script_fonts);
         // Out of the way, the demo's buttons are pressed by name from
         // outside: egui names them each frame, as for a screen reader.
@@ -1412,6 +1415,28 @@ impl App {
         // A window opened on a Home loaded long ago (YTFast ran on without
         // one, or was started with the computer): Home as it is now.
         self.renew_home();
+    }
+
+    /// The look chosen in Settings, for what is drawn from here on, and its
+    /// font.
+    fn wear_look(&mut self) {
+        crate::theme::set(self.settings.theme);
+        let custom = self
+            .settings
+            .imported_style
+            .filter(|_| self.settings.use_import)
+            .or_else(|| {
+                self.settings
+                    .catalog_style
+                    .as_deref()
+                    .and_then(crate::catalog::find)
+                    .and_then(|item| item.style)
+            });
+        crate::import_theme::set(custom);
+        // Dynamic Background sets everything in Inter, the Better Lyrics
+        // looks in SF Pro.
+        self.script_fonts
+            .set_face(custom.unwrap_or_default().font(self.settings.theme.face()));
     }
 
     /// Home as YouTube has it now, when the one kept is [`HOME_FRESH`] old.
@@ -4977,10 +5002,12 @@ impl App {
         // are its own. (egui's `egui_wants_keyboard_input` is true for any
         // widget with the focus, a button too.)
         let typing = ctx.text_edit_focused();
-        // Escape closes a dialog (or leaves the search box) first, then
-        // full screen, then the player page.
+        // Escape closes a menu or a dialog (or leaves the search box)
+        // first, then full screen, then the player page.
+        let menu_open = egui::Popup::is_any_open(ctx);
         if self.fullscreen
             && !typing
+            && !menu_open
             && self.dialog.get_mut().is_none()
             && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
         {
@@ -4988,6 +5015,7 @@ impl App {
         }
         if self.now_playing
             && !typing
+            && !menu_open
             && self.dialog.get_mut().is_none()
             && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
         {
@@ -5881,26 +5909,10 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         // The look chosen in Settings: egui's own colours follow it.
-        crate::theme::set(self.settings.theme);
-        let custom = self
-            .settings
-            .imported_style
-            .filter(|_| self.settings.use_import)
-            .or_else(|| {
-                self.settings
-                    .catalog_style
-                    .as_deref()
-                    .and_then(crate::catalog::find)
-                    .and_then(|item| item.style)
-            });
-        crate::import_theme::set(custom);
+        self.wear_look();
         if self.styled != Some(self.settings.theme) {
             crate::theme::restyle(&ctx);
             self.styled = Some(self.settings.theme);
-            // Dynamic Background sets everything in Inter, the Better
-            // Lyrics looks in SF Pro.
-            self.script_fonts
-                .set_face(custom.unwrap_or_default().font(self.settings.theme.face()));
         }
         // A freshly installed version is up, its window drawn.
         self.acknowledge_update();
@@ -6074,16 +6086,33 @@ impl fastframe_shell::Resident for App {
 /// window or ends it.
 pub struct AppWindow {
     app: fastframe_shell::Held<App>,
+    /// Over the window until its first picture is drawn.
+    curtain: Option<ytfast_window::Curtain>,
 }
 
 impl AppWindow {
-    pub fn new(app: fastframe_shell::Held<App>) -> Self {
-        Self { app }
+    pub fn new(app: fastframe_shell::Held<App>, curtain: Option<ytfast_window::Curtain>) -> Self {
+        Self { app, curtain }
+    }
+}
+
+/// Lifts what covers a new window once its first frame is drawn and handed
+/// over (egui counts whole frames, however often it runs one), and asks for
+/// the next frame until then.
+fn lift_when_drawn<T>(ctx: &egui::Context, curtain: &mut Option<T>) {
+    if curtain.is_none() {
+        return;
+    }
+    if ctx.cumulative_frame_nr() >= 1 {
+        *curtain = None;
+    } else {
+        ctx.request_repaint();
     }
 }
 
 impl eframe::App for AppWindow {
     fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+        lift_when_drawn(ctx, &mut self.curtain);
         eframe::App::logic(&mut *self.app, ctx, frame);
     }
 
@@ -11150,6 +11179,43 @@ mod tests {
         crate::theme::set(Theme::YouTubeMusic);
     }
 
+    /// What covers a new window stays through its first frame, however often
+    /// egui runs it, and is gone in the second, when the first picture has
+    /// been handed over.
+    #[test]
+    fn a_new_windows_curtain_lifts_after_its_first_frame() {
+        let ctx = egui::Context::default();
+        let mut curtain = Some(());
+        for pass in 0..2 {
+            lift_when_drawn(&ctx, &mut curtain);
+            assert!(curtain.is_some(), "pass {pass} of the first frame");
+        }
+        let frame = |curtain: &mut Option<()>| {
+            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                lift_when_drawn(ui.ctx(), curtain);
+            });
+            output.textures_delta.clear();
+        };
+        frame(&mut curtain);
+        assert!(curtain.is_some(), "lifted before the first picture");
+        frame(&mut curtain);
+        assert!(curtain.is_none(), "still there after the first picture");
+    }
+
+    /// A window's first frame is in the look's own font, in a window opened
+    /// after a start without one too.
+    #[test]
+    fn a_windows_first_frame_has_the_looks_font() {
+        use crate::theme::Theme;
+        for look in Theme::OFFERED {
+            let mut h = Harness::new();
+            h.app.settings.theme = look;
+            h.app.attach(&egui::Context::default());
+            assert_eq!(h.app.script_fonts.face(), look.face(), "{look:?}");
+        }
+        crate::theme::set(Theme::YouTubeMusic);
+    }
+
     /// A page of shelves with one song's card on it, drawn, the pointer
     /// away; the card's cover.
     fn page_with_a_card(w: &mut Window) -> egui::Rect {
@@ -11266,6 +11332,16 @@ mod tests {
         w.h.act(Action::JumpTo(far));
         w.settle();
         assert!(w.shows("Remove from queue"), "the list scrolled it away");
+        // Escape closes the menu, not the page under it; the list then moves
+        // on to the song playing. The next one closes the page.
+        w.press(egui::Key::Escape);
+        w.settle();
+        assert!(!w.shows("Remove from queue"));
+        assert!(w.h.app.now_playing, "Escape closed the page too");
+        assert!(w.shows("SONG30"), "the list stayed behind");
+        w.press(egui::Key::Escape);
+        w.settle();
+        assert!(!w.h.app.now_playing);
         crate::theme::set(crate::theme::Theme::YouTubeMusic);
     }
 

@@ -1280,7 +1280,9 @@ async fn try_sign_in(
 ) -> Result<ytfast_core::read::Account, String> {
     let progress = |p: Progress| {
         let line = match p {
-            Progress::Checking => "Checking the helper programs...".to_string(),
+            // Every start finds them there: the words under the light only
+            // jumped from one line to the next.
+            Progress::Checking | Progress::UsingInstalled { .. } => return,
             Progress::Downloading { what, done, total } => match total {
                 Some(total) => format!(
                     "Downloading {what} (first time only): {:.0} of {:.0} MB",
@@ -1290,7 +1292,6 @@ async fn try_sign_in(
                 None => format!("Downloading {what} (first time only)..."),
             },
             Progress::Unpacking(what) => format!("Unpacking {what}..."),
-            Progress::UsingInstalled { what, version } => format!("{what} {version} is ready."),
         };
         shared.send(Event::Progress(line));
     };

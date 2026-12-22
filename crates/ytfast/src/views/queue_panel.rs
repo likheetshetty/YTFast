@@ -39,7 +39,8 @@ pub fn list(app: &App, ui: &mut egui::Ui) {
         .auto_shrink([false, false]);
     // (Not while a menu is open: its row would scroll away under it, and
     // the menu with it.)
-    if shown != Some(playing) && !egui::Popup::is_any_open(ui.ctx()) {
+    let waits = shown.is_some() && egui::Popup::is_any_open(ui.ctx());
+    if shown != Some(playing) && !waits {
         let queue = Row::QUEUE.themed();
         let step = queue.height + queue.gap;
         let offset = if current < 2 {
