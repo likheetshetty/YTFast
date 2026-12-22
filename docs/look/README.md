@@ -43,7 +43,7 @@ with file and line, on 8 October 2026; it goes stale as the code changes).
    are for other variants (mobile, experiments). Check the breakpoints
    too (936, 1150, 1364, 1578 wide) when the item changes with width.
 2. **Change the code**, in the numbers YouTube Music uses. Do not round
-   or tidy them (CLAUDE.md, "The sizes are YouTube Music's").
+   or tidy them (`.claude/rules/screens.md`, "The sizes are YouTube Music's").
 3. **Look at the demo at the same size**: `demo.ps1 start`, then
    `demo.ps1 shot -Name <page>` (or `tour` for every screen), and compare
    with the real page. `demo.ps1 list` gives every button's place in
@@ -107,6 +107,7 @@ may be changing the same files.
 - Every new button gets a screen-reader name (`widget_info`): the demo is
   driven by those names.
 - 0% CPU while idle: no repaint loops. Animations ask for frames only
-  while they run (CLAUDE.md, "The window draws only when asked").
-- Every new store in memory has a limit (CLAUDE.md, "Everything kept in
+  while they run (`.claude/rules/screens.md`, "The window draws only when
+  asked").
+- Every new store in memory has a limit (`.claude/rules/app.md`, "Everything kept in
   memory has a limit").

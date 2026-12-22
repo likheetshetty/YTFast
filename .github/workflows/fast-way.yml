@@ -2,11 +2,11 @@
 # same day when it stops the fast way in which YTFast starts songs.
 #
 # YTFast downloads each new yt-dlp by itself, and the fast way runs the
-# solver scripts that come inside it (AGENTS.md, "Songs are found the fast
-# way"). yt-dlp 2026.12.06 changed the shape of these scripts: each song
+# solver scripts that come inside it (.claude/rules/playing.md, "Songs are
+# found the fast way"). yt-dlp 2026.12.06 changed their shape: each song
 # took about 5 seconds to start, and nobody knew why for ten days. This
 # check gets the newest yt-dlp and runs the solver's tests with its
-# scripts. AGENTS.md ("The daily check of the fast way") says what to do
+# scripts. docs/daily-check.md says what to do
 # when it is red.
 #
 # It needs no secret, no account and no song, and it asks YouTube nothing.

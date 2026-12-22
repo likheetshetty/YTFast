@@ -457,7 +457,7 @@ middle, and the rest at the right.
 | Search | `/` |
 | This list | `?` |
 
-YTFast today (AGENTS.md, run-the-app.md): Space, ←/→ (10 s), ↑/↓
+YTFast today (run-the-app.md): Space, ←/→ (10 s), ↑/↓
 (volume), Shift+N/P, M, L (like), `/` or Ctrl+F, Esc. Plain arrows are
 not YouTube Music's (they scroll the page there).
 

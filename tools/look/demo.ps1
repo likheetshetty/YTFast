@@ -504,7 +504,7 @@ switch ($Action) {
     }
     'tour' {
         # Every main screen, in the demo's made-up music. Names are the
-        # buttons' screen-reader names (see AGENTS.md).
+        # buttons' screen-reader names (see .claude/rules/demo.md).
         $demo = Get-Demo
         Invoke-Named $demo 'Home'; Save-Shot $demo 'home'
         Invoke-Named $demo 'Explore'; Save-Shot $demo 'explore'

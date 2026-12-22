@@ -1,0 +1,133 @@
+---
+paths:
+  - "crates/ytfast-core/src/{radar,station,genre,deezer,stats}.rs"
+  - "crates/ytfast/src/radar_files.rs"
+  - "crates/ytfast/src/views/stats.rs"
+---
+
+# Radar, its station and the listener's numbers
+
+- Radar (the left menu's fourth entry, under Library; G then R): YTFast's
+  own recommendations, apart from YouTube's, which stay as they are (the
+  owner's choice, 20 October 2026; `docs/plan.md`). YouTube finds the
+  songs, Deezer's listeners give a second opinion, YTFast chooses
+  (`ytfast-core/src/radar.rs`, `station.rs`). Each play is noted as it
+  ends, where its listening report is finished
+  (`App::listened_report_at`): finished (heard to 80%, or to its end),
+  skipped (Next pressed in its first 30 s, or first half), or neither
+  (`Playback::ending`, set just before), with its date and how long it
+  was heard (the last 35 days kept, for "this week" and "this month");
+  likes and dislikes too. Each song's genre comes from Musixmatch (its
+  Apple genres, put in plain families by `genre::family`: J-Pop, J-Rock,
+  K-Pop, Hip-Hop, Rock...; a Japanese rock song is J-Rock), asked once
+  per song (`App::want_genre`), or with its lyrics; a song of no known
+  genre takes its artist's. `Listening::tastes` says which genres the
+  listener plays (this week's plays, else this month's, else the
+  record's songs by liking; early skips do not count), and the page
+  tells them ("This week you played mostly ..."). The record
+  (`radar::Listening`, at most 3000 songs, the least recently played let
+  go) stays on the computer, in `listening.json` in YtFast's data folder
+  (`radar_files.rs`; never in the demo, whose listener is made up:
+  `demo::listening`), written at most every 30 s and as YTFast quits;
+  Settings' Forget (asked first) clears it. Radar is made when opened, at
+  most once a day by the clock (`Request::Radar`, `radar::gather`): first
+  what the account says of the listener's playing on every device (the
+  owner listens mostly on their phone): History, Liked Music's first page
+  and Home's first shelves, whose "Listen again" lists songs played
+  often (`radar::AccountPlays`). `Listening::take_account` takes them into
+  the record: each History song not yet noted in its group's time
+  (Today, Yesterday, This week, Last week: `radar::Ago`, with a day's
+  leeway either way) becomes a play on another device (`Heard::elsewhere`,
+  worth 0.7 of a song finished in YTFast, with no time heard). Reading
+  the same History again adds nothing, nor does a song YTFast played
+  (History lists those too); History lists a song once, at its latest
+  play, so a song played on the phone counts at most once a day. A like
+  is dated (for the listener's numbers) only when it is new at the top of
+  Liked Music, from its second reading on (`likes_read`); a like on a
+  History row is noted undated (liked songs are played again and again),
+  a dislike there dated. A song of "Listen again" weighs 1.5, fading as
+  plays do. The backend takes the account into its copy of the record
+  before choosing, and the window into its own when the Radar arrives
+  (`Radar::account`, never saved), so taking it in twice must add
+  nothing. Then the radios of 4 favourite songs and the pages of 3
+  favourite artists, each genre its share of them (`radar::eased`: the
+  shares' square roots, so 62%, 21% and 9% become about 51%, 30% and
+  19%), drawn each day from each genre's best, one song per artist,
+  filled from History when the record is thin; one request at a time,
+  0.3 s apart; then Deezer about the 3 artists (`deezer::Deezer::opinion`:
+  their related artists and their Deezer radios). `radar::rank` then
+  makes the station's pool (up to 200 songs new to the listener: not
+  noted, not in History or Liked, not liked on YouTube, nor another
+  version of one (its music video or song by YouTube's pair, or the same
+  title and first artist, `radar::knows_song`); songs only, never a
+  video: a radio's music video whose song exists is taken as its song,
+  and videos with no song, fans' uploads among them, are left out
+  (`read::radio_songs`, the owner's word, 31 October 2026); scored by the
+  seed's weight and how early in its radio, half again for each more
+  radio suggesting it, 1.6 times when the song is in a Deezer radio and
+  1.25 when Deezer relates its artist to a favourite; each played for its
+  strongest seed's genre; at most 4 of one artist), "Artists to try" ("Fans might also like" on the
+  favourites' pages, new to the listener, half again for each favourite
+  Deezer relates them to; one row mixed by genre, taken in turn) and
+  "New from your artists" (one album, EP or single of each artist, of
+  this year or last, not played from; an album over an EP or single of
+  the same name). The page's Play button (named "Play Radar") plays the
+  station (`App::play_radar`, `station::Station`): each pick is first the
+  genre furthest behind its share, then that genre's best song, times
+  the session's leanings toward its artist and the songs whose radios
+  suggested it; an artist just played waits three songs; every fourth
+  pick is a surprise of any genre from further down. A like (1.6 times
+  its artist, 1.25 its genre, 1.3 its seeds) brings its song's radio
+  (`Request::StationRadio`), whose songs count as a favourite's; a
+  dislike (0.15, 0.75, 0.6) or an early skip (0.6, 0.9, 0.85) turns away,
+  and an artist leaned under 0.3 is left out; each of these chooses the
+  songs to come again (`App::steer_station`, `Queue::take_coming`), a
+  song heard to its end only leans (1.15, 1.05, 1.1). The station keeps
+  three songs coming in place of YouTube's Up next, "Playing from Radar";
+  another queue ends it. `Radar::page` draws the rows as Home's shelves,
+  leaving out what has since been marked "Not interested" (a card's menu
+  on Radar; three songs of one artist disliked or unwanted leave out the
+  artist). The last Radar is kept in `radar.json` and shown at once; a
+  day old (or made by an older YTFast, `RADAR_VERSION`), it shows while
+  the next is made. Signing out lets it go (it was the account's).
+  Radar's "Your stats" button opens the listener's own numbers
+  (`Route::Stats`, drawn as Settings is, by `views/stats.rs`, from
+  `stats::stats`): this week's, this month's (the plays kept with their
+  dates; likes and dislikes are kept with theirs too, `Listening::rated`)
+  or all time's (the record's counts since 1.5.0; older plays have no
+  time); plays (a line under the chips says how many were on other
+  devices), time in YTFast (none is known of the others), songs,
+  artists, replays (a song's plays
+  after its first), early skips, likes and dislikes as tiles (each named
+  "Plays: 50" for screen readers), the genres as bars, and the songs
+  played most, artists played most, songs skipped most, liked and
+  disliked (a song's row plays it, an artist's opens their page). An
+  artist shows by the name most of their songs give them (by commas
+  only: "June & The Kites" is one artist). Counted again only when the
+  record changes, or a minute on (`App::stats`).
+- **Radar's page is made, not loaded.** `Route::Radar` never reaches
+  `Request::Page`: `App::show_current` opens it from the Radar kept
+  (`App::open_radar`) and `App::ask_for_page` makes a new one
+  (`Request::Radar`, numbered so a late answer is dropped). Its page is
+  drawn again from `App.radar` and `App.listening` whenever it shows, so
+  what was played or marked Not interested since leaves at once, with no
+  request. Plays are noted in one place, `App::listened_report_at` (once
+  per play, as its report is finished); whatever ends a song in a new way
+  sets `Playback::ending` first (`Finished`, `Skipped`), or it counts as
+  stopped. Plays on the listener's other devices come only from the
+  account, when Radar is made (`Listening::take_account`): the backend
+  takes them into its copy of the record and the window into its own, so
+  taking the same account in again must add nothing (a play already
+  noted in its History group's time is skipped). Radar's limits on
+  requests are in AGENTS.md's list: keep them.
+- **Radar's station owns its queue.** While the queue playing is the one
+  `App::play_radar` made (`StationRun::generation`), `App::ask_for_more`
+  asks the station, never YouTube's Up next, and a reaction steers it
+  where it happens: a like or dislike in `Action::Rate`, an early skip in
+  `Action::Next` before the next song starts, a song heard to its end in
+  `App::note_play` (that one only leans, so the song made ready ahead
+  stays). Steering takes the station's songs still to come out
+  (`Queue::take_coming`, never songs lined up by hand) and picks again.
+  Don't steer from inside `App::start_from`'s work: `note_play` runs
+  there, which is why it never chooses again. A station radio's answer
+  carries the station's number; one for another station is dropped.

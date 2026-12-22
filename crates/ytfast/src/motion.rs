@@ -5,7 +5,7 @@
 //! pressed, opened, closed, went to another page), for a few tenths of a
 //! second, and then rests. A spring is drawn again only while it moves:
 //! once it rests it asks for no frame, so an idle window still draws
-//! nothing (`CLAUDE.md`, "The window draws only when asked").
+//! nothing (`.claude/rules/screens.md`, "The window draws only when asked").
 //!
 //! A spring is solved, not stepped: where it is after any time comes from
 //! the formula of a damped spring, so a long frame (a window minimised

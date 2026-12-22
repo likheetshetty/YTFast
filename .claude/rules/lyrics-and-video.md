@@ -1,0 +1,104 @@
+---
+paths:
+  - "crates/ytfast-core/src/{lyrics,musixmatch,translate,video}.rs"
+  - "crates/ytfast/src/lyrics.rs"
+  - "crates/ytfast/src/views/{lyric_lines,now_playing,video,glassy}.rs"
+---
+
+# Lyrics and the video mode
+
+- Lyrics: Musixmatch's, timed word by word, else YouTube Music's timed
+  lyrics, else LRCLIB's (lrclib.net, found by title, artist, album and
+  length), else YouTube Music's plain ones (`backend::find_lyrics`).
+  Musixmatch is asked beside the others (at most 4 s), through
+  musixmatch-inofficial, as its Android app asks; its song must be YouTube's
+  length (4 s either way) and version, and its lines must be half the
+  same as YouTube's or LRCLIB's (`lyrics::same_words`: under the English
+  title "Idol" it holds YOASOBI's English version of アイドル, the same
+  length). Lyrics timed by the line get their words' times estimated, by
+  syllables at the song's own pace, the last word held two syllables
+  longer (`lyrics::estimate_words`; tuned against JamendoLyrics, 79 songs
+  whose words people timed: words start 0.335 s from the singing on
+  average, and text alone cannot do much better), so every
+  timed song lights word by word: each word lit from its left as it is
+  sung, by the colours of its letters (`views/lyric_lines.rs`, in each
+  look). The window is drawn 30 times a second only while the lyrics
+  change (a word lighting, the lines gliding, fading or blurring:
+  `WORD_FRAME`, `lyric_lines::ease`, each asked when meant with
+  `theme::repaint_in`), else when the next word or line starts
+  (`Lyrics::next_change`). The 25 a second meant before ran at about 42
+  by egui's timing, and the glides and fades at the screen's 60; each
+  drawn frame costs the processor a few ms whatever it shows. The
+  line being sung stays a third of the way down, gliding to each new
+  place as a spring settles (`lyric_lines::Follower`); scrolled by hand,
+  the lyrics stop following for 4 s, and a line clicked glides into place
+  from where they were, never first back to the line that was sung. The
+  playing song's lyrics are asked for when the player page opens
+  (whatever its tab), and with Lyrics showing, the next song's too, so
+  they show as it starts. Translate (a switch in Settings; the owner
+  wanted no chip over the lyrics) shows each line in English and, for
+  another script, in Latin
+  letters: people's translation and rōmaji from Musixmatch when they fit
+  the lines (`translate::lay_over`), else Google Translate's free address
+  (`translate.rs`; over HTTP/1.1, as it answers HTTP/2 from apps with 429).
+- The video mode, YouTube Music's Song and Video switch at the top of the
+  player page's picture, always at the same height whatever is shown
+  (`now_playing::places`, and `video_places` in Dynamic Background): while
+  it says Video,
+  the queue's songs play as their
+  music videos, sound and picture. Next, Previous, a song ending and Up
+  next keep it; a song started anywhere else (a page, search, Related)
+  plays as a song and turns it off (`App::play_tracks`). Switched while
+  paused, the other version waits at the same moment, paused
+  (`Playback::start_paused`, `Command::Play { paused }`). A song's video
+  is itself for a video, else its pair from Up next
+  (`TrackMore::counterpart`) or from its details (`SongDetails::video`);
+  one not known yet waits for its details before it starts
+  (`App::song_video`), and the next song is got ready ahead as its
+  video. A song without a video has Video greyed out (the mode stays on
+  for the songs after it). Each pair comes with YouTube's map of where
+  the song's music is in the video (`segmentMap`, read as `Segment`s:
+  Despacito's video starts its song 21 s in; some videos have a scene
+  of their own between two stretches), so switching partway plays the
+  other version from the same music (`App::moment_in`,
+  `Command::Play { from }`), and the lyrics, timed to the song, follow
+  the video by the same map (`App::lyrics_clock`; none lit in the
+  video's own intro). The picture is YouTube's H.264 (Baseline or Main)
+  up to 720 lines (`read::best_video`): YouTube Music's web player, whose
+  requests the fast way makes, is offered no AV1, and VP9 only in WebM.
+  It is found with the sound the fast way (`direct::Found::video`, so the
+  video mode needs the fast way), downloaded to a temporary file
+  (`SongData::new_on_disk`) and decoded on a thread of its own by
+  rusty_h264, a pure-Rust decoder (`video.rs`), a few pictures ahead of
+  the music's clock (`Status::clock`); B-frames decode before the
+  pictures they show between, so each picture takes its place by time.
+  The window is drawn again only when the next picture is due and the
+  music plays; with the player page closed the decoding rests
+  (`App::video_drawn`). Decoding 720p H.264 and turning it into colours
+  (by tables, in memory kept from picture to picture) took about 30% of
+  one core at 25 pictures a second on the owner's Windows laptop (a Ryzen
+  7 5800H), and about 55 MB; redrawing the window, about 20% more. The
+  graphics card's own decoder would take most of that off the processor,
+  but reaching it (Media Foundation, VideoToolbox, or a shader for the
+  colours) needs `unsafe` code, which the workspace forbids.
+- **Lyrics are checked against each other.** Musixmatch can hold another
+  version under the same name (YOASOBI's アイドル sung in English, as
+  "Idol", the same length): its word-timed lyrics show only when half
+  their lines are YouTube's or LRCLIB's too (`lyrics::same_words`).
+  Musixmatch's list of translations is empty for some songs that have
+  them (Lemon): ask anyway (`Song::may_have`). Its rōmaji is a
+  "translation" into `rj`.
+- **Google Translate's free address answers HTTP/2 with 429** (too many
+  requests) when an app asks; it answers HTTP/1.1. Its client is its own
+  (`translate::client`, made the first time lyrics are translated); never
+  hand it the shared download client.
+- **The video mode keeps to the queue.** Only `App::play_tracks` turns it
+  off (every new queue passes through it); Next, Previous, a song ending
+  and Up next keep it. `Playback::version` is the ID asked for and
+  `App::version_of` the one wanted: a `Prepared` for the other version
+  (the switch moved meanwhile) starts the right one instead
+  (`App::prepared`). A moment moves between a song and its video only by
+  YouTube's map (`App::moment_in`, `App::lyrics_clock`), never as the
+  same second. The video's thread decodes only while the player page
+  draws it (`App::video_drawn`), and the window is asked to draw again
+  only while the music runs.

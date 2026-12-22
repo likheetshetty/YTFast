@@ -54,11 +54,18 @@ gh release list --limit 3
 The owner is not a programmer and does not try builds before they ship.
 Testing is your job:
 
-- `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings`
-  and `cargo test --workspace` (AGENTS.md, "Before you push").
+- While you work, run only the tests of the part that you change. Run the
+  three checks once, before you push: `cargo fmt --all`,
+  `cargo clippy --workspace --all-targets -- -D warnings` and
+  `cargo test --workspace` (AGENTS.md, "Before you push"). Run them again
+  only when you changed something since.
 - A test for each new rule; the app's own rules are tested in `app.rs`
   (CLAUDE.md says how).
-- The demo (`cargo run -p ytfast -- --demo`) for anything on screen.
+- The demo for anything on screen. On the owner's Windows laptop start it
+  only with `tools/look/demo.ps1`, which keeps it out of their way:
+  `cargo run -p ytfast -- --demo` opens it on their screen.
+- Take the time that a risky change needs (updates, the sign-in, the
+  sound device, a release): test it in every way AGENTS.md names.
 
 Then tell the owner plainly what was tested, and how and where (AGENTS.md,
 "Who you are working with").
@@ -69,8 +76,12 @@ Then tell the owner plainly what was tested, and how and where (AGENTS.md,
   requests are not: the owner does not want them.
 - Write commit messages as the owner's own: no "Co-Authored-By" or
   "Generated with" lines, no mention of AI.
-- Add what changed and what was tested to AGENTS.md's "Current state",
-  as each earlier round did.
+- Add what changed and what was tested to the top of
+  [history.md](history.md), in a few sentences. In AGENTS.md's "Current
+  state", correct only the version, what is not tested yet and what waits
+  for the owner. Keep AGENTS.md under 32 KB: Codex reads no more of it.
+- A change that makes a rule untrue, in AGENTS.md or `.claude/rules/`,
+  corrects that rule in the same commit.
 
 ## 5. Release it
 

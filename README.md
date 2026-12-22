@@ -131,7 +131,8 @@ Mac build comes from the same code but has been tried less.
 ## For developers and AI assistants
 
 Start with [AGENTS.md](AGENTS.md): what YTFast is, how the code is laid out,
-its rules, and what has been tested. Build and test:
+its rules, and what is not tested yet. What each version changed is in
+[docs/history.md](docs/history.md). Build and test:
 
 ```sh
 cargo test --workspace

@@ -20,7 +20,7 @@ workflow, which nobody can read back) and on the owner's Windows laptop:
 
 That is where an assistant's session in the Claude desktop app sees it.
 The file itself is in that app's private storage, as it was made from
-such a session (AGENTS.md, "Where things can be tested"):
+such a session (`.claude/rules/demo.md`):
 
     %LOCALAPPDATA%\Packages\Claude_pzs8sxrjxfjjc\LocalCache\Roaming\YTFast-release\update-signing-key.hex
 

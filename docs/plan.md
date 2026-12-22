@@ -147,7 +147,7 @@ your artists" has one release per artist (the owner had found
 duplicates). Deezer's listeners give a second opinion, with no key (the
 owner wanted only sources that need nothing from them: no API keys, no
 accounts; Last.fm and ListenBrainz's radios need one, Spotify's are
-closed). How the station chooses is in AGENTS.md.
+closed). How the station chooses is in `.claude/rules/radar.md`.
 
 **Every device (29 October 2026, at the owner's word).** The owner
 listens mostly on their phone, so what YTFast noted itself was little.
@@ -177,7 +177,8 @@ made-up rows. AGENTS.md's list of request limits gets Radar's.
    **Built** (1.5.0).
 2. The Radar page with its first three rows and "Not interested",
    tried in the demo: released as 1.5.0. **Built** (20 October 2026),
-   with Settings' Forget; how it chooses is in AGENTS.md.
+   with Settings' Forget; how it chooses is in
+   `.claude/rules/radar.md`.
 3. The station. **Built** (1.6.0). Deep cuts and Rediscover: not yet.
 4. Measured on the owner's laptop (Radar's songs finished against
    skipped), and tuned.

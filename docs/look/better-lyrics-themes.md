@@ -530,8 +530,10 @@ Full-screen breakpoints, animation and browser filters remain approximate.
   `apple_refine_guide`, its menus', dialogs' and short messages').
 - `theme::apple_refine()`, `theme::glassy()` (Glassy Blur and Darky; after
   `theme::dynamic()`, Darky only) and `theme::darky()` say which is drawn.
-  Such a check may choose a colour, a corner, a fill or a frame, never a
-  size or a place (CLAUDE.md, "A look restyles; it never moves a part"):
+  Such a check may choose a colour, a corner, a fill or a frame, and from
+  1.19.0 also a
+  size or a place (`.claude/rules/looks.md`, "Each look copies its own
+  original"):
   the menu's glass (`apple_refine_guide`), the player bar's
   (`player_bar::backing`), a menu's entry under the pointer
   (`theme::menu_entry`), the search suggestions, pictures' edges
