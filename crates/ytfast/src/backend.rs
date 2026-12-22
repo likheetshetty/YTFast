@@ -244,6 +244,14 @@ pub enum Request {
     Related(String),
     /// A song started playing: read what the account thinks of it.
     Details(String),
+    /// The song of a music video that is about to play
+    /// ([`Event::SongOf`]): from the video's own details, one request, kept
+    /// with them.
+    SongOf(String),
+    /// Whether songs take the place of their music videos (Settings, "Songs
+    /// instead of music videos"): for every list asked for from now on.
+    /// Nothing answers.
+    SongsFirst(bool),
     /// A song's credits ("View song credits"), from their page.
     Credits(String),
     /// A change to the account: likes, playlists, the library.
@@ -506,6 +514,19 @@ pub enum Event {
     /// of the song in it), `None` when it has none; an error when the
     /// details did not load.
     SongVideo(String, Result<Option<VideoPair>, String>),
+    /// The song of a music video ([`Request::SongOf`], or found in its
+    /// details as it played), the video its pair; `None` when YouTube pairs
+    /// it with none; an error when that did not load.
+    SongOf(String, Result<Option<Track>, String>),
+    /// The songs of an album whose page came with music videos: each
+    /// video's ID and its song's row, for the `load` that showed the page.
+    AlbumSongs {
+        route: Route,
+        load: u64,
+        songs: Vec<(String, Track)>,
+    },
+    /// A song (or a video) whose details say that it is explicit.
+    Explicit(String),
     /// What a playing song's menu offers (pin, the library, credits), from
     /// its details: for the player's menu, when the song came without it.
     SongMenu(String, Box<ytfast_core::read::Menu>),
@@ -808,6 +829,8 @@ struct Shared {
     /// What YouTube said about songs played (likes, lyrics, related),
     /// asked once per song.
     details: Mutex<HashMap<String, Arc<OnceCell<SongDetails>>>>,
+    /// Songs take the place of their music videos ([`Request::SongsFirst`]).
+    songs_first: std::sync::atomic::AtomicBool,
     /// The latest loading of each page ([`Request::Page`]): an older one
     /// stops fetching the rest of its long list.
     loads: std::sync::Mutex<HashMap<Route, u64>>,
@@ -835,6 +858,10 @@ impl Shared {
 
     async fn preparer(&self) -> Option<Preparer> {
         self.signed_in.read().await.clone()
+    }
+
+    fn songs_first(&self) -> bool {
+        self.songs_first.load(std::sync::atomic::Ordering::Acquire)
     }
 }
 
@@ -864,6 +891,7 @@ async fn serve(
         decodes: Semaphore::new(4),
         download: net::download_client(),
         details: Mutex::new(HashMap::new()),
+        songs_first: std::sync::atomic::AtomicBool::new(true),
         loads: std::sync::Mutex::new(HashMap::new()),
         more_results: std::sync::Mutex::new(VecDeque::new()),
         sign_ins: Arc::new(std::sync::atomic::AtomicU64::new(0)),
@@ -917,6 +945,14 @@ async fn serve(
     while let Some(request) = requests.recv().await {
         if let Request::Edit(change) = request {
             let _ = edits.send(change);
+            continue;
+        }
+        // Set here, not in a task of its own: what is asked for next counts
+        // on it.
+        if let Request::SongsFirst(on) = request {
+            shared
+                .songs_first
+                .store(on, std::sync::atomic::Ordering::Release);
             continue;
         }
         // Should the work stop part way (a panic), the window is still
@@ -1010,10 +1046,11 @@ async fn serve(
                     station_radio(&shared, station, video_id).await;
                 }
                 Request::Details(video_id) => song_started(&shared, video_id).await,
+                Request::SongOf(video_id) => song_of(&shared, video_id).await,
                 Request::Credits(page) => credits(&shared, page).await,
                 Request::Video { entry, video_id } => video(&shared, entry, video_id).await,
-                // Queued above, in order.
-                Request::Edit(_) => {}
+                // Taken above, in order.
+                Request::Edit(_) | Request::SongsFirst(_) => {}
                 Request::Report(url) => report(&shared, url).await,
                 Request::LastReport(url, done) => {
                     report(&shared, url).await;
@@ -1088,6 +1125,7 @@ fn failure_for(request: &Request) -> Option<Event> {
             ticket: *ticket,
             result: Err(failed()),
         },
+        Request::SongOf(video_id) => Event::SongOf(video_id.clone(), Err(failed())),
         Request::Lyrics { video_id, .. } => Event::Lyrics(video_id.clone(), None),
         Request::Translate { video_id, .. } => Event::Translated(video_id.clone(), Err(failed())),
         Request::Related(video_id) => Event::Related(video_id.clone(), Err(failed())),
@@ -1544,6 +1582,12 @@ async fn page(shared: &Shared, route: Route, load: u64, order: Option<String>) {
             keep_more_results(shared, &route, load, Continuation::Body("demo".into()));
         }
         shared.send(Event::Page(route.clone(), load, Ok(page)));
+        // One made-up album names its music videos; its songs come after.
+        let songs = demo::album_songs(&route);
+        if shared.songs_first() && !songs.is_empty() {
+            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+            shared.send(Event::AlbumSongs { route, load, songs });
+        }
         return;
     }
     let Some(preparer) = shared.preparer().await else {
@@ -1613,7 +1657,16 @@ async fn page(shared: &Shared, route: Route, load: u64, order: Option<String>) {
             if tab.is_some_and(|t| t != LibraryTab::Recent) || route == Route::History {
                 drop_chips(&mut page);
             }
+            let album = album_of_videos(shared, &route, &page);
             shared.send(Event::Page(route.clone(), load, Ok(page)));
+            if let Some((playlist_id, rows)) = album {
+                match session.album_songs(&playlist_id, &rows).await {
+                    Ok(songs) => shared.send(Event::AlbumSongs { route, load, songs }),
+                    // Each is then asked for as it is about to play.
+                    Err(e) => log::warn!("an album's songs did not load: {e}"),
+                }
+                return;
+            }
             more
         }
         Err(e) => {
@@ -1654,6 +1707,26 @@ async fn page(shared: &Shared, route: Route, load: u64, order: Option<String>) {
             }
         }
     }
+}
+
+/// An album's page that names music videos, with songs first on: the
+/// album's own playlist, which names their songs, and the page's rows.
+fn album_of_videos(shared: &Shared, route: &Route, page: &Page) -> Option<(String, Vec<Track>)> {
+    let Route::Browse { id, .. } = route else {
+        return None;
+    };
+    if !id.starts_with("MPRE") {
+        return None;
+    }
+    let rows = page.tracks();
+    log::info!(
+        "an album's page: {} rows, {} videos",
+        rows.len(),
+        rows.iter().filter(|t| t.is_video()).count()
+    );
+    let playlist_id = page.header.as_ref()?.library_id.clone()?;
+    (shared.songs_first() && ytfast_core::innertube::names_videos(&playlist_id, &rows))
+        .then_some((playlist_id, rows))
 }
 
 /// Takes out the library's row of buttons (Playlists, Songs...): YTFast
@@ -1820,8 +1893,9 @@ async fn up_next(shared: &Shared, video_id: String, playlist_id: Option<String>,
         match shared.preparer().await {
             Some(p) => p
                 .session
-                .up_next(&video_id, playlist_id.as_deref())
+                .up_next(&video_id, playlist_id.as_deref(), shared.songs_first())
                 .await
+                .inspect(|found| log_kinds("up next", &found.tracks))
                 .map_err(|e| api_error(shared, e)),
             None => Err("Not signed in.".into()),
         }
@@ -1843,6 +1917,22 @@ async fn up_next(shared: &Shared, video_id: String, playlist_id: Option<String>,
     });
 }
 
+/// Counts, for the log (`--verbose`), what a list came as: no names, no
+/// IDs. They tell whether an account's lists bring music videos.
+fn log_kinds(list: &str, tracks: &[Track]) {
+    let paired = tracks.iter().filter(|t| {
+        t.more
+            .as_ref()
+            .is_some_and(|more| more.counterpart.is_some())
+    });
+    log::info!(
+        "{list}: {} rows, {} with a pair, {} videos",
+        tracks.len(),
+        paired.count(),
+        tracks.iter().filter(|t| t.is_video()).count()
+    );
+}
+
 /// A radio tuned by one of its chips: one `next` request, as YouTube
 /// Music's own chip asks it.
 async fn tune_radio(
@@ -1859,8 +1949,14 @@ async fn tune_radio(
         match shared.preparer().await {
             Some(p) => p
                 .session
-                .tuned_radio(&video_id, &playlist_id, params.as_deref())
+                .tuned_radio(
+                    &video_id,
+                    &playlist_id,
+                    params.as_deref(),
+                    shared.songs_first(),
+                )
                 .await
+                .inspect(|tracks| log_kinds("a tuned radio", tracks))
                 .map_err(|e| api_error(shared, e)),
             None => Err("Not signed in.".into()),
         }
@@ -1897,13 +1993,14 @@ async fn playlist_queue(
     ticket: u64,
 ) {
     let result = if shared.demo {
-        Ok(demo::playlist_songs(&playlist_id))
+        Ok(demo::playlist_songs(&playlist_id, shared.songs_first()))
     } else {
         match shared.preparer().await {
             Some(p) => p
                 .session
-                .playlist_queue(&playlist_id)
+                .playlist_queue(&playlist_id, shared.songs_first())
                 .await
+                .inspect(|tracks| log_kinds("a list to queue", tracks))
                 .map_err(|e| api_error(shared, e)),
             None => Err("Not signed in.".into()),
         }
@@ -1985,6 +2082,12 @@ async fn song_started(shared: &Shared, video_id: String) {
     match details(shared, &p.session, &video_id).await {
         Ok(found) => {
             shared.send(Event::SongVideo(video_id.clone(), Ok(found.video.clone())));
+            if found.explicit {
+                shared.send(Event::Explicit(video_id.clone()));
+            }
+            if found.song.is_some() {
+                shared.send(Event::SongOf(video_id.clone(), Ok(found.song.clone())));
+            }
             if let Some(menu) = found.menu.clone() {
                 shared.send(Event::SongMenu(video_id.clone(), menu));
             }
@@ -1997,6 +2100,38 @@ async fn song_started(shared: &Shared, video_id: String) {
             shared.send(Event::SongVideo(video_id, Err(e.to_string())));
         }
     }
+}
+
+/// The song of a music video that is about to play, from the video's own
+/// details (kept, so its play asks nothing again). Always answers
+/// [`Event::SongOf`], which the queue may be waiting for.
+async fn song_of(shared: &Shared, video_id: String) {
+    let result = if shared.demo {
+        tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+        Ok(demo::song_of(&video_id))
+    } else {
+        match shared.preparer().await {
+            Some(p) => match details(shared, &p.session, &video_id).await {
+                Ok(found) => {
+                    log::info!(
+                        "a music video's song: {}",
+                        if found.song.is_some() {
+                            "found"
+                        } else {
+                            "none"
+                        }
+                    );
+                    if found.explicit {
+                        shared.send(Event::Explicit(video_id.clone()));
+                    }
+                    Ok(found.song)
+                }
+                Err(e) => Err(api_error(shared, e)),
+            },
+            None => Err("Not signed in.".into()),
+        }
+    };
+    shared.send(Event::SongOf(video_id, result));
 }
 
 /// A song's credits ("View song credits"), from their page.

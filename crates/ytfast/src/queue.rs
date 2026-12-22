@@ -11,10 +11,12 @@ use ytfast_core::read::{Track, TrackKind};
 pub const UNNAMED: &str = "Song";
 
 /// Fills in what `to` lacks from `from`, another answer about the same
-/// song: its name, artists, album, cover, length. True when something
-/// changed.
+/// song: its name, artists, album, cover, length. From the other version of
+/// the song (its music video's row, or its song's) only the names and the
+/// cover come: the ID, the kind, the length, the like and the menu's tokens
+/// are each version's own. True when something changed.
 pub fn fill_in(to: &mut Track, from: &Track) -> bool {
-    if to.video_id != from.video_id {
+    if !to.same_song(from) {
         return false;
     }
     let before = to.clone();
@@ -28,13 +30,29 @@ pub fn fill_in(to: &mut Track, from: &Track) -> bool {
     to.album_id = to.album_id.take().or_else(|| from.album_id.clone());
     to.artist_id = to.artist_id.take().or_else(|| from.artist_id.clone());
     to.thumbnail = to.thumbnail.take().or_else(|| from.thumbnail.clone());
+    if to.video_id != from.video_id {
+        return *to != before;
+    }
     to.duration_seconds = to.duration_seconds.or(from.duration_seconds);
     if to.kind == TrackKind::Unknown {
         to.kind = from.kind.clone();
     }
     match (&mut to.more, &from.more) {
-        // What its menu offers (YouTube's tokens), when its row brings it.
-        (Some(more), Some(from)) if more.menu.is_none() => more.menu.clone_from(&from.menu),
+        (Some(more), Some(from)) => {
+            more.explicit |= from.explicit;
+            // What its menu offers (YouTube's tokens), when its row brings
+            // it.
+            if more.menu.is_none() {
+                more.menu.clone_from(&from.menu);
+            }
+            // Its other version, and the map of the song in the video.
+            if more.counterpart.is_none() {
+                more.counterpart.clone_from(&from.counterpart);
+            }
+            if more.counterpart == from.counterpart && more.segments.is_empty() {
+                more.segments.clone_from(&from.segments);
+            }
+        }
         (None, Some(_)) => to.more.clone_from(&from.more),
         _ => {}
     }
@@ -125,11 +143,7 @@ impl Queue {
         use rand::Rng;
         let mut added = 0;
         for track in tracks {
-            if self
-                .entries
-                .iter()
-                .any(|e| e.track.video_id == track.video_id)
-            {
+            if self.holds(&track) {
                 continue;
             }
             // After the song that comes next, when there is one.
@@ -208,11 +222,7 @@ impl Queue {
     pub fn append(&mut self, tracks: Vec<Track>) -> usize {
         let mut added = 0;
         for track in tracks {
-            let known = self
-                .entries
-                .iter()
-                .any(|e| e.track.video_id == track.video_id);
-            if !known {
+            if !self.holds(&track) {
                 let entry = self.entry(track);
                 self.entries.push(entry);
                 added += 1;
@@ -222,6 +232,41 @@ impl Queue {
             self.current = Some(0);
         }
         added
+    }
+
+    /// Whether the song is queued already, as itself or as its music video.
+    fn holds(&self, track: &Track) -> bool {
+        self.entries.iter().any(|e| e.track.same_song(track))
+    }
+
+    /// Whether the row `set_video_id` of the queue's own playlist is queued
+    /// already (not counting songs put in by hand, which may come from
+    /// another list).
+    pub fn holds_row(&self, set_video_id: &str) -> bool {
+        self.entries
+            .iter()
+            .any(|e| !e.lined_up && e.track.set_video_id.as_deref() == Some(set_video_id))
+    }
+
+    /// Puts another track in the place of each entry's but `keep`'s, where
+    /// `song` gives one (a music video's song): the entry stays the same
+    /// entry, in its place.
+    pub fn exchange(&mut self, keep: Option<u64>, song: impl Fn(&Track) -> Option<Track>) {
+        for entry in &mut self.entries {
+            if Some(entry.id) != keep
+                && let Some(track) = song(&entry.track)
+            {
+                entry.track = track;
+            }
+        }
+    }
+
+    /// Gives the entry with `entry`'s ID its track (a music video's song,
+    /// once it is known).
+    pub fn put(&mut self, entry: &Entry) {
+        if let Some(own) = self.entries.iter_mut().find(|e| e.id == entry.id) {
+            own.track.clone_from(&entry.track);
+        }
     }
 
     /// Takes out the songs still to come that were not put in by hand and
@@ -451,6 +496,115 @@ mod tests {
         let added = q.append(vec![song("b"), song("c"), song("d")]);
         assert_eq!(added, 2);
         assert_eq!(ids(&q), ["a", "b", "c", "d"]);
+    }
+
+    /// A song and its music video, as Up next pairs them.
+    fn paired(id: &str, video: &str) -> Track {
+        Track {
+            more: Some(Box::new(ytfast_core::read::TrackMore {
+                counterpart: Some(video.into()),
+                ..Default::default()
+            })),
+            ..song(id)
+        }
+    }
+
+    #[test]
+    fn a_song_and_its_video_are_one_song() {
+        let mut q = Queue::default();
+        q.replace(vec![paired("s", "v")], 0, None);
+        assert_eq!(q.append(vec![song("v"), song("s"), song("x")]), 1);
+        assert_eq!(ids(&q), ["s", "x"]);
+        // The other way round: the video plays, and its song arrives.
+        q.replace(vec![song("v")], 0, None);
+        assert_eq!(q.append(vec![paired("s", "v"), song("x")]), 1);
+        assert_eq!(ids(&q), ["v", "x"]);
+        q.replace(vec![song("v")], 0, None);
+        assert_eq!(q.insert_shuffled(vec![paired("s", "v"), song("x")]), 1);
+        assert_eq!(ids(&q), ["v", "x"]);
+    }
+
+    /// A video started by its ID alone gets its name and cover from its
+    /// song's row, and keeps what is its own: its ID, kind, length and like.
+    #[test]
+    fn a_video_is_named_by_its_song() {
+        let mut video = Track {
+            video_id: "v".into(),
+            title: UNNAMED.into(),
+            ..Track::default()
+        };
+        let from = Track {
+            artists: "Singer".into(),
+            album: Some("Album".into()),
+            thumbnail: Some(ytfast_core::read::Thumb {
+                url: "https://example.com/cover.jpg".into(),
+                width: 60,
+                height: 60,
+            }),
+            like: Some(ytfast_core::read::Rating::Like),
+            ..paired("s", "v")
+        };
+        assert!(fill_in(&mut video, &from));
+        assert_eq!(
+            (video.title.as_str(), video.artists.as_str()),
+            ("S", "Singer")
+        );
+        assert_eq!(video.album.as_deref(), Some("Album"));
+        assert!(video.thumbnail.is_some());
+        assert_eq!(video.video_id, "v");
+        assert_eq!(video.kind, TrackKind::Unknown);
+        assert_eq!((video.duration_seconds, video.like), (None, None));
+        assert!(video.more.is_none());
+        // Another song's row changes nothing.
+        assert!(!fill_in(&mut video, &song("other")));
+    }
+
+    /// A row that came with its menu still learns from Up next that it is
+    /// explicit, and what its video is; a mark once known stays.
+    #[test]
+    fn a_song_with_a_menu_learns_its_mark_and_its_video() {
+        use ytfast_core::read::{Menu, TrackMore};
+        let more = |more: TrackMore| Track {
+            more: Some(Box::new(more)),
+            ..song("s")
+        };
+        let mut to = more(TrackMore {
+            menu: Some(Box::new(Menu::default())),
+            ..TrackMore::default()
+        });
+        let map = vec![ytfast_core::read::Segment {
+            song_ms: 0,
+            video_ms: 21_000,
+            length_ms: 100_000,
+        }];
+        let from = more(TrackMore {
+            explicit: true,
+            counterpart: Some("v".into()),
+            segments: map.clone(),
+            ..TrackMore::default()
+        });
+        assert!(fill_in(&mut to, &from));
+        assert!(to.explicit());
+        assert_eq!(to.video(), Some("v"));
+        assert_eq!(to.more.as_ref().unwrap().segments, map);
+        assert!(to.menu().is_some());
+        // An answer without the mark takes nothing away.
+        assert!(!fill_in(&mut to, &song("s")));
+        assert!(!fill_in(&mut to, &more(TrackMore::default())));
+        assert!(to.explicit());
+    }
+
+    #[test]
+    fn a_video_becomes_its_song_in_its_place() {
+        let mut q = Queue::default();
+        q.replace(vec![song("v"), song("b"), song("v")], 0, None);
+        let before: Vec<u64> = q.entries().iter().map(|e| e.id).collect();
+        q.exchange(Some(before[0]), |t| {
+            (t.video_id == "v").then(|| t.as_song(&song("s")))
+        });
+        assert_eq!(ids(&q), ["v", "b", "s"], "the one kept stays");
+        let after: Vec<u64> = q.entries().iter().map(|e| e.id).collect();
+        assert_eq!(before, after);
     }
 
     #[test]

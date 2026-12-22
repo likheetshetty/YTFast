@@ -592,10 +592,10 @@ const WARM_AFTER: f32 = 0.15;
 /// click starts it at once. Call while the pointer is on it. Rows scrolled
 /// under a still pointer are only passing: resting counts from when this
 /// song came under it.
-pub fn warm_when_resting(app: &App, ui: &egui::Ui, video_id: &str) {
+pub fn warm_when_resting(app: &App, ui: &egui::Ui, video_id: &str, kind: &TrackKind) {
     let resting = app.resting_on(ui.ctx(), video_id);
     if resting >= WARM_AFTER {
-        app.warm(video_id);
+        app.warm(video_id, kind);
     } else {
         ui.ctx()
             .request_repaint_after(std::time::Duration::from_secs_f32(
@@ -806,7 +806,7 @@ pub fn track_row_in(
         14.0
     };
     if response.hovered() && playable {
-        warm_when_resting(app, ui, &track.video_id);
+        warm_when_resting(app, ui, &track.video_id, &track.kind);
     }
 
     let art = Rect::from_min_size(
@@ -1041,7 +1041,7 @@ pub fn track_row_in(
         // 16 before each.
         let title_width = space * 6.0 / 15.0;
         // An explicit song's "E" at the end of its title's column.
-        let badge = if track.explicit() { 32.0 } else { 0.0 };
+        let badge = if app.explicit(track) { 32.0 } else { 0.0 };
         line_at(
             ui,
             text_left,
@@ -1073,7 +1073,7 @@ pub fn track_row_in(
     } else {
         let under = described(track, style.under);
         if under.is_empty() {
-            let badge = if track.explicit() && space >= 20.0 {
+            let badge = if app.explicit(track) && space >= 20.0 {
                 explicit_badge(ui, pos2(text_left, rect.center().y - 8.0));
                 20.0
             } else {
@@ -1101,7 +1101,7 @@ pub fn track_row_in(
                 space,
             );
             // An explicit song's "E" (16, then 4) before the line under.
-            let badge = if track.explicit() { 20.0 } else { 0.0 };
+            let badge = if app.explicit(track) { 20.0 } else { 0.0 };
             if badge > 0.0 {
                 let height = font_line(&line);
                 explicit_badge(ui, pos2(text_left, under_top + (height - 16.0) / 2.0));
@@ -1173,6 +1173,20 @@ fn tick_box(app: &App, ui: &egui::Ui, rect: Rect, id: egui::Id, track: &Track, c
 pub(super) fn explicit_badge(ui: &egui::Ui, at: egui::Pos2) {
     let spot = Rect::from_min_size(at, Vec2::splat(16.0));
     theme::paint_icon(ui, Icon::Explicit, spot, 16.0, PALETTE.secondary);
+}
+
+/// One line of words with YouTube's "E" before them, the two together
+/// centred on `middle`.
+pub(super) fn marked_line(
+    ui: &egui::Ui,
+    middle: Pos2,
+    words: std::sync::Arc<egui::Galley>,
+    color: Color32,
+) {
+    let left = middle.x - (20.0 + words.size().x) / 2.0;
+    explicit_badge(ui, pos2(left, middle.y - 8.0));
+    let at = pos2(left + 20.0, middle.y - words.size().y / 2.0);
+    ui.painter().galley(at, words, color);
 }
 
 /// Three still bars, as YouTube Music's equaliser marks the playing song
@@ -1766,7 +1780,7 @@ pub fn card_with_text(app: &App, ui: &mut egui::Ui, card: &Card, size: f32, text
             ..
         }) = &card.play
     {
-        warm_when_resting(app, ui, song);
+        warm_when_resting(app, ui, song, &card.look.kind);
     }
     let lit = ui
         .ctx()
@@ -2245,7 +2259,7 @@ pub fn card_row(app: &App, ui: &mut egui::Ui, style: Row, card: &Card) {
             ..
         }) = &card.play
         {
-            warm_when_resting(app, ui, song);
+            warm_when_resting(app, ui, song, &card.look.kind);
         }
     }
     let art = Rect::from_min_size(
@@ -2275,14 +2289,22 @@ pub fn card_row(app: &App, ui: &mut egui::Ui, style: Row, card: &Card) {
         PALETTE.text,
         space,
     );
+    // An explicit album's or single's "E", as a song's row has it.
+    let badge = if card.look.explicit && space >= 20.0 {
+        let line = font_line(&theme::regular(14.0));
+        explicit_badge(ui, pos2(left, under_top + (line - 16.0) / 2.0));
+        20.0
+    } else {
+        0.0
+    };
     line_at(
         ui,
-        left,
+        left + badge,
         under_top,
         &card.subtitle,
         theme::regular(14.0),
         PALETTE.secondary,
-        space,
+        space - badge,
     );
     theme::context_menu(&response).show(|ui| card_menu(app, ui, card));
     if response.clicked()

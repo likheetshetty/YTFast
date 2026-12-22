@@ -39,6 +39,11 @@ pub struct SongDetails {
     /// Its video for the video mode: itself when it is a video, else its
     /// music video when it has one; with where the song's music is in it.
     pub video: Option<super::VideoPair>,
+    /// The song of a music video, when it is one and YouTube pairs it with
+    /// a song that plays; the video its pair.
+    pub song: Option<super::Track>,
+    /// Marked explicit, on its own row or on its pair's.
+    pub explicit: bool,
     /// What its menu offers that needs YouTube's own tokens (pin, the
     /// library, credits), from its row in the queue.
     pub menu: Option<Box<super::Menu>>,
@@ -48,7 +53,10 @@ pub struct SongDetails {
 /// like buttons by the player, or else from the playing song's row in
 /// the queue.
 pub fn song_details(reply: &Value) -> SongDetails {
+    let (song, explicit) = song_version(reply);
     SongDetails {
+        song,
+        explicit,
         like: like_status(reply),
         lyrics_id: tab(reply, "MUSIC_PAGE_TYPE_TRACK_LYRICS", "MPLYt"),
         related_id: tab(reply, "MUSIC_PAGE_TYPE_TRACK_RELATED", "MPTRt"),
@@ -59,6 +67,29 @@ pub fn song_details(reply: &Value) -> SongDetails {
             .and_then(|playing| playing_row(reply, Some(playing)))
             .and_then(super::menu_of),
     }
+}
+
+/// The song of the video that plays, from its pair in the queue, and
+/// whether either side of the pair is marked explicit.
+fn song_version(reply: &Value) -> (Option<super::Track>, bool) {
+    let Some(playing) = reply
+        .pointer("/currentVideoEndpoint/watchEndpoint/videoId")
+        .and_then(Value::as_str)
+    else {
+        return (None, false);
+    };
+    let own = |row: &Value| row.get("videoId").and_then(Value::as_str) == Some(playing);
+    let row = super::page::panel_rows(reply)
+        .into_iter()
+        .find(|(primary, pair)| own(primary) || super::page::panel_partner(*pair).is_some_and(own));
+    let Some((primary, pair)) = row else {
+        return (None, false);
+    };
+    let explicit = super::explicit_on(primary)
+        || super::page::panel_partner(pair).is_some_and(super::explicit_on);
+    let song = super::page::panel_track(primary, pair, true)
+        .filter(|t| t.kind == super::TrackKind::Song && t.video_id != playing);
+    (song, explicit)
 }
 
 /// The playing song's video: the playing row itself when it is a video,
@@ -391,6 +422,8 @@ mod tests {
                 lyrics_id: Some("MPLYt_lyrics1".into()),
                 related_id: Some("MPTRt_related1".into()),
                 video: None,
+                song: None,
+                explicit: false,
             }
         );
         // Without the player's button: the queue row's menu, whose
@@ -454,6 +487,30 @@ mod tests {
         );
         assert_eq!(video("song2"), None);
         assert_eq!(video("clip3").map(|p| p.video).as_deref(), Some("clip3"));
+        // A video's song, the video its pair; a song needs none, and a
+        // fan's clip has none.
+        let song = |playing: &str| song_details(&pair(playing)).song;
+        let found = song("video1").expect("the video's song");
+        assert_eq!(found.video_id, "song1");
+        assert_eq!(found.kind, crate::read::TrackKind::Song);
+        assert_eq!(found.video(), Some("video1"));
+        assert_eq!(song("song1"), None);
+        assert_eq!(song("clip3"), None);
+        // One that no longer plays is no song to play instead.
+        let mut gone = pair("video1");
+        gone["contents"]["playlistPanelRenderer"]["contents"][0]["playlistPanelVideoWrapperRenderer"]
+            ["primaryRenderer"]["playlistPanelVideoRenderer"]["unplayableText"] =
+            json!({"runs": [{"text": "Unavailable"}]});
+        assert_eq!(song_details(&gone).song, None);
+        // The mark of either side is the song's.
+        assert!(!song_details(&pair("video1")).explicit);
+        let mut marked = pair("video1");
+        marked["contents"]["playlistPanelRenderer"]["contents"][0]["playlistPanelVideoWrapperRenderer"]
+            ["primaryRenderer"]["playlistPanelVideoRenderer"]["badges"] = json!([
+            {"musicInlineBadgeRenderer": {"icon": {"iconType": "MUSIC_EXPLICIT_BADGE"}}}
+        ]);
+        assert!(song_details(&marked).explicit);
+        assert!(song_details(&marked).song.unwrap().explicit());
     }
 
     #[test]

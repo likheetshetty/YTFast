@@ -314,6 +314,55 @@ impl Track {
         matches!(self.kind, TrackKind::MusicVideo | TrackKind::Other(_))
     }
 
+    /// Whether it is an artist's or a label's video, whose song may exist
+    /// too. A fan's upload and a podcast's episode have none.
+    pub fn may_have_song(&self) -> bool {
+        match &self.kind {
+            TrackKind::MusicVideo => true,
+            TrackKind::Other(kind) => kind == "MUSIC_VIDEO_TYPE_OFFICIAL_SOURCE_MUSIC",
+            TrackKind::Song | TrackKind::Unknown => false,
+        }
+    }
+
+    /// Whether it is a podcast's episode.
+    pub fn is_episode(&self) -> bool {
+        matches!(&self.kind, TrackKind::Other(kind) if kind == "MUSIC_VIDEO_TYPE_PODCAST_EPISODE")
+    }
+
+    /// Whether the two are the same song: the same ID, or one the other's
+    /// pair (the song of a music video, [`TrackMore::counterpart`]).
+    pub fn same_song(&self, other: &Self) -> bool {
+        let pair = |t: &Self| t.more.as_ref().and_then(|m| m.counterpart.clone());
+        self.video_id == other.video_id
+            || pair(self).is_some_and(|id| id == other.video_id)
+            || pair(other).is_some_and(|id| id == self.video_id)
+    }
+
+    /// `song` in the place of this row, its music video: the song with the
+    /// row's own place in its playlist, its number and plays, and the
+    /// video as its pair (the video mode's).
+    pub fn as_song(&self, song: &Self) -> Self {
+        let mut song = song.clone();
+        song.set_video_id.clone_from(&self.set_video_id);
+        song.album = song.album.or_else(|| self.album.clone());
+        song.album_id = song.album_id.or_else(|| self.album_id.clone());
+        song.artist_id = song.artist_id.or_else(|| self.artist_id.clone());
+        song.thumbnail = song.thumbnail.or_else(|| self.thumbnail.clone());
+        if song.artists.is_empty() {
+            song.artists.clone_from(&self.artists);
+        }
+        let more = song.more.get_or_insert_default();
+        if more.counterpart.as_deref() != Some(self.video_id.as_str()) {
+            more.counterpart = Some(self.video_id.clone());
+            more.segments = Vec::new();
+        }
+        more.rank = self.rank().map(str::to_string);
+        if let Some(count) = self.count() {
+            more.count = Some(count.to_string());
+        }
+        song
+    }
+
     /// What its menu offers that needs YouTube's own tokens, when its row
     /// said ([`Menu`]).
     pub fn menu(&self) -> Option<&Menu> {
@@ -357,6 +406,25 @@ pub fn tracks(reply: &Value) -> Vec<Track> {
     let mut rows = Vec::new();
     collect(reply, "musicResponsiveListItemRenderer", &mut rows);
     rows.into_iter().filter_map(track).collect()
+}
+
+/// The songs of an album whose rows are music videos: each such row's ID,
+/// and the same row's song in `list`, the album's own playlist
+/// (`OLAK5uy_...`). YouTube gives both the same row ID (`set_video_id`),
+/// so nothing is guessed; a row with no song there is left out.
+pub fn album_songs(rows: &[Track], list: &[Track]) -> Vec<(String, Track)> {
+    rows.iter()
+        .filter(|row| row.is_video())
+        .filter_map(|row| {
+            let place = row.set_video_id.as_deref()?;
+            let song = list.iter().find(|song| {
+                song.set_video_id.as_deref() == Some(place)
+                    && song.kind == TrackKind::Song
+                    && song.playable
+            })?;
+            Some((row.video_id.clone(), row.as_song(song)))
+        })
+        .collect()
 }
 
 /// How YouTube marks a row it no longer offers (ytmusicapi reads it as
@@ -651,8 +719,11 @@ fn is_explicit(badges: &Value) -> bool {
     })
 }
 
+/// Whether a row, a card or a header has YouTube's explicit "E": a list's
+/// and Up next's rows in `badges`, a card in `subtitleBadges`, an album's
+/// header in `subtitleBadge`.
 fn explicit_on(row: &Value) -> bool {
-    ["badges", "subtitleBadges"]
+    ["badges", "subtitleBadges", "subtitleBadge"]
         .iter()
         .any(|key| row.get(*key).is_some_and(is_explicit))
 }

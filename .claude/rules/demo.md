@@ -14,6 +14,11 @@ paths:
   (`demo-window.ron` in the cache folder). Its window closed, it runs on
   as YTFast does (its icon says "YTFast demo"): `ytfast --demo --quit` ends
   it.
+- Its music videos, for "Songs instead of music videos": the album
+  Skylines names its songs by their videos (`demo::official_video`; the
+  songs come 0.3 s after its page, `Event::AlbumSongs`), and the playlist
+  Late night holds a music video, a fan's video and one with no song
+  (`demo::video_alone`).
 - The check can be exercised in a cloud session up to the sign-in step with
   a fake Firefox profile (a `cookies.sqlite` with made-up YouTube cookies).
 - The app can be seen in a cloud session in demo mode: run it under a

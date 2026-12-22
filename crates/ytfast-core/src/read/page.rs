@@ -240,6 +240,9 @@ pub struct CardLook {
     /// `DISPLAY_STYLE_PERSISTENT`: a song's or a video's card); else it
     /// shows at the bottom right, under the pointer (an album's).
     pub play_centered: bool,
+    /// What kind of video a card of one song plays (a song, a music
+    /// video...), as its link says.
+    pub kind: TrackKind,
 }
 
 impl Card {
@@ -284,6 +287,7 @@ impl Card {
             artists,
             album,
             duration_seconds,
+            kind: self.look.kind.clone(),
             thumbnail: self.thumbnail.clone(),
             artist_id: menu.and_then(|m| m.artist.clone()),
             album_id: menu.and_then(|m| m.album.clone()),
@@ -396,6 +400,9 @@ pub struct Header {
     pub thumbnail: Option<Thumb>,
     /// Artists are drawn round.
     pub round: bool,
+    /// An album marked explicit (YouTube's "E" before its subtitle). Its
+    /// songs are marked each on its own.
+    pub explicit: bool,
     /// An artist's channel (`UC...`), for Subscribe.
     pub channel_id: Option<String>,
     /// Whether the account is subscribed to this artist.
@@ -847,7 +854,10 @@ fn any_item(row: &Value) -> Option<Item> {
                 .get("secondTitle")
                 .and_then(text)
                 .filter(|p| !p.trim().is_empty()),
-            look: CardLook::default(),
+            look: CardLook {
+                kind: watch_kind([Some(episode)]),
+                ..CardLook::default()
+            },
             menu: super::menu_of(episode),
         }));
     }
@@ -903,6 +913,19 @@ fn play_centered(overlay: &Value) -> bool {
     )
 }
 
+/// What kind of video a link or a play button under `nodes` plays, by the
+/// first that says.
+fn watch_kind<'a>(nodes: impl IntoIterator<Item = Option<&'a Value>>) -> TrackKind {
+    TrackKind::from_music_video_type(
+        nodes
+            .into_iter()
+            .flatten()
+            .find_map(|node| find_key(node, "watchEndpointMusicConfig"))
+            .and_then(|c| c.get("musicVideoType"))
+            .and_then(Value::as_str),
+    )
+}
+
 fn is_round(node: &Value) -> bool {
     find_key(node, "thumbnailCrop").and_then(Value::as_str) == Some("MUSIC_THUMBNAIL_CROP_CIRCLE")
 }
@@ -924,6 +947,7 @@ fn two_row_card(row: &Value) -> Option<Card> {
             explicit: super::explicit_on(row),
             pinned: row.get("subtitleBadges").is_some_and(super::is_pinned),
             play_centered: row.get("thumbnailOverlay").is_some_and(play_centered),
+            kind: watch_kind([row.get("navigationEndpoint"), row.get("thumbnailOverlay")]),
             ..CardLook::default()
         },
         menu: super::menu_of(row),
@@ -954,7 +978,10 @@ fn list_row_card(row: &Value) -> Option<Card> {
             .and_then(Target::from_endpoint),
         play: row.get("overlay").and_then(play_button),
         podcast: None,
-        look: CardLook::default(),
+        look: CardLook {
+            explicit: super::explicit_on(row),
+            ..CardLook::default()
+        },
         menu: super::menu_of(row),
     })
 }
@@ -982,14 +1009,7 @@ fn top_result(shelf: &Value) -> Option<Item> {
             }
         }
         // Whether it is a song or a music video, as its link says.
-        let kind = TrackKind::from_music_video_type(
-            [title_link, shelf.get("onTap")]
-                .into_iter()
-                .flatten()
-                .find_map(|link| find_key(link, "watchEndpointMusicConfig"))
-                .and_then(|c| c.get("musicVideoType"))
-                .and_then(Value::as_str),
-        );
+        let kind = watch_kind([title_link, shelf.get("onTap")]);
         let explicit = super::explicit_on(shelf);
         let menu = super::menu_of(shelf);
         return Some(Item::Track(Track {
@@ -1023,7 +1043,11 @@ fn top_result(shelf: &Value) -> Option<Item> {
         open,
         play: play_button(shelf),
         podcast: None,
-        look: CardLook::default(),
+        look: CardLook {
+            // The card's own mark, not one of the songs' in it.
+            explicit: super::explicit_on(shelf),
+            ..CardLook::default()
+        },
         menu: super::menu_of(shelf),
     }))
 }
@@ -1081,6 +1105,7 @@ fn header(key: &str, h: &Value, reply: &Value) -> Header {
             .unwrap_or_default(),
         thumbnail: h.get("thumbnail").and_then(Thumb::best),
         round: key == "musicImmersiveHeaderRenderer",
+        explicit: super::explicit_on(h),
         ..Header::default()
     };
     // The round play button, and an artist's Shuffle and Mix buttons.
@@ -1300,12 +1325,14 @@ pub fn queue_continuation(reply: &Value) -> Option<String> {
 }
 
 /// The songs of an Up next or radio list (the `next` reply, or a reply
-/// with more of it), each as YouTube gives it, with its pair (its music
-/// video, or its song). Unplayable rows are left out.
-pub fn up_next(reply: &Value) -> Vec<Track> {
+/// with more of it), with their pairs (a song's music video). With
+/// `songs_first` a music video YouTube pairs with its song is the song, the
+/// video its pair; else each row is as YouTube gives it. Unplayable rows
+/// are left out.
+pub fn up_next(reply: &Value, songs_first: bool) -> Vec<Track> {
     panel_rows(reply)
         .into_iter()
-        .filter_map(|(primary, pair)| panel_track(primary, pair, false))
+        .filter_map(|(primary, pair)| panel_track(primary, pair, songs_first))
         .collect()
 }
 
@@ -1323,7 +1350,7 @@ pub fn radio_songs(reply: &Value) -> Vec<Track> {
 /// The rows of an Up next list: each row as YouTube gives it (its
 /// "primary"), and its pair's entry (`counterpart`: the same song's other
 /// version, and where the song's music is in the video).
-fn panel_rows(reply: &Value) -> Vec<(&Value, Option<&Value>)> {
+pub(super) fn panel_rows(reply: &Value) -> Vec<(&Value, Option<&Value>)> {
     queue_panels(reply)
         .into_iter()
         .filter_map(|p| p.get("contents").and_then(Value::as_array))
@@ -1342,26 +1369,33 @@ fn panel_rows(reply: &Value) -> Vec<(&Value, Option<&Value>)> {
         .collect()
 }
 
+/// The other row of an Up next row's pair.
+pub(super) fn panel_partner(pair: Option<&Value>) -> Option<&Value> {
+    pair?.pointer("/counterpartRenderer/playlistPanelVideoRenderer")
+}
+
 /// What kind of row an Up next row is (song, music video...).
 fn panel_kind(video: &Value) -> TrackKind {
-    TrackKind::from_music_video_type(
-        find_key(video, "watchEndpointMusicConfig")
-            .and_then(|c| c.get("musicVideoType"))
-            .and_then(Value::as_str),
-    )
+    watch_kind([Some(video)])
 }
 
 /// One row of Up next: as YouTube gives it, or, `as_song`, the song of a
 /// music video whose pair is its song.
-fn panel_track(primary: &Value, pair: Option<&Value>, as_song: bool) -> Option<Track> {
-    let other = pair.and_then(|p| p.pointer("/counterpartRenderer/playlistPanelVideoRenderer"));
+pub(super) fn panel_track(primary: &Value, pair: Option<&Value>, as_song: bool) -> Option<Track> {
+    let other = panel_partner(pair);
     let primary_kind = panel_kind(primary);
     let primary_is_song = !matches!(primary_kind, TrackKind::MusicVideo | TrackKind::Other(_));
     // Where the song's music is in the video, read by which one YouTube
     // gave first.
     let segments = pair.map_or_else(Vec::new, |p| super::pair_segments(p, primary_is_song));
     let (video, partner, kind) = match other {
-        Some(other) if as_song && !primary_is_song && panel_kind(other) == TrackKind::Song => {
+        // (A song that does not play here is no better than its video.)
+        Some(other)
+            if as_song
+                && !primary_is_song
+                && panel_kind(other) == TrackKind::Song
+                && other.get("unplayableText").is_none() =>
+        {
             (other, Some(primary), TrackKind::Song)
         }
         _ => (primary, other, primary_kind),
@@ -1386,7 +1420,10 @@ fn panel_track(primary: &Value, pair: Option<&Value>, as_song: bool) -> Option<T
         .and_then(Value::as_str)
         .map(str::to_string);
     let menu = super::menu_of(video);
-    let explicit = super::explicit_on(video);
+    // YouTube marks no music video: one whose song is marked is as explicit.
+    let explicit = super::explicit_on(video)
+        || (matches!(kind, TrackKind::MusicVideo | TrackKind::Other(_))
+            && partner.is_some_and(|p| panel_kind(p) == TrackKind::Song && super::explicit_on(p)));
     Some(Track {
         video_id: video.get("videoId")?.as_str()?.to_string(),
         set_video_id: primary
@@ -1745,6 +1782,7 @@ mod tests {
         let page = page(&fixture("album.json"));
         let header = page.header.clone().expect("a header");
         assert_eq!(header.title, "17");
+        assert!(header.explicit, "marked in its header's subtitleBadge");
         assert_eq!(header.subtitle, "Album • 2017");
         assert_eq!(header.detail, "11 songs • 22 minutes");
         assert_eq!(header.owner, "XXXTENTACION");
@@ -2066,8 +2104,179 @@ mod tests {
                 length_ms: 169_615
             }]
         );
-        let shown: Vec<String> = up_next(&reply).into_iter().map(|t| t.video_id).collect();
-        assert_eq!(shown, ["video2", "fan3", "video4", "song5"]);
+        // Up next keeps the videos without a song; with songs first off,
+        // every row is as YouTube gives it.
+        let shown = |songs_first: bool, reply: &Value| -> Vec<String> {
+            up_next(reply, songs_first)
+                .into_iter()
+                .map(|t| t.video_id)
+                .collect()
+        };
+        assert_eq!(shown(true, &reply), ["song2", "fan3", "video4", "song5"]);
+        assert_eq!(shown(false, &reply), ["video2", "fan3", "video4", "song5"]);
+        // A song that does not play here: its video stays.
+        let mut gone = reply.clone();
+        gone["contents"]["playlistPanelRenderer"]["contents"][0]["playlistPanelVideoWrapperRenderer"]
+            ["counterpart"][0]["counterpartRenderer"]["playlistPanelVideoRenderer"]["unplayableText"] =
+            serde_json::json!({"runs": [{"text": "Unavailable"}]});
+        assert_eq!(shown(true, &gone), ["video2", "fan3", "video4", "song5"]);
+    }
+
+    /// YouTube marks no music video explicit: one paired with a marked song
+    /// is as explicit. The song keeps its own mark, or none.
+    #[test]
+    fn a_video_is_as_explicit_as_its_song() {
+        let row = |id: &str, kind: &str, marked: bool| {
+            let mut row = serde_json::json!({
+                "videoId": id,
+                "title": {"runs": [{"text": id}]},
+                "navigationEndpoint": {"watchEndpoint": {
+                    "watchEndpointMusicSupportedConfigs": {
+                        "watchEndpointMusicConfig": {"musicVideoType": kind}
+                    }
+                }}
+            });
+            if marked {
+                row["badges"] = serde_json::json!([{"musicInlineBadgeRenderer":
+                    {"icon": {"iconType": "MUSIC_EXPLICIT_BADGE"}}}]);
+            }
+            row
+        };
+        let (omv, atv) = ("MUSIC_VIDEO_TYPE_OMV", "MUSIC_VIDEO_TYPE_ATV");
+        let first = |primary: Value, other: Value| {
+            let reply = serde_json::json!({"playlistPanelRenderer": {"contents": [
+                {"playlistPanelVideoWrapperRenderer": {
+                    "primaryRenderer": {"playlistPanelVideoRenderer": primary},
+                    "counterpart": [{"counterpartRenderer": {"playlistPanelVideoRenderer": other}}]
+                }}
+            ]}});
+            up_next(&reply, false)[0].explicit()
+        };
+        assert!(first(row("v", omv, false), row("s", atv, true)));
+        assert!(!first(row("v", omv, false), row("s", atv, false)));
+        assert!(!first(row("s", atv, false), row("v", omv, true)));
+    }
+
+    /// Search's rows, signed out (December 2026): a marked song, its clean
+    /// edition's row and a music video without a mark, and a marked single
+    /// (a card, whose mark was lost until 1.20).
+    #[test]
+    fn searchs_rows_say_which_are_explicit() {
+        let found = page(&fixture("search_explicit.json"));
+        let tracks = found.tracks();
+        let explicit = |id: &str| {
+            tracks
+                .iter()
+                .find(|t| t.video_id == id)
+                .unwrap_or_else(|| panic!("{id}"))
+                .explicit()
+        };
+        assert!(explicit("phLb_SoPBlA"));
+        assert!(!explicit("2l5utgkg4Rs"), "a clean edition is not marked");
+        assert!(!explicit("H58vbez_m4E"));
+        let single = found
+            .sections
+            .iter()
+            .flat_map(|s| &s.items)
+            .find_map(|item| match item {
+                Item::Card(card) => Some(card),
+                Item::Track(_) => None,
+            })
+            .expect("the single");
+        assert!(single.look.explicit);
+    }
+
+    /// A top result that opens an album has the album's own mark, never
+    /// one of the songs' beside it.
+    #[test]
+    fn an_album_as_the_top_result_has_its_own_mark() {
+        let badge = serde_json::json!([{"musicInlineBadgeRenderer":
+            {"icon": {"iconType": "MUSIC_EXPLICIT_BADGE"}}}]);
+        let shelf = |own: bool| {
+            let mut shelf = serde_json::json!({
+                "title": {"runs": [{"text": "Album", "navigationEndpoint":
+                    {"browseEndpoint": {"browseId": "MPREb_x"}}}]},
+                "subtitle": {"runs": [{"text": "Album"}]},
+                "contents": [{"musicResponsiveListItemRenderer": {
+                    "playlistItemData": {"videoId": "song1"},
+                    "badges": badge
+                }}]
+            });
+            if own {
+                shelf["subtitleBadges"] = badge.clone();
+            }
+            shelf
+        };
+        let marked = |shelf: &Value| match top_result(shelf) {
+            Some(Item::Card(card)) => card.look.explicit,
+            _ => panic!("a card"),
+        };
+        assert!(marked(&shelf(true)));
+        assert!(!marked(&shelf(false)));
+    }
+
+    /// An album whose page names music videos, and the same album's own
+    /// playlist, which names its songs in the same places (both signed
+    /// out, December 2026).
+    #[test]
+    fn an_albums_playlist_names_its_songs() {
+        let mut album = page(&fixture("album_of_videos.json"));
+        album.fill_album_songs("MPREb_album");
+        let header = album.header.clone().unwrap();
+        assert!(
+            header
+                .library_id
+                .as_deref()
+                .is_some_and(|id| id.starts_with("OLAK5uy_"))
+        );
+        let rows = album.tracks();
+        assert_eq!(rows.len(), 10);
+        assert!(rows.iter().all(|t| t.kind == TrackKind::MusicVideo));
+        let list = crate::read::tracks(&fixture("album_playlist_of_songs.json"));
+        let songs = crate::read::album_songs(&rows, &list);
+        assert_eq!(songs.len(), 10);
+        let (video, song) = &songs[0];
+        assert_eq!(
+            (video.as_str(), song.video_id.as_str()),
+            ("dQw4w9WgXcQ", "lYBUbBu4W08")
+        );
+        assert_eq!(song.kind, TrackKind::Song);
+        assert_eq!(song.artists, "Rick Astley");
+        assert_eq!(song.set_video_id, rows[0].set_video_id);
+        assert_eq!(song.video(), Some("dQw4w9WgXcQ"), "its video is its pair");
+        assert_eq!(song.count(), rows[0].count(), "the row keeps its plays");
+        // A list without the row, or whose song does not play: left out.
+        assert!(crate::read::album_songs(&rows, &rows).is_empty());
+        assert!(crate::read::album_songs(&rows[..1], &list[1..]).is_empty());
+        // An album of songs has nothing to ask.
+        assert!(crate::read::album_songs(&list, &list).is_empty());
+    }
+
+    /// A card of one song says what it plays: Explore's "New music videos"
+    /// are music videos, an episode an episode.
+    #[test]
+    fn a_card_says_what_kind_it_plays() {
+        let explore = page(&fixture("explore.json"));
+        let kinds = |section: usize| -> Vec<TrackKind> {
+            explore.sections[section]
+                .items
+                .iter()
+                .filter_map(|item| match item {
+                    Item::Card(card) => Some(card.song()?.kind),
+                    Item::Track(_) => None,
+                })
+                .collect()
+        };
+        assert_eq!(explore.sections[5].title, "New music videos");
+        assert!(!kinds(5).is_empty());
+        assert!(kinds(5).iter().all(|k| *k == TrackKind::MusicVideo));
+        let episodes = kinds(3);
+        assert!(!episodes.is_empty());
+        assert!(
+            episodes
+                .iter()
+                .all(|k| *k == TrackKind::Other("MUSIC_VIDEO_TYPE_PODCAST_EPISODE".into()))
+        );
     }
 
     #[test]
@@ -2075,7 +2284,7 @@ mod tests {
         let reply = fixture("next_synthetic.json");
         // What they play from, as Up next names it.
         assert_eq!(queue_title(&reply).as_deref(), Some("Pop Mix"));
-        let tracks = up_next(&reply);
+        let tracks = up_next(&reply, true);
         let ids: Vec<&str> = tracks.iter().map(|t| t.video_id.as_str()).collect();
         // The video counterpart and the unplayable row are left out.
         assert_eq!(ids, ["nextSong001", "nextSong002"]);
@@ -2127,14 +2336,17 @@ mod tests {
                 }
             }}}}}]}
         }}}});
-        assert_eq!(up_next(&first).len(), 2);
+        assert_eq!(up_next(&first, true).len(), 2);
         assert_eq!(queue_continuation(&first).as_deref(), Some("BATCH2"));
         // The reply with more: its songs, and (a radio's) next token.
         let more = serde_json::json!({"continuationContents": {"playlistPanelContinuation": {
             "contents": [row("queueSong03")],
             "continuations": [{"nextRadioContinuationData": {"continuation": "BATCH3"}}]
         }}});
-        let ids: Vec<String> = up_next(&more).into_iter().map(|t| t.video_id).collect();
+        let ids: Vec<String> = up_next(&more, true)
+            .into_iter()
+            .map(|t| t.video_id)
+            .collect();
         assert_eq!(ids, ["queueSong03"]);
         assert_eq!(queue_continuation(&more).as_deref(), Some("BATCH3"));
         // The last: no token.
@@ -2496,7 +2708,7 @@ mod tests {
                 {"text": "2020"}
             ]}
         }}]}});
-        let tracks = up_next(&next);
+        let tracks = up_next(&next, true);
         assert_eq!(tracks[0].artists, "Artist One & Artist Two");
         assert_eq!(tracks[0].artist_id.as_deref(), Some("UCartist0001"));
         assert_eq!(tracks[0].album_id.as_deref(), Some("MPREb_album0001"));
@@ -2522,7 +2734,7 @@ mod tests {
             row("likedSong01", true),
             row("otherSong01", false)
         ]}});
-        let likes: Vec<_> = up_next(&next).into_iter().map(|t| t.like).collect();
+        let likes: Vec<_> = up_next(&next, true).into_iter().map(|t| t.like).collect();
         use crate::read::Rating;
         assert_eq!(likes, [Some(Rating::Like), Some(Rating::Indifferent)]);
     }

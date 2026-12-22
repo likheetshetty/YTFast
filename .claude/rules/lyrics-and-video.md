@@ -51,7 +51,8 @@ paths:
   plays as a song and turns it off (`App::play_tracks`). Switched while
   paused, the other version waits at the same moment, paused
   (`Playback::start_paused`, `Command::Play { paused }`). A song's video
-  is itself for a video, else its pair from Up next
+  is itself for a video (one that has no song, or with "Songs instead of
+  music videos" off), else its pair from Up next
   (`TrackMore::counterpart`) or from its details (`SongDetails::video`);
   one not known yet waits for its details before it starts
   (`App::song_video`), and the next song is got ready ahead as its

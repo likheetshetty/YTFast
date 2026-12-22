@@ -18,6 +18,33 @@ paths:
   would put a new queue in their place asks first ("Replace your
   queue?", `asks_first` in `app.rs`; Cancel or Esc keeps them). A new
   way to start playing belongs in `asks_first` too.
+- **The queue holds songs, their videos are their pairs** (Settings,
+  "Songs instead of music videos", `Settings::songs_first`, on by
+  default). Where YouTube pairs a music video with its song, the entry is
+  the song and the video its `TrackMore::counterpart`, for the Song and
+  Video switch. Up next's rows come so from the reader
+  (`read::up_next`; the backend knows the setting by
+  `Request::SongsFirst`). Songs from anywhere else (a page, a card) go
+  into the queue through `App::as_songs`; a video whose song is not
+  known yet (`App::song_unknown`) is asked for it just before it plays
+  or is got ready (`App::version_of` is `None` meanwhile,
+  `Request::SongOf`, `App::song_of`), and `App::start_from` puts the
+  song in its place. The one playing is never changed under the
+  listener. A fan's upload, an episode and a kind not known play as they
+  are. A new way to put songs in the queue passes them through
+  `App::as_songs`. Pages keep YouTube's rows (a playlist is edited by
+  them), but an album's, whose own playlist names its songs
+  (`Event::AlbumSongs`); a row's "playing" mark is `App::plays_row`.
+- **A radio is asked from a song** (`App::radio_seed`): a music video's
+  radio is all videos (49 of 50, measured signed out, 23 December 2026).
+  While the song of the queue's last video is not known, the radio waits
+  for it (`App::radio_waits`). What YouTube fills by itself (a radio, a
+  mix, an artist's Shuffle: `filled_by_youtube`) keeps its songs only
+  (`youtube_picks`); lists the listener opened keep what they hold.
+- **The explicit mark is asked of the app** (`App::explicit`), not of the
+  row alone (`Track::explicit`): any answer that marked the song, by its
+  ID, or its paired video, counts. Never mark by title, nor an album's
+  songs from its header: a clean edition has the same names.
 - **Every page loading is numbered** (`Request::Page { load }`). An
   answer or `Event::MoreRows` for an older loading is dropped, and the
   backend stops following an older loading's batches.

@@ -1011,6 +1011,23 @@ pub struct App {
     pub video: Option<VideoShow>,
     /// Songs' videos as their details said ([`Event::SongVideo`]).
     song_videos: HashMap<String, Option<VideoPair>>,
+    /// The songs of music videos, by the video's ID, as Up next, an album's
+    /// playlist or the video's details said ([`Event::SongOf`]); `None` for
+    /// one that has none. With songs first on, the song takes the video's
+    /// place in the queue ([`App::song_for`]).
+    songs_of: HashMap<String, Option<Track>>,
+    /// Videos whose song is being asked for.
+    songs_asked: HashSet<String>,
+    /// Videos that play as themselves the next time they play: their song
+    /// could not be asked for, or its place for a moment left off in the
+    /// video is not known.
+    play_as_video: HashSet<String>,
+    /// A radio waits to hear the song of the video it is to be asked from.
+    radio_waits: Option<RadioWait>,
+    /// Songs known to be explicit, from every answer so far, for the rows
+    /// that do not say (a music video's, your stats'); see
+    /// [`App::explicit`].
+    explicit: HashSet<String>,
     /// The player page drew the video this frame; otherwise its decoding
     /// rests.
     pub video_drawn: std::cell::Cell<bool>,
@@ -1133,6 +1150,50 @@ pub struct App {
     /// When "g" was pressed (egui's clock): the next key goes to a page
     /// (h Home, e Explore, l Library, "," Settings), as YouTube Music's.
     go_to: Option<f64>,
+}
+
+/// A radio not asked for yet, because the song of the video it is asked
+/// from is not known ([`App::ask_for_radio`]).
+struct RadioWait {
+    /// The queue it is for, and the video.
+    queue: u64,
+    video_id: String,
+    /// The queue's own playlist has played to its end, and the radio
+    /// follows it.
+    after_list: bool,
+}
+
+/// What a radio is asked from ([`App::radio_seed`]).
+enum Seed {
+    /// The song with this ID.
+    From(String),
+    /// The song of this music video, once it is known.
+    Asking(String),
+}
+
+/// The songs of a list YouTube filled (a radio), without its videos: fans'
+/// uploads, videos that have no song, podcasts' episodes. A list with fewer
+/// than [`ENOUGH_SONGS`] keeps the artists' own videos too, which may each
+/// turn out to have a song. A row whose kind is not known stays.
+fn youtube_picks(mut tracks: Vec<Track>) -> Vec<Track> {
+    let songs = tracks.iter().filter(|t| !t.is_video()).count();
+    let few = songs < ENOUGH_SONGS;
+    tracks.retain(|t| !t.is_video() || (few && t.may_have_song()));
+    tracks
+}
+
+/// See [`youtube_picks`].
+const ENOUGH_SONGS: usize = 10;
+
+/// The most songs kept as known to be explicit ([`App::explicit`]): more
+/// than a long list has, in well under a megabyte or two.
+const MAX_EXPLICIT: usize = 20_000;
+
+/// Whether YouTube fills the list `playlist_id` by itself (a song's radio,
+/// a mix, an artist's Shuffle): not a playlist somebody made, YouTube's
+/// own (`RDCLAK...`) among them.
+fn filled_by_youtube(playlist_id: Option<&str>) -> bool {
+    playlist_id.is_none_or(|id| id.starts_with("RD") && !id.starts_with("RDCLAK"))
 }
 
 /// The song row under the pointer, and since when.
@@ -1476,6 +1537,7 @@ impl App {
         audio.send(Command::Volume(settings.volume));
         audio.send(Command::Crossfade(f64::from(settings.crossfade)));
         audio.send(Command::Equalizer(settings.equalizer));
+        backend.send(Request::SongsFirst(settings.songs_first));
 
         let remembered = settings.browser.as_deref().and_then(Browser::parse);
         let auth = match (demo, remembered) {
@@ -1584,6 +1646,11 @@ impl App {
             video_mode: false,
             video: None,
             song_videos: HashMap::new(),
+            songs_of: HashMap::new(),
+            songs_asked: HashSet::new(),
+            play_as_video: HashSet::new(),
+            radio_waits: None,
+            explicit: HashSet::new(),
             video_drawn: std::cell::Cell::new(false),
             fullscreen: false,
             fullscreen_wanted: None,
@@ -1857,7 +1924,15 @@ impl App {
             return;
         };
         let track = &entry.track;
-        let next = self.queue.peek_next().map(|next| &next.track);
+        // A music video about to give way to its song: the song's own.
+        if self.playback.state == PlayState::Preparing && self.version_of(track).is_none() {
+            return;
+        }
+        let next = self
+            .queue
+            .peek_next()
+            .map(|next| &next.track)
+            .filter(|next| !self.song_unknown(next));
         let lyrics_shown = self.np_tab == NpTab::Lyrics;
         let mut wanted = Vec::new();
         if !self.lyrics.contains_key(&track.video_id) {
@@ -1961,8 +2036,24 @@ impl App {
     }
 
     /// Finds a song's audio ahead of time, so it starts at once if played
-    /// (it was pointed at, or is the top search result). Once per song.
-    pub fn warm(&self, video_id: &str) {
+    /// (it was pointed at, or is the top search result). Once per song. A
+    /// music video that gives way to its song is not what plays: the song
+    /// is found when it is known, else nothing is asked.
+    pub fn warm(&self, video_id: &str, kind: &TrackKind) {
+        let track = Track {
+            video_id: video_id.to_string(),
+            kind: kind.clone(),
+            ..Track::default()
+        };
+        if self.settings.songs_first
+            && !self.songs_of.contains_key(video_id)
+            && track.may_have_song()
+        {
+            return;
+        }
+        let video_id = self
+            .song_for(&track)
+            .map_or(video_id, |song| song.video_id.as_str());
         let mut warmed = self.warmed.borrow_mut();
         if warmed.len() > 300 {
             warmed.clear();
@@ -2028,9 +2119,16 @@ impl App {
         let to = (current + LEFT_OFF_AFTER + 1).min(entries.len());
         // Each with what the account thinks of it now (this run's choices
         // too), so it shows the same next time.
-        let kept = |entry: &Entry| Track {
-            like: self.known_like(&entry.track).map(crate::backend::rating),
-            ..entry.track.clone()
+        let kept = |entry: &Entry| {
+            let mut track = Track {
+                like: self.known_like(&entry.track).map(crate::backend::rating),
+                ..entry.track.clone()
+            };
+            // The mark other answers brought, too.
+            if self.explicit(&track) && !track.explicit() {
+                track.more.get_or_insert_default().explicit = true;
+            }
+            track
         };
         Some(LeftOff {
             tracks: entries[from..to].iter().map(kept).collect(),
@@ -2230,6 +2328,7 @@ impl App {
             for word in words(&event) {
                 self.script_fonts.want_for(word);
             }
+            self.learn_explicit(&event);
             match event {
                 Event::Progress(line) => {
                     if let Auth::Working { progress, .. } = &mut self.auth {
@@ -2293,7 +2392,7 @@ impl App {
                     if let (Route::Search(_), Ok(page)) = (&route, &result)
                         && let Some(top) = page.tracks().first()
                     {
-                        self.warm(&top.video_id);
+                        self.warm(&top.video_id, &top.kind);
                     }
                     let loaded = match result {
                         Ok(mut page) => {
@@ -2577,6 +2676,7 @@ impl App {
                     if route.playlist().is_some() && route.playlist() == self.queue.source {
                         let playable: Vec<Track> =
                             tracks.iter().filter(|t| t.playable).cloned().collect();
+                        let playable = self.as_songs(playable);
                         let added = if self.settings.shuffle || self.queue.shuffled() {
                             self.queue.insert_shuffled(playable)
                         } else {
@@ -2594,6 +2694,9 @@ impl App {
                     }
                 }
                 Event::SongVideo(song, found) => self.song_video(song, found),
+                Event::SongOf(video, found) => self.song_of(video, found),
+                Event::AlbumSongs { route, load, songs } => self.album_songs(&route, load, songs),
+                Event::Explicit(video_id) => self.note_explicit(&video_id),
                 Event::Video { entry, result } => {
                     let Some(show) = self
                         .video
@@ -2885,11 +2988,14 @@ impl App {
             return;
         };
         // The video mode was turned on or off while it got ready, or its
-        // video became known: the version now wanted instead. (One still
-        // unknown takes what is ready; it changes once known.)
-        if let Some(wanted) = self.version_of(&current.track)
-            && self.playback.version.as_ref() != Some(&wanted)
-        {
+        // video or its song became known: the version now wanted instead.
+        // (In the video mode, one still unknown takes what is ready; it
+        // changes once known. Out of it, a music video waits for its song.)
+        let changed = match self.version_of(&current.track) {
+            Some(wanted) => self.playback.version.as_ref() != Some(&wanted),
+            None => !self.video_mode,
+        };
+        if changed {
             let (from, paused) = (self.playback.start_at, self.playback.start_paused);
             self.start_from(current, from);
             self.playback.start_paused = paused;
@@ -2909,6 +3015,8 @@ impl App {
     /// reported, the next song made ready.
     fn began(&mut self, current: Entry, ready: crate::backend::Ready, play: bool) {
         let own = self.playback.version.as_deref() == Some(current.track.video_id.as_str());
+        // A video played as itself did so this once.
+        self.play_as_video.remove(&current.track.video_id);
         // The player's answer names the song, for one started by its ID
         // alone (its cover comes with Up next).
         let info = &ready.info;
@@ -3009,7 +3117,7 @@ impl App {
             .playback
             .ahead
             .as_ref()
-            .is_some_and(|a| a.entry == entry);
+            .is_some_and(|a| a.entry == entry && a.version == video_id);
         if given || !self.may_follow_on(entry) {
             return;
         }
@@ -3064,17 +3172,20 @@ impl App {
 
     /// The song given to the player to follow is let go once it no longer
     /// comes next (the queue changed, one song repeats, the video mode is
-    /// on), and given again when the crossfade it should have changed.
+    /// on) or was given as another version (a music video whose song took
+    /// its place), and given again when the crossfade it should have
+    /// changed.
     fn keep_ahead(&mut self) {
         let Some(ahead) = &self.playback.ahead else {
             return;
         };
-        if !self.may_follow_on(ahead.entry) {
+        let next = self
+            .queue
+            .peek_next()
+            .filter(|next| self.version_of(&next.track).as_ref() == Some(&ahead.version));
+        let Some(next) = next.filter(|_| self.may_follow_on(ahead.entry)) else {
             self.audio.send(Command::Unqueue);
             self.playback.ahead = None;
-            return;
-        }
-        let Some(next) = self.queue.peek_next() else {
             return;
         };
         let fade = self.fade_into(next);
@@ -3189,6 +3300,7 @@ impl App {
                 }
                 // Up next lists the song playing too, in full: a song
                 // started by its ID alone gets its name and cover here.
+                self.learn_pairs(&tracks);
                 for track in &tracks {
                     self.fill_in(track);
                 }
@@ -3204,16 +3316,47 @@ impl App {
                 return;
             }
         };
+        let came = tracks.len();
+        let mut tracks = tracks;
+        if self.settings.songs_first {
+            if filled_by_youtube(playlist_id.as_deref()) {
+                let episode = self
+                    .queue
+                    .entries()
+                    .iter()
+                    .any(|e| e.track.video_id == video_id && e.track.is_episode());
+                if !episode && !self.video_mode {
+                    tracks = youtube_picks(tracks);
+                }
+            } else if playlist_id == self.queue.source {
+                // The playlist's own rows, from its first: those queued are
+                // known by their places in it too, whatever version of the
+                // song each names.
+                tracks.retain(|t| {
+                    t.set_video_id
+                        .as_deref()
+                        .is_none_or(|row| !self.queue.holds_row(row))
+                });
+            }
+        }
+        let left_out = tracks.len() < came;
+        let tracks = self.as_songs(tracks);
         if self.queue.append(tracks) > 0 {
             self.queue_grew();
         } else if playlist_id.is_some() && self.settings.autoplay {
             // The playlist or album has played to its end: carry on with
             // songs like its last one, as autoplay does.
-            self.backend.send(Request::UpNext {
-                video_id,
-                playlist_id: None,
-                queue,
-            });
+            if self.settings.songs_first {
+                self.ask_for_radio(true);
+            } else {
+                self.backend.send(Request::UpNext {
+                    video_id,
+                    playlist_id: None,
+                    queue,
+                });
+            }
+        } else if left_out && self.playback.state == PlayState::WaitingForMore {
+            self.notify("Could not get more songs to play.");
         }
     }
 
@@ -3222,8 +3365,13 @@ impl App {
     /// Music's `queueUpdateCommand`).
     fn tune_radio(&mut self, playlist_id: &str) {
         let generation = self.queue.generation();
-        let Some(video_id) = self.queue.current().map(|e| e.track.video_id.clone()) else {
+        let Some(current) = self.queue.current() else {
             return;
+        };
+        // From the song, not its music video, whose radio is all videos.
+        let video_id = match self.radio_seed(self.queue.current_index()) {
+            Seed::From(id) => id,
+            Seed::Asking(_) => current.track.video_id.clone(),
         };
         let Some((_, chips)) = self
             .radio_chips
@@ -3268,9 +3416,16 @@ impl App {
         }
         match result {
             Ok(tracks) if !tracks.is_empty() => {
+                self.learn_pairs(&tracks);
                 for track in &tracks {
                     self.fill_in(track);
                 }
+                let tracks = if self.settings.songs_first && !self.video_mode {
+                    youtube_picks(tracks)
+                } else {
+                    tracks
+                };
+                let tracks = self.as_songs(tracks);
                 self.queue.take_coming(|_| true);
                 self.queue.source = Some(playlist_id);
                 self.playback.asked_more_for = None;
@@ -3308,6 +3463,7 @@ impl App {
         {
             return;
         }
+        let result = result.map(|tracks| self.list_as_songs(&playlist_id, mode, tracks));
         match result {
             Ok(tracks) if !tracks.is_empty() => match mode {
                 QueueMode::Play => self.play_tracks(tracks, 0, Some(playlist_id)),
@@ -3361,6 +3517,10 @@ impl App {
         let tracks: Vec<Track> = tracks.into_iter().filter(|t| t.playable).collect();
         // What the user chose last plays: not a playlist still loading.
         self.wanted_playlist = None;
+        // A new queue asks again for songs that could not be asked for.
+        self.play_as_video.clear();
+        self.radio_waits = None;
+        let tracks = self.as_songs(tracks);
         let title = self.list_title(source.as_deref());
         if let Some(entry) = self.queue.replace(tracks, start, source).cloned() {
             self.queue.title = title;
@@ -3423,10 +3583,13 @@ impl App {
 
     /// Starts preparing `entry` to play from `from` seconds, as the
     /// version the video mode wants; it plays when ready. In the video
-    /// mode a song whose video is not known yet waits for its details.
+    /// mode a song whose video is not known yet waits for its details; out
+    /// of it, a music video waits to hear of its song, which plays in its
+    /// place (Settings, "Songs instead of music videos").
     fn start_from(&mut self, entry: Entry, from: f64) {
         self.finish_report();
         self.audio.send(Command::Stop);
+        let (entry, from) = self.in_its_songs_place(entry, from);
         let version = self.version_of(&entry.track);
         match &version {
             Some(version) => self.backend.send(Request::Prepare {
@@ -3434,9 +3597,7 @@ impl App {
                 video_id: version.clone(),
                 play: true,
             }),
-            None => self
-                .backend
-                .send(Request::Details(entry.track.video_id.clone())),
+            None => self.ask_what_plays(&entry.track.video_id),
         }
         self.video = self.video_mode.then(|| VideoShow {
             entry: entry.id,
@@ -3471,9 +3632,17 @@ impl App {
         if let Some(more) = &track.more
             && let Some(video) = &more.counterpart
         {
+            // The map its details know, when its row came without one (an
+            // album's).
+            let segments = match told {
+                Some(Some(pair)) if more.segments.is_empty() && pair.video == *video => {
+                    &pair.segments
+                }
+                _ => &more.segments,
+            };
             return Some(Some(VideoPair {
                 video: video.clone(),
-                segments: more.segments.clone(),
+                segments: segments.clone(),
             }));
         }
         told.cloned()
@@ -3543,11 +3712,16 @@ impl App {
         self.pair_of(&entry.track).map(|pair| pair.is_some())
     }
 
-    /// What `track` plays as: itself, or in the video mode its video (a
-    /// song without one, itself). `None` while that is not known.
+    /// What `track` plays as: itself (a music video as its song, with songs
+    /// first on), or in the video mode its video (a song without one,
+    /// itself). `None` while that is not known.
     fn version_of(&self, track: &Track) -> Option<String> {
         if !self.video_mode {
-            return Some(track.video_id.clone());
+            if self.song_unknown(track) {
+                return None;
+            }
+            let plays = self.song_for(track).unwrap_or(track);
+            return Some(plays.video_id.clone());
         }
         match self.video_of(track) {
             Some(Some(video)) => Some(video),
@@ -3670,9 +3844,14 @@ impl App {
             return;
         }
         self.video_mode = on;
-        let Some(entry) = self.playback.entry.clone() else {
+        let Some(mut entry) = self.playback.entry.clone() else {
             return;
         };
+        // Back to songs: a music video plays on as its song, when known.
+        if !on && let Some(song) = self.song_for(&entry.track) {
+            entry.track = entry.track.as_song(song);
+            self.queue.put(&entry);
+        }
         let wanted = self.version_of(&entry.track);
         match self.playback.state {
             // The other version plays on from the same music.
@@ -3697,7 +3876,7 @@ impl App {
                     entry: entry.id,
                     state: self.video_state(&entry.track),
                 });
-                if wanted.is_none() {
+                if on && wanted.is_none() {
                     self.backend
                         .send(Request::Details(entry.track.video_id.clone()));
                 }
@@ -3894,7 +4073,7 @@ impl App {
 
     /// Gets the next song ready ahead, after the queue changed: in the
     /// video mode as its video, once its details say what that is.
-    fn prepare_next(&self) {
+    fn prepare_next(&mut self) {
         if self.playback.state == PlayState::Playing
             && let Some(next) = self.queue.peek_next()
         {
@@ -3904,10 +4083,12 @@ impl App {
                     video_id: version,
                     play: false,
                 }),
-                // `App::song_video` gets it ready once they have come.
-                None => self
-                    .backend
-                    .send(Request::Details(next.track.video_id.clone())),
+                // `App::song_video` or `App::song_of` gets it ready once
+                // that has come.
+                None => {
+                    let video_id = next.track.video_id.clone();
+                    self.ask_what_plays(&video_id);
+                }
             }
         }
     }
@@ -3944,12 +4125,440 @@ impl App {
         if self.playback.asked_more_for.as_deref() == Some(video_id.as_str()) {
             return;
         }
+        if self.settings.songs_first && !self.video_mode && !self.radio_of_a_song() {
+            return;
+        }
+        if self.queue.source.is_none() {
+            self.ask_for_radio(false);
+            return;
+        }
         self.playback.asked_more_for = Some(video_id.clone());
         self.backend.send(Request::UpNext {
             video_id,
             playlist_id: self.queue.source.clone(),
             queue: self.queue.generation(),
         });
+    }
+
+    /// Asks for songs like the last one in the queue: its radio. A music
+    /// video's radio is all videos, so with songs first on it is asked from
+    /// the video's song; while that is not known, the radio waits for it
+    /// ([`App::song_of`]). `after_list`: see [`RadioWait`].
+    fn ask_for_radio(&mut self, after_list: bool) {
+        let last = self.queue.entries().len().checked_sub(1);
+        match self.radio_seed(last) {
+            Seed::From(video_id) => {
+                self.playback.asked_more_for = self
+                    .queue
+                    .entries()
+                    .last()
+                    .map(|last| last.track.video_id.clone());
+                self.backend.send(Request::UpNext {
+                    video_id,
+                    playlist_id: None,
+                    queue: self.queue.generation(),
+                });
+            }
+            Seed::Asking(video_id) => {
+                self.radio_waits = Some(RadioWait {
+                    queue: self.queue.generation(),
+                    video_id: video_id.clone(),
+                    after_list,
+                });
+                self.ask_what_plays(&video_id);
+            }
+        }
+    }
+
+    /// The queue's own source, when it is the radio of one music video
+    /// (`RDAMVM` and its ID, as a video's card names it), becomes the radio
+    /// of the video's song. False while that song is not known: asked for,
+    /// and [`App::song_of`] asks for more once it is.
+    fn radio_of_a_song(&mut self) -> bool {
+        let Some(video_id) = self
+            .queue
+            .source
+            .as_deref()
+            .and_then(|source| source.strip_prefix("RDAMVM"))
+            .map(str::to_string)
+        else {
+            return true;
+        };
+        if let Some(Some(song)) = self.songs_of.get(&video_id) {
+            self.queue.source = Some(format!("RDAMVM{}", song.video_id));
+            return true;
+        }
+        let asking = self
+            .queue
+            .entries()
+            .iter()
+            .any(|e| e.track.video_id == video_id && self.song_unknown(&e.track));
+        if asking {
+            self.radio_waits = Some(RadioWait {
+                queue: self.queue.generation(),
+                video_id: video_id.clone(),
+                after_list: false,
+            });
+            self.ask_what_plays(&video_id);
+        }
+        !asking
+    }
+
+    /// What a radio like the queue's song at `place` is asked from: the
+    /// song itself; with songs first on, a music video's song, and for a
+    /// video that has none, the nearest song before it (a video's radio is
+    /// all videos).
+    fn radio_seed(&self, place: Option<usize>) -> Seed {
+        let entries = self.queue.entries();
+        let Some(track) = place.and_then(|i| entries.get(i)).map(|e| &e.track) else {
+            return Seed::From(String::new());
+        };
+        let itself = Seed::From(track.video_id.clone());
+        if !self.settings.songs_first || self.video_mode {
+            return itself;
+        }
+        if self.song_unknown(track) {
+            return Seed::Asking(track.video_id.clone());
+        }
+        if let Some(song) = self.song_for(track) {
+            return Seed::From(song.video_id.clone());
+        }
+        let no_song = track.is_video()
+            && !track.is_episode()
+            && !self.play_as_video.contains(&track.video_id);
+        if !no_song {
+            return itself;
+        }
+        entries[..place.unwrap_or(0)]
+            .iter()
+            .rev()
+            .find(|e| e.track.kind == TrackKind::Song)
+            .map_or(itself, |e| Seed::From(e.track.video_id.clone()))
+    }
+
+    // ---- Songs, not their music videos ----
+
+    /// The song that plays in the place of `track`, a music video whose
+    /// song is known (with songs first on, `Settings::songs_first`).
+    fn song_for(&self, track: &Track) -> Option<&Track> {
+        if !self.settings.songs_first || self.play_as_video.contains(&track.video_id) {
+            return None;
+        }
+        self.songs_of.get(&track.video_id)?.as_ref()
+    }
+
+    /// Whether `track` is a music video that may have a song not heard of
+    /// yet: it is asked for before the video plays. Never in the video
+    /// mode, which plays the video.
+    fn song_unknown(&self, track: &Track) -> bool {
+        self.settings.songs_first
+            && !self.video_mode
+            && track.may_have_song()
+            && !self.play_as_video.contains(&track.video_id)
+            && !self.songs_of.contains_key(&track.video_id)
+    }
+
+    /// `tracks` with each music video whose song is known as that song.
+    fn as_songs(&self, tracks: Vec<Track>) -> Vec<Track> {
+        tracks.into_iter().map(|t| self.as_song(t)).collect()
+    }
+
+    /// `track`, or its song when it is a music video whose song is known.
+    fn as_song(&self, track: Track) -> Track {
+        match self.song_for(&track) {
+            Some(song) => track.as_song(song),
+            None => track,
+        }
+    }
+
+    /// The songs of a playlist to play or queue, as the queue takes them: a
+    /// list YouTube fills keeps its songs only (unless it has none, or the
+    /// video mode stays on).
+    fn list_as_songs(
+        &mut self,
+        playlist_id: &str,
+        mode: QueueMode,
+        tracks: Vec<Track>,
+    ) -> Vec<Track> {
+        if !self.settings.songs_first {
+            return tracks;
+        }
+        self.learn_pairs(&tracks);
+        let as_songs = matches!(mode, QueueMode::Play | QueueMode::Shuffle) || !self.video_mode;
+        let tracks = if as_songs && filled_by_youtube(Some(playlist_id)) {
+            let songs = youtube_picks(tracks.clone());
+            if songs.is_empty() { tracks } else { songs }
+        } else {
+            tracks
+        };
+        self.as_songs(tracks)
+    }
+
+    /// Asks what the song `video_id` plays as: in the video mode its video,
+    /// else, for a music video, its song. Once, while it is on its way.
+    fn ask_what_plays(&mut self, video_id: &str) {
+        if self.video_mode {
+            self.backend.send(Request::Details(video_id.to_string()));
+        } else if self.songs_asked.insert(video_id.to_string()) {
+            self.backend.send(Request::SongOf(video_id.to_string()));
+        }
+    }
+
+    /// `entry` as it is to start from `from` seconds: a music video whose
+    /// song is known as the song, there and in the queue, from the same
+    /// music. Where a moment of the video is in the song is known only by
+    /// YouTube's map: without it, the video plays on this once.
+    fn in_its_songs_place(&mut self, mut entry: Entry, from: f64) -> (Entry, f64) {
+        if self.video_mode {
+            return (entry, from);
+        }
+        let Some(song) = self.song_for(&entry.track) else {
+            return (entry, from);
+        };
+        let song = entry.track.as_song(song);
+        let video = entry.track.video_id.clone();
+        // From where in the song, when the video is left partway.
+        let of_video = self.playback.version.as_deref().is_none_or(|v| v == video);
+        let map = match self.pair_of(&song) {
+            Some(Some(pair)) if pair.video == video => pair.segments,
+            _ => Vec::new(),
+        };
+        let from = if from <= 0.0 || !of_video {
+            from
+        } else if map.is_empty() {
+            self.play_as_video.insert(video);
+            return (entry, from);
+        } else {
+            ytfast_core::read::video_to_song_or_next(&map, from)
+        };
+        entry.track = song;
+        self.queue.put(&entry);
+        (entry, from)
+    }
+
+    /// The song of the music video `video` (`None`: it has none), kept, and
+    /// put in the video's place in the queue; but not in the place of the
+    /// one playing, which changes only when it next starts.
+    fn learn_song(&mut self, video: String, song: Option<Track>) {
+        if self.songs_of.len() >= MAX_SONG_VIDEOS && !self.songs_of.contains_key(&video) {
+            self.songs_of.clear();
+        }
+        let known = song.is_some();
+        self.songs_of.insert(video, song);
+        if known && self.settings.songs_first {
+            self.queue_as_songs();
+        }
+    }
+
+    /// The queue's music videos whose songs are known, but the one playing,
+    /// as those songs.
+    fn queue_as_songs(&mut self) {
+        let playing = self.playback.entry.as_ref().map(|e| e.id);
+        let mut queue = std::mem::take(&mut self.queue);
+        queue.exchange(playing, |track| {
+            self.song_for(track).map(|song| track.as_song(song))
+        });
+        self.queue = queue;
+    }
+
+    /// Up next's rows name the songs of the videos they are paired with.
+    fn learn_pairs(&mut self, tracks: &[Track]) {
+        if !self.settings.songs_first {
+            return;
+        }
+        let mut found = false;
+        for track in tracks {
+            let Some(video) = track.more.as_ref().and_then(|m| m.counterpart.clone()) else {
+                continue;
+            };
+            // (A full store takes no more: these only save asking.)
+            if track.kind == TrackKind::Song && self.songs_of.len() < MAX_SONG_VIDEOS {
+                self.songs_of.insert(video, Some(track.clone()));
+                found = true;
+            }
+        }
+        if found {
+            let next = |app: &Self| app.queue.peek_next().map(|e| e.track.video_id.clone());
+            let before = next(self);
+            self.queue_as_songs();
+            // One started by its ID alone, still getting ready.
+            self.start_as_song();
+            if next(self) != before {
+                self.prepare_next();
+            }
+        }
+    }
+
+    /// The song being got ready turns out to be another version (a music
+    /// video whose song is now known, or known to have none): that one is
+    /// got ready, from the same place, and paused if it was to be.
+    fn start_as_song(&mut self) {
+        let Some(entry) = self.playback.entry.clone() else {
+            return;
+        };
+        let wanted = self.version_of(&entry.track);
+        if self.video_mode
+            || self.playback.state != PlayState::Preparing
+            || wanted.is_none()
+            || wanted == self.playback.version
+        {
+            return;
+        }
+        let (from, paused) = (self.playback.start_at, self.playback.start_paused);
+        self.start_from(entry, from);
+        self.playback.start_paused = paused;
+    }
+
+    /// The song of a music video, asked for as it was about to play (or in
+    /// its details as it played): what waited for it goes on.
+    fn song_of(&mut self, video: String, found: Result<Option<Track>, String>) {
+        self.songs_asked.remove(&video);
+        let comes_next = self
+            .queue
+            .peek_next()
+            .is_some_and(|next| next.track.video_id == video);
+        match found {
+            Ok(song) => self.learn_song(video.clone(), song),
+            Err(e) => {
+                log::info!("a music video's song is not known: {e}");
+                self.play_as_video.insert(video.clone());
+            }
+        }
+        self.start_as_song();
+        if comes_next {
+            self.prepare_next();
+        }
+        if let Some(wait) = self.radio_waits.take_if(|wait| wait.video_id == video)
+            && wait.queue == self.queue.generation()
+        {
+            if wait.after_list {
+                self.ask_for_radio(true);
+            } else {
+                self.ask_for_more();
+            }
+        }
+    }
+
+    /// The songs of an album whose page came with music videos: they take
+    /// the videos' places on the page, among the ticked rows and in the
+    /// queue.
+    fn album_songs(&mut self, route: &Route, load: u64, songs: Vec<(String, Track)>) {
+        if self.page_loads.get(route) != Some(&load) || !self.settings.songs_first {
+            return;
+        }
+        let song = |track: &Track| {
+            songs.iter().find_map(|(video, song)| {
+                (*video == track.video_id && song.set_video_id == track.set_video_id)
+                    .then(|| song.clone())
+            })
+        };
+        if let Some(Loadable::Ready(page)) = self.pages.get_mut(route) {
+            for item in page.sections.iter_mut().flat_map(|s| &mut s.items) {
+                if let Item::Track(track) = item
+                    && let Some(song) = song(track)
+                {
+                    *track = song;
+                }
+            }
+        }
+        for track in &mut self.selected {
+            if let Some(song) = song(track) {
+                *track = song;
+            }
+        }
+        for (video, song) in songs {
+            self.learn_song(video, Some(song));
+        }
+        self.start_as_song();
+        self.prepare_next();
+    }
+
+    /// Whether `track` is the song playing, for the mark in its row: also
+    /// where a page names it by its music video.
+    pub fn plays_row(&self, track: &Track) -> bool {
+        let Some(playing) = self.playback.entry.as_ref().map(|e| &e.track) else {
+            return false;
+        };
+        if !self.settings.songs_first {
+            return playing.video_id == track.video_id;
+        }
+        playing.same_song(track)
+            || self
+                .song_for(track)
+                .is_some_and(|song| song.video_id == playing.video_id)
+    }
+
+    // ---- The explicit mark ----
+
+    /// Whether `track` is explicit: as its row says, or as any other answer
+    /// about the same song (or its other version) said in this run.
+    pub fn explicit(&self, track: &Track) -> bool {
+        track.explicit() || self.explicit_id(&track.video_id)
+    }
+
+    /// [`App::explicit`] for a song known by its ID alone.
+    pub fn explicit_id(&self, video_id: &str) -> bool {
+        self.explicit.contains(video_id)
+    }
+
+    fn note_explicit(&mut self, video_id: &str) {
+        if self.explicit.len() < MAX_EXPLICIT && !self.explicit.contains(video_id) {
+            self.explicit.insert(video_id.to_string());
+        }
+    }
+
+    /// Notes which songs an answer marks explicit. The mark is a song's
+    /// own, by its ID: a clean edition of the same name has another.
+    fn learn_explicit(&mut self, event: &Event) {
+        let mut marked: Vec<String> = Vec::new();
+        let mut note = |track: &Track| {
+            if track.explicit() {
+                marked.push(track.video_id.clone());
+                marked.extend(track.more.as_ref().and_then(|m| m.counterpart.clone()));
+            }
+        };
+        let item = |item: &Item, note: &mut dyn FnMut(&Track)| match item {
+            Item::Track(track) => note(track),
+            Item::Card(card) if card.look.explicit => {
+                if let Some(track) = card.song() {
+                    note(&track);
+                }
+            }
+            Item::Card(_) => {}
+        };
+        match event {
+            Event::Page(_, _, Ok(page)) | Event::Related(_, Ok(page)) => page
+                .sections
+                .iter()
+                .flat_map(|s| &s.items)
+                .for_each(|i| item(i, &mut note)),
+            Event::MoreSections { sections, .. } => sections
+                .iter()
+                .flat_map(|s| &s.items)
+                .for_each(|i| item(i, &mut note)),
+            Event::MoreResults { items, .. } => items.iter().for_each(|i| item(i, &mut note)),
+            Event::Suggestions(_, found) => found.items.iter().for_each(|i| item(i, &mut note)),
+            Event::MoreRows { tracks, .. }
+            | Event::UpNext {
+                result: Ok((tracks, _)),
+                ..
+            }
+            | Event::RadioTuned {
+                result: Ok(tracks), ..
+            }
+            | Event::PlaylistQueue {
+                result: Ok(tracks), ..
+            }
+            | Event::StationRadio {
+                result: Ok(tracks), ..
+            } => tracks.iter().for_each(&mut note),
+            Event::AlbumSongs { songs, .. } => songs.iter().for_each(|(_, song)| note(song)),
+            Event::SongOf(_, Ok(Some(song))) => note(song),
+            _ => {}
+        }
+        for video_id in marked {
+            self.note_explicit(&video_id);
+        }
     }
 
     /// After songs were put in the queue: play them if nothing is playing,
@@ -3979,6 +4588,8 @@ impl App {
             // was last closed: each starts where it was.
             PlayState::Failed(_) | PlayState::LeftOff => {
                 if let Some(entry) = self.playback.entry.clone() {
+                    // Its song is asked for again, if that failed.
+                    self.play_as_video.remove(&entry.track.video_id);
                     let at = self.playback.start_at;
                     self.start_from(entry, at);
                 }
@@ -4488,7 +5099,7 @@ impl App {
             }
             Action::PlayNext(track) => {
                 self.notify(format!("\u{201c}{}\u{201d} plays next", track.title));
-                self.queue.play_next(track);
+                self.queue.play_next(self.as_song(track));
                 self.queue_grew();
             }
             Action::AddToQueue(track) => {
@@ -4496,7 +5107,7 @@ impl App {
                     "Added \u{201c}{}\u{201d} to the queue",
                     track.title
                 ));
-                self.queue.add_to_end(track);
+                self.queue.add_to_end(self.as_song(track));
                 self.queue_grew();
             }
             Action::Notify(text) => self.notify(text),
@@ -4514,7 +5125,7 @@ impl App {
             Action::PlayNextAll(tracks) => {
                 let count = tracks.len();
                 // Each put right after the current one: the last first.
-                for track in tracks.into_iter().rev() {
+                for track in self.as_songs(tracks).into_iter().rev() {
                     self.queue.play_next(track);
                 }
                 self.notify(format!("{count} songs play next"));
@@ -4523,7 +5134,7 @@ impl App {
             }
             Action::AddToQueueAll(tracks) => {
                 let count = tracks.len();
-                for track in tracks {
+                for track in self.as_songs(tracks) {
                     self.queue.add_to_end(track);
                 }
                 self.notify(format!("{count} songs added to the queue"));
@@ -4753,7 +5364,14 @@ impl App {
                         self.audio.send(Command::Equalizer(s.equalizer));
                     }
                     Setting::Discord => s.discord = !s.discord,
-                    Setting::SongsFirst => s.songs_first = !s.songs_first,
+                    Setting::SongsFirst => {
+                        s.songs_first = !s.songs_first;
+                        self.backend.send(Request::SongsFirst(s.songs_first));
+                        // The songs to come; the one playing plays on.
+                        self.queue_as_songs();
+                        self.start_as_song();
+                        self.prepare_next();
+                    }
                 }
             }
             Action::CheckForUpdates => {
@@ -9752,6 +10370,8 @@ mod tests {
         let mut v = song("v");
         v.kind = TrackKind::MusicVideo;
         h.act(Action::PlayNext(v));
+        // (YouTube pairs it with no song.)
+        h.answer(Event::SongOf("v".into(), Ok(None)));
         h.ready();
         h.requests();
         h.act(Action::VideoMode(true));
@@ -9761,6 +10381,655 @@ mod tests {
         h.act(Action::VideoMode(false));
         assert!(prepares(&h.requests(), true).is_empty());
         assert!(h.app.video.is_none());
+    }
+
+    // ---- Songs, not their music videos ----
+
+    /// A song (`MUSIC_VIDEO_TYPE_ATV`), a music video, and a fan's upload.
+    fn own_song(id: &str) -> Track {
+        Track {
+            kind: TrackKind::Song,
+            ..song(id)
+        }
+    }
+
+    fn music_video(id: &str) -> Track {
+        Track {
+            kind: TrackKind::MusicVideo,
+            ..song(id)
+        }
+    }
+
+    fn other_kind(id: &str, kind: &str) -> Track {
+        Track {
+            kind: TrackKind::Other(format!("MUSIC_VIDEO_TYPE_{kind}")),
+            ..song(id)
+        }
+    }
+
+    /// The song `id` of the music video `video`, as its details pair them,
+    /// its music 21 s into the video with `mapped`.
+    fn song_of_video(id: &str, video: &str, mapped: bool) -> Track {
+        let mut track = song_with_video(id, video);
+        track.kind = TrackKind::Song;
+        if mapped {
+            track.more.as_mut().unwrap().segments = late_start();
+        }
+        track
+    }
+
+    /// The videos whose song was asked for, and the radios and lists asked
+    /// for more songs (from which song, and which list).
+    fn songs_wanted(requests: &[Request]) -> Vec<String> {
+        requests
+            .iter()
+            .filter_map(|r| match r {
+                Request::SongOf(id) => Some(id.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn more_wanted(requests: &[Request]) -> Vec<(String, Option<String>)> {
+        requests
+            .iter()
+            .filter_map(|r| match r {
+                Request::UpNext {
+                    video_id,
+                    playlist_id,
+                    ..
+                } => Some((video_id.clone(), playlist_id.clone())),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn queued(h: &Harness) -> Vec<String> {
+        h.app
+            .queue
+            .entries()
+            .iter()
+            .map(|e| e.track.video_id.clone())
+            .collect()
+    }
+
+    fn play_list(h: &mut Harness, tracks: Vec<Track>, source: Option<&str>) {
+        h.act(Action::PlayTracks {
+            tracks,
+            start: 0,
+            source: source.map(str::to_string),
+        });
+    }
+
+    fn more_songs(h: &mut Harness, from: &str, list: Option<&str>, tracks: Vec<Track>) {
+        h.answer(Event::UpNext {
+            video_id: from.into(),
+            playlist_id: list.map(str::to_string),
+            queue: h.app.queue.generation(),
+            result: Ok((tracks, None)),
+        });
+    }
+
+    /// A music video pressed: its song is asked for, and plays in its
+    /// place, its radio asked from the song. With the setting off, the
+    /// video plays, and its own radio.
+    #[test]
+    fn a_music_video_plays_as_its_song() {
+        let mut h = Harness::new();
+        let mut row = music_video("v");
+        row.set_video_id = Some("row1".into());
+        play_list(&mut h, vec![row.clone()], None);
+        let asked = h.requests();
+        assert_eq!(songs_wanted(&asked), ["v"]);
+        assert!(prepares(&asked, true).is_empty());
+        assert!(more_wanted(&asked).is_empty(), "no radio of a video");
+        let (entry, _) = h.entry();
+        h.answer(Event::SongOf(
+            "v".into(),
+            Ok(Some(song_of_video("s", "v", true))),
+        ));
+        let asked = h.requests();
+        assert_eq!(prepares(&asked, true), ["s"]);
+        assert_eq!(more_wanted(&asked), [("s".into(), None)]);
+        assert_eq!(h.entry(), (entry, "s"), "the same entry, its song");
+        let playing = &h.app.playback.entry.as_ref().unwrap().track;
+        assert_eq!(playing.set_video_id.as_deref(), Some("row1"));
+        assert_eq!(playing.video(), Some("v"), "the video for the switch");
+        assert_eq!(queued(&h), ["s"]);
+        h.ready();
+        assert_eq!(started_from(&h.commands()), Some(0.0));
+        assert!(more_wanted(&h.requests()).is_empty(), "asked once");
+        // The switch plays the video it came from.
+        h.act(Action::VideoMode(true));
+        assert_eq!(prepares(&h.requests(), true), ["v"]);
+
+        let mut h = Harness::new();
+        h.act(Action::Toggle(Setting::SongsFirst));
+        assert!(
+            h.requests()
+                .iter()
+                .any(|r| matches!(r, Request::SongsFirst(false)))
+        );
+        play_list(&mut h, vec![row], None);
+        let asked = h.requests();
+        assert!(songs_wanted(&asked).is_empty());
+        assert_eq!(prepares(&asked, true), ["v"]);
+        assert_eq!(more_wanted(&asked), [("v".into(), None)]);
+    }
+
+    /// A video that comes next is asked for its song while the song before
+    /// it plays, and got ready as the song. One with no song plays as
+    /// itself and is not asked again; one whose song could not be asked for
+    /// plays too, and is asked again the next time.
+    #[test]
+    fn a_music_video_to_come_becomes_its_song_ahead() {
+        let start = || {
+            let mut h = Harness::new();
+            play_list(
+                &mut h,
+                vec![own_song("a"), music_video("v"), own_song("b")],
+                Some("PL1"),
+            );
+            h.ready();
+            let asked = h.requests();
+            assert_eq!(songs_wanted(&asked), ["v"]);
+            assert!(prepares(&asked, false).is_empty(), "never the video");
+            h
+        };
+        let mut h = start();
+        let ids: Vec<u64> = h.app.queue.entries().iter().map(|e| e.id).collect();
+        let found = song_of_video("s", "v", false);
+        h.answer(Event::SongOf("v".into(), Ok(Some(found))));
+        assert_eq!(prepares(&h.requests(), false), ["s"]);
+        assert_eq!(queued(&h), ["a", "s", "b"]);
+        let now: Vec<u64> = h.app.queue.entries().iter().map(|e| e.id).collect();
+        assert_eq!(ids, now);
+
+        let mut h = start();
+        h.answer(Event::SongOf("v".into(), Ok(None)));
+        assert_eq!(prepares(&h.requests(), false), ["v"]);
+        h.act(Action::Next);
+        let asked = h.requests();
+        assert_eq!(prepares(&asked, true), ["v"]);
+        assert!(songs_wanted(&asked).is_empty());
+
+        let mut h = start();
+        h.answer(Event::SongOf("v".into(), Err("no network".into())));
+        assert_eq!(prepares(&h.requests(), false), ["v"]);
+        h.act(Action::Next);
+        let asked = h.requests();
+        assert_eq!(prepares(&asked, true), ["v"]);
+        assert!(songs_wanted(&asked).is_empty(), "not over and over");
+        play_list(&mut h, vec![music_video("v")], None);
+        assert_eq!(songs_wanted(&h.requests()), ["v"]);
+    }
+
+    /// A video given to the player to follow the song playing, when its
+    /// song becomes known: the player lets it go and is given the song, or
+    /// the video would sound under the song's name.
+    #[test]
+    fn a_video_given_ahead_gives_way_to_its_song() {
+        let mut h = Harness::new();
+        // Its kind is not known, so nothing says it is a video.
+        play_list(&mut h, vec![own_song("a"), song("v")], Some("PL1"));
+        h.ready();
+        ready_ahead(&mut h, "v");
+        assert!(h.app.playback.ahead.is_some());
+        h.requests();
+        h.commands();
+        more_songs(
+            &mut h,
+            "v",
+            Some("PL1"),
+            vec![song_of_video("s", "v", true)],
+        );
+        assert!(h.commands().iter().any(|c| matches!(c, Command::Unqueue)));
+        assert!(h.app.playback.ahead.is_none());
+        assert_eq!(queued(&h), ["a", "s"]);
+        assert_eq!(prepares(&h.requests(), false), ["s"]);
+        ready_ahead(&mut h, "s");
+        let ahead = h.app.playback.ahead.as_ref().expect("the song follows");
+        assert_eq!(ahead.version, "s");
+    }
+
+    /// The video mode turned off while a video gets ready: the video is not
+    /// played before its song is known.
+    #[test]
+    fn the_video_mode_off_waits_for_the_song() {
+        let mut h = Harness::new();
+        h.app.video_mode = true;
+        h.act(Action::PlayNext(music_video("v")));
+        assert_eq!(prepares(&h.requests(), true), ["v"]);
+        h.act(Action::VideoMode(false));
+        h.ready();
+        assert_eq!(plays(&h.commands()), 0);
+        assert_eq!(songs_wanted(&h.requests()), ["v"]);
+        h.answer(Event::SongOf(
+            "v".into(),
+            Ok(Some(song_of_video("s", "v", true))),
+        ));
+        assert_eq!(prepares(&h.requests(), true), ["s"]);
+
+        // Playing as its video, whose song its details named: Song plays
+        // the song on, from the same music.
+        let mut h = Harness::new();
+        h.app.video_mode = true;
+        h.act(Action::PlayNext(music_video("v")));
+        h.ready();
+        h.answer(Event::SongOf(
+            "v".into(),
+            Ok(Some(song_of_video("s", "v", true))),
+        ));
+        assert_eq!(h.entry().1, "v", "the one playing is left alone");
+        at(&mut h, 61.0);
+        h.requests();
+        h.commands();
+        h.act(Action::VideoMode(false));
+        assert_eq!(prepares(&h.requests(), true), ["s"]);
+        h.ready();
+        assert_eq!(started_from(&h.commands()), Some(40.0));
+        assert_eq!(queued(&h), ["s"]);
+    }
+
+    /// A playlist that has played to its end on a music video goes on with
+    /// the radio of the video's song; something else played meanwhile, the
+    /// late answer asks for nothing.
+    #[test]
+    fn the_radio_after_a_list_is_asked_from_a_song() {
+        let start = || {
+            let mut h = Harness::new();
+            play_list(&mut h, vec![own_song("a"), music_video("v")], Some("PL1"));
+            h.ready();
+            assert_eq!(
+                more_wanted(&h.requests()),
+                [("v".into(), Some("PL1".into()))]
+            );
+            // Its own list again, from its first song: nothing new.
+            more_songs(
+                &mut h,
+                "v",
+                Some("PL1"),
+                vec![own_song("a"), music_video("v")],
+            );
+            assert!(more_wanted(&h.requests()).is_empty());
+            h
+        };
+        let mut h = start();
+        let found = song_of_video("s", "v", true);
+        h.answer(Event::SongOf("v".into(), Ok(Some(found.clone()))));
+        assert_eq!(more_wanted(&h.requests()), [("s".into(), None)]);
+
+        let mut h = start();
+        play_list(
+            &mut h,
+            vec![own_song("x"), own_song("y"), own_song("z")],
+            None,
+        );
+        h.requests();
+        h.answer(Event::SongOf("v".into(), Ok(Some(found))));
+        assert!(more_wanted(&h.requests()).is_empty());
+
+        // No song at all: the nearest song before it.
+        let mut h = start();
+        h.answer(Event::SongOf("v".into(), Ok(None)));
+        assert_eq!(more_wanted(&h.requests()), [("a".into(), None)]);
+        // A fan's upload pressed alone: its own, for want of better.
+        let mut h = Harness::new();
+        play_list(&mut h, vec![other_kind("fan", "UGC")], None);
+        assert_eq!(more_wanted(&h.requests()), [("fan".into(), None)]);
+    }
+
+    /// A tile that names a video and the video's radio (`RDAMVM` and its
+    /// ID) plays the song and the song's radio.
+    #[test]
+    fn a_tiles_radio_of_a_video_becomes_the_songs() {
+        let mut h = Harness::new();
+        h.act(Action::Play(
+            Target::Watch {
+                video_id: Some("v".into()),
+                playlist_id: Some("RDAMVMv".into()),
+            },
+            Some(music_video("v")),
+        ));
+        assert!(more_wanted(&h.requests()).is_empty());
+        h.answer(Event::SongOf(
+            "v".into(),
+            Ok(Some(song_of_video("s", "v", true))),
+        ));
+        let asked = h.requests();
+        assert_eq!(prepares(&asked, true), ["s"]);
+        assert_eq!(more_wanted(&asked), [("s".into(), Some("RDAMVMs".into()))]);
+    }
+
+    /// The lists YouTube fills keep to songs: fans' uploads, videos and
+    /// episodes stay out, unless few songs came, the video mode is on, or
+    /// it is an episode's own radio. A playlist keeps what it holds.
+    #[test]
+    fn lists_youtube_fills_keep_to_songs() {
+        let mixed = |songs: usize| -> Vec<Track> {
+            let mut tracks = vec![
+                other_kind("fan", "UGC"),
+                music_video("clip"),
+                other_kind("episode", "PODCAST_EPISODE"),
+            ];
+            tracks.extend((0..songs).map(|i| own_song(&format!("s{i}"))));
+            tracks
+        };
+        let after = |h: &Harness| queued(h)[1..].to_vec();
+        let mut h = Harness::new();
+        play_list(&mut h, vec![own_song("a")], None);
+        more_songs(&mut h, "a", None, mixed(12));
+        assert_eq!(after(&h).len(), 12);
+        assert!(after(&h).iter().all(|id| id.starts_with('s')));
+        // Few songs: an artist's video may have one.
+        play_list(&mut h, vec![own_song("a")], None);
+        more_songs(&mut h, "a", None, mixed(3));
+        assert_eq!(after(&h), ["clip", "s0", "s1", "s2"]);
+        // An artist's Shuffle, too; YouTube's own playlist not.
+        play_list(&mut h, vec![own_song("a")], Some("RDAO1"));
+        more_songs(&mut h, "a", Some("RDAO1"), mixed(12));
+        assert_eq!(after(&h).len(), 12);
+        play_list(&mut h, vec![own_song("a")], Some("RDCLAK1"));
+        more_songs(&mut h, "a", Some("RDCLAK1"), mixed(12));
+        assert_eq!(after(&h).len(), 15);
+        // In the video mode videos are wanted.
+        play_list(&mut h, vec![own_song("a")], None);
+        h.app.video_mode = true;
+        more_songs(&mut h, "a", None, mixed(12));
+        assert_eq!(after(&h).len(), 15);
+        // An episode's radio is episodes.
+        play_list(&mut h, vec![other_kind("e", "PODCAST_EPISODE")], None);
+        assert_eq!(h.entry().1, "e");
+        let episodes = vec![other_kind("e2", "PODCAST_EPISODE")];
+        more_songs(&mut h, "e", None, episodes);
+        assert_eq!(after(&h), ["e2"]);
+        // With the setting off, everything, as YouTube gives it.
+        h.act(Action::Toggle(Setting::SongsFirst));
+        play_list(&mut h, vec![own_song("a")], None);
+        more_songs(&mut h, "a", None, mixed(12));
+        assert_eq!(after(&h).len(), 15);
+    }
+
+    /// Nothing but fans' uploads came as the queue ran out: said so, not
+    /// silence.
+    #[test]
+    fn a_radio_of_uploads_alone_says_so() {
+        let mut h = Harness::new();
+        h.play(&["a"]);
+        h.act(Action::Next);
+        assert_eq!(h.app.playback.state, PlayState::WaitingForMore);
+        more_songs(&mut h, "a", None, vec![other_kind("fan", "UGC")]);
+        assert_eq!(queued(&h), ["a"]);
+        assert!(h.app.notice.is_some());
+    }
+
+    /// A playlist at its end lists its rows again, as videos where the
+    /// queue has their songs: they are known by their places in it.
+    #[test]
+    fn a_playlist_does_not_start_over_as_videos() {
+        let row = |track: Track, row: &str| Track {
+            set_video_id: Some(row.into()),
+            ..track
+        };
+        let mut h = Harness::new();
+        play_list(
+            &mut h,
+            vec![row(own_song("s1"), "r1"), row(own_song("s2"), "r2")],
+            Some("PL1"),
+        );
+        let again = vec![row(music_video("v1"), "r1"), row(music_video("v2"), "r2")];
+        more_songs(&mut h, "s2", Some("PL1"), again);
+        assert_eq!(queued(&h), ["s1", "s2"]);
+        assert!(more_wanted(&h.requests()).contains(&("s2".into(), None)));
+    }
+
+    /// An album whose page names music videos: once its own playlist has
+    /// named the songs, the page, the ticked rows and the queue have them,
+    /// and Shuffle starts songs. An older loading's answer is dropped.
+    #[test]
+    fn an_albums_page_of_videos_becomes_its_songs() {
+        let mut h = Harness::new();
+        let route = Route::Browse {
+            id: "MPREb_1".into(),
+            params: None,
+        };
+        let rows: Vec<Track> = (1..=3)
+            .map(|i| Track {
+                set_video_id: Some(format!("r{i}")),
+                ..music_video(&format!("v{i}"))
+            })
+            .collect();
+        let songs: Vec<(String, Track)> = rows
+            .iter()
+            .enumerate()
+            .map(|(i, row)| {
+                let song = own_song(&format!("s{}", i + 1));
+                (row.video_id.clone(), row.as_song(&song))
+            })
+            .collect();
+        h.act(Action::Navigate(route.clone()));
+        let load = h.app.page_loads[&route];
+        let page = Page {
+            sections: vec![Section {
+                items: rows.iter().cloned().map(Item::Track).collect(),
+                ..Section::default()
+            }],
+            ..Page::default()
+        };
+        h.answer(Event::Page(route.clone(), load, Ok(page)));
+        h.act(Action::ToggleSelected(rows[1].clone()));
+        // Pressed before the songs were known: the first is asked for.
+        play_list(&mut h, rows.clone(), None);
+        assert_eq!(songs_wanted(&h.requests()), ["v1"]);
+        h.answer(Event::AlbumSongs {
+            route: route.clone(),
+            load: load + 1,
+            songs: songs.clone(),
+        });
+        assert_eq!(queued(&h), ["v1", "v2", "v3"], "another loading's");
+        h.answer(Event::AlbumSongs {
+            route: route.clone(),
+            load,
+            songs,
+        });
+        assert_eq!(queued(&h), ["s1", "s2", "s3"]);
+        assert_eq!(prepares(&h.requests(), true), ["s1"]);
+        let Some(Loadable::Ready(page)) = h.app.pages.get(&route) else {
+            panic!("the album")
+        };
+        let shown = page.tracks();
+        let ids: Vec<&str> = shown.iter().map(|t| t.video_id.as_str()).collect();
+        assert_eq!(ids, ["s1", "s2", "s3"]);
+        assert_eq!(h.app.selected[0].video_id, "s2");
+        assert!(h.app.plays_row(&shown[0]));
+        h.act(Action::Shuffle {
+            tracks: shown,
+            source: None,
+            first: Some("s2".into()),
+        });
+        assert_eq!(prepares(&h.requests(), true), ["s2"]);
+    }
+
+    /// A song in the place of a playlist's video: the row still shows as
+    /// playing, and a like is the song's, one change to the account.
+    #[test]
+    fn a_videos_row_shows_as_playing_while_its_song_does() {
+        let mut h = Harness::new();
+        play_list(&mut h, vec![music_video("v"), own_song("b")], Some("PL1"));
+        h.answer(Event::SongOf(
+            "v".into(),
+            Ok(Some(song_of_video("s", "v", true))),
+        ));
+        h.ready();
+        assert!(h.app.plays_row(&music_video("v")));
+        assert!(h.app.plays_row(&own_song("s")));
+        assert!(!h.app.plays_row(&own_song("b")));
+        h.requests();
+        let playing = h.app.playback.entry.as_ref().unwrap().track.clone();
+        h.act(Action::Rate(playing.video_id, LikeState::Liked));
+        let rated: Vec<String> = h
+            .requests()
+            .into_iter()
+            .filter_map(|r| match r {
+                Request::Edit(Edit::Rate { video_id, .. }) => Some(video_id),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(rated, ["s"]);
+    }
+
+    /// YTFast closed partway through a music video starts its song at the
+    /// same music, by YouTube's map; with no map, the video that once.
+    #[test]
+    fn a_video_left_partway_goes_on_as_its_song() {
+        let left = || {
+            let mut h = Harness::new();
+            h.app.left_off = Some(LeftOff {
+                tracks: vec![music_video("v"), own_song("b")],
+                current: 0,
+                at: 100.0,
+                title: None,
+                source: Some("PL1".into()),
+            });
+            h.app.pick_up();
+            assert!(h.requests().is_empty(), "nothing until Play");
+            h.act(Action::TogglePause);
+            assert_eq!(songs_wanted(&h.requests()), ["v"]);
+            h
+        };
+        let mut h = left();
+        let found = song_of_video("s", "v", true);
+        h.answer(Event::SongOf("v".into(), Ok(Some(found))));
+        assert_eq!(prepares(&h.requests(), true), ["s"]);
+        h.ready();
+        assert_eq!(started_from(&h.commands()), Some(79.0));
+
+        let mut h = left();
+        let found = song_of_video("s", "v", false);
+        h.answer(Event::SongOf("v".into(), Ok(Some(found))));
+        assert_eq!(prepares(&h.requests(), true), ["v"]);
+        h.ready();
+        assert_eq!(started_from(&h.commands()), Some(100.0));
+        // Played again, from its start, it is the song.
+        h.act(Action::Next);
+        h.requests();
+        h.act(Action::Previous);
+        assert_eq!(prepares(&h.requests(), true), ["s"]);
+    }
+
+    /// A song started by its ID alone that Up next pairs as a music video
+    /// becomes its song while it still gets ready; once it plays, it is
+    /// left alone, with its song's name and cover.
+    #[test]
+    fn a_video_started_by_its_id_alone_becomes_its_song() {
+        let mix = |h: &mut Harness| {
+            h.act(Action::Play(
+                Target::Watch {
+                    video_id: Some("v".into()),
+                    playlist_id: Some("RDEM1".into()),
+                },
+                None,
+            ));
+            assert_eq!(prepares(&h.requests(), true), ["v"], "at once");
+        };
+        let mut h = Harness::new();
+        mix(&mut h);
+        let rows = vec![song_of_video("s", "v", true), own_song("b")];
+        more_songs(&mut h, "v", Some("RDEM1"), rows.clone());
+        assert_eq!(prepares(&h.requests(), true), ["s"]);
+        assert_eq!(queued(&h), ["s", "b"]);
+        assert_eq!(h.app.playback.entry.as_ref().unwrap().track.title, "S");
+
+        let mut h = Harness::new();
+        mix(&mut h);
+        h.ready();
+        h.requests();
+        more_songs(&mut h, "v", Some("RDEM1"), rows);
+        assert!(prepares(&h.requests(), true).is_empty());
+        assert_eq!(queued(&h), ["v", "b"], "and the song is not queued too");
+        assert_eq!(h.entry().1, "v");
+        assert_eq!(h.app.playback.entry.as_ref().unwrap().track.title, "S");
+    }
+
+    /// Nothing is found ahead for a music video under the pointer (it is
+    /// not what plays), nor its lyrics asked for while its song is not
+    /// known; once it is, the song's are.
+    #[test]
+    fn a_video_waiting_for_its_song_asks_for_nothing_of_its_own() {
+        let warmed = |requests: &[Request]| -> Vec<String> {
+            requests
+                .iter()
+                .filter_map(|r| match r {
+                    Request::Warm(id) => Some(id.clone()),
+                    _ => None,
+                })
+                .collect()
+        };
+        let lyrics = |requests: &[Request]| -> Vec<String> {
+            requests
+                .iter()
+                .filter_map(|r| match r {
+                    Request::Lyrics { video_id, .. } => Some(video_id.clone()),
+                    _ => None,
+                })
+                .collect()
+        };
+        let mut h = Harness::new();
+        h.app.warm("v", &TrackKind::MusicVideo);
+        assert!(h.requests().is_empty());
+        play_list(&mut h, vec![music_video("v"), own_song("b")], Some("PL1"));
+        h.app.now_playing = true;
+        h.app.want_song_extras();
+        assert!(lyrics(&h.requests()).is_empty());
+        h.answer(Event::SongOf(
+            "v".into(),
+            Ok(Some(song_of_video("s", "v", true))),
+        ));
+        h.app.want_song_extras();
+        assert_eq!(lyrics(&h.requests()), ["s"]);
+        h.app.warm("v", &TrackKind::MusicVideo);
+        h.app
+            .warm("fan", &TrackKind::Other("MUSIC_VIDEO_TYPE_UGC".into()));
+        assert_eq!(warmed(&h.requests()), ["s", "fan"]);
+    }
+
+    /// The explicit mark one answer brings is known for the song wherever
+    /// it shows, and kept with the queue; never for another of its name.
+    #[test]
+    fn a_song_once_marked_explicit_shows_it_everywhere() {
+        let mut h = Harness::new();
+        h.play(&["a", "b"]);
+        let playing = h.app.playback.entry.as_ref().unwrap().track.clone();
+        assert!(!h.app.explicit(&playing));
+        let marked = |id: &str, video: Option<&str>| Track {
+            more: Some(Box::new(ytfast_core::read::TrackMore {
+                explicit: true,
+                counterpart: video.map(str::to_string),
+                ..Default::default()
+            })),
+            ..song(id)
+        };
+        // (An answer for older typing teaches it as well.)
+        h.answer(Event::Suggestions(
+            "older".into(),
+            ytfast_core::read::Suggestions {
+                items: vec![Item::Track(marked("a", Some("va")))],
+                ..Default::default()
+            },
+        ));
+        assert!(h.app.explicit(&playing));
+        assert!(h.app.explicit(&music_video("va")), "and its video");
+        let clean = Track {
+            title: playing.title.clone(),
+            ..song("clean")
+        };
+        assert!(!h.app.explicit(&clean));
+        let kept = h.app.left_off().unwrap().tracks;
+        assert!(kept[0].explicit());
+        assert!(!kept[1].explicit());
+        assert!(kept[1].more.is_none(), "nothing written without a mark");
+        h.answer(Event::Explicit("b".into()));
+        assert!(h.app.explicit(&song("b")));
     }
 
     /// A song whose video is not known waits for its details in the video

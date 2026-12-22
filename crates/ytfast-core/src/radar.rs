@@ -1382,6 +1382,8 @@ pub struct ReleasePick {
     pub thumbnail: Option<Thumb>,
     /// What its play button plays (`OLAK5uy_...`).
     pub playlist_id: Option<String>,
+    /// Marked explicit, as on its artist's page.
+    pub explicit: bool,
 }
 
 /// What Radar suggests, as chosen on the day it was made; [`Radar::page`]
@@ -1852,6 +1854,7 @@ fn new_releases(listening: &Listening, found: &Found, now: u64) -> Vec<ReleasePi
                         year,
                         thumbnail: card.thumbnail.clone(),
                         playlist_id,
+                        explicit: card.look.explicit,
                     },
                 ));
             }
@@ -2014,7 +2017,10 @@ impl Radar {
                         playlist_id: Some(list.clone()),
                     }),
                     podcast: None,
-                    look: CardLook::default(),
+                    look: CardLook {
+                        explicit: r.explicit,
+                        ..CardLook::default()
+                    },
                 })
             })
             .collect();
@@ -2470,6 +2476,10 @@ mod tests {
         let mut heard = song("heard", "A");
         heard.album_id = Some("MPREb_Played".into());
         finished(&mut listening, &heard, 1, NOW);
+        let mut fresh = release_card("Fresh", "2026");
+        if let Item::Card(card) = &mut fresh {
+            card.look.explicit = true;
+        }
         let found = Found {
             artists: vec![(
                 ArtistSeed {
@@ -2483,7 +2493,7 @@ mod tests {
                         Section {
                             title: "Albums".into(),
                             items: vec![
-                                release_card("Fresh", "2026"),
+                                fresh,
                                 release_card("Played", "2026"),
                                 release_card("Old", "2019"),
                             ],
@@ -2521,6 +2531,11 @@ mod tests {
             matches!(&row.items[0], Item::Card(c) if c.subtitle == "Album \u{2022} A"),
             "{row:?}"
         );
+        // Its artist's page marks it explicit, and so does Radar; one saved
+        // before that was kept still reads.
+        assert!(matches!(&row.items[0], Item::Card(c) if c.look.explicit));
+        let old: ReleasePick = serde_json::from_str(r#"{"id":"MPREb_x"}"#).unwrap();
+        assert!(!old.explicit);
     }
 
     #[test]

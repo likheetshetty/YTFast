@@ -190,8 +190,9 @@ paths:
   and only then does the queue move on (`App::moved_on`: no Stop, no
   Play, either of which would leave a gap). `App::keep_ahead` runs after
   every action and each frame's events, and lets it go once
-  `App::may_follow_on` no longer holds. A new way to change the queue
-  needs nothing more; a new reason for songs to start the usual way (as
+  `App::may_follow_on` no longer holds, or it was given as another
+  version than the one now wanted (a video whose song became known). A
+  new way to change the queue needs nothing more; a new reason for songs to start the usual way (as
   the video mode) belongs in `may_follow_on`. `moved_on` is read before
   `ended` in `handle_events`: the song that ends may be the one moved on
   to.

@@ -1292,10 +1292,36 @@ fn header_column(app: &App, ui: &mut egui::Ui, route: &Route, page: &Page, heade
         face(ui, 24.0, 8.0, theme::regular(12.0), 32.0);
     }
     ui.add_space(8.0);
-    for text in [&header.subtitle, &header.detail] {
-        if !text.is_empty() {
-            line(ui, text, theme::regular(words), PALETTE.secondary, 1);
-        }
+    if header.explicit && !header.subtitle.is_empty() {
+        // "Album • 2017", YouTube's "E" before it, the two centred.
+        let font = theme::regular(words);
+        let words = theme::fit(
+            ui,
+            &header.subtitle,
+            font,
+            PALETTE.secondary,
+            width - 20.0,
+            1,
+        );
+        let (rect, _) = ui.allocate_exact_size(vec2(width, words.size().y), Sense::hover());
+        widgets::marked_line(ui, rect.center(), words, PALETTE.secondary);
+    } else if !header.subtitle.is_empty() {
+        line(
+            ui,
+            &header.subtitle,
+            theme::regular(words),
+            PALETTE.secondary,
+            1,
+        );
+    }
+    if !header.detail.is_empty() {
+        line(
+            ui,
+            &header.detail,
+            theme::regular(words),
+            PALETTE.secondary,
+            1,
+        );
     }
     if !header.description.is_empty() {
         ui.add_space(8.0);
@@ -1388,13 +1414,22 @@ fn premium_header_details(
         response
     };
     if !header.subtitle.is_empty() {
-        line(
+        let badge = if header.explicit { 20.0 } else { 0.0 };
+        let words = theme::fit(
             ui,
             &header.subtitle,
             theme::medium(13.0),
             PALETTE.secondary,
+            (width - badge).max(0.0),
             1,
         );
+        let size = vec2(width, words.size().y);
+        let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+        if header.explicit {
+            widgets::explicit_badge(ui, pos2(rect.left(), rect.center().y - 8.0));
+        }
+        let at = pos2(rect.left() + badge, rect.top());
+        ui.painter().galley(at, words, PALETTE.secondary);
         ui.add_space(12.0);
     }
     let size = if width >= 560.0 { 48.0 } else { 32.0 };
@@ -1519,7 +1554,7 @@ fn header_buttons(app: &App, ui: &mut egui::Ui, route: &Route, page: &Page, head
                     if button.hovered()
                         && let Some(pick) = shuffle_pick(ui, route, page)
                     {
-                        widgets::warm_when_resting(app, ui, &pick.video_id);
+                        widgets::warm_when_resting(app, ui, &pick.video_id, &pick.kind);
                     }
                     if button.clicked() {
                         let first = shuffle_pick(ui, route, page).map(|t| t.video_id.clone());
@@ -1560,7 +1595,7 @@ fn header_buttons(app: &App, ui: &mut egui::Ui, route: &Route, page: &Page, head
                                 _ => None,
                             })
                 {
-                    widgets::warm_when_resting(app, ui, &first.video_id);
+                    widgets::warm_when_resting(app, ui, &first.video_id, &first.kind);
                 }
                 if button.clicked() {
                     app.act(match header_play {
@@ -2078,7 +2113,7 @@ fn artist_header(
         if button.hovered()
             && let Some(pick) = shuffle_pick(&row, route, page)
         {
-            widgets::warm_when_resting(app, &row, &pick.video_id);
+            widgets::warm_when_resting(app, &row, &pick.video_id, &pick.kind);
         }
         if button.clicked() {
             play_shuffle(app, &row);
@@ -2501,11 +2536,6 @@ fn section_block(
         }
     }
 
-    let playing = app
-        .playback
-        .entry
-        .as_ref()
-        .map(|e| e.track.video_id.as_str());
     let play_from = |start: usize| play_song(route, &section.tracks(), start);
     if song_shelf {
         // Quick picks: columns of four songs that scroll sideways.
@@ -2524,7 +2554,7 @@ fn section_block(
                         ui.spacing_mut().item_spacing.y = 0.0;
                         for (row, track) in chunk.iter().enumerate() {
                             let start = column * GRID_ROWS + row;
-                            let is_playing = playing == Some(track.video_id.as_str());
+                            let is_playing = app.plays_row(track);
                             widgets::track_row(app, ui, Row::GRID, track, None, is_playing, || {
                                 play_from(start)
                             });
@@ -2550,7 +2580,7 @@ fn section_block(
     widgets::rows(ui, style, shown.len(), |ui, row| {
         let start = shown[row];
         let track = tracks[start];
-        let is_playing = playing == Some(track.video_id.as_str());
+        let is_playing = app.plays_row(track);
         let number = numbered.then_some(start + 1);
         widgets::track_row(app, ui, style, track, number, is_playing, || {
             play_from(start)
@@ -2589,11 +2619,6 @@ fn section_block(
 /// artist, album or playlist, and for each song.
 fn results(app: &App, ui: &mut egui::Ui, route: &Route, style: Row, section: &Section) {
     let tracks = section.tracks();
-    let playing = app
-        .playback
-        .entry
-        .as_ref()
-        .map(|e| e.track.video_id.as_str());
     // Each song's place among the songs, for what a click on it plays.
     let mut song_at = Vec::with_capacity(section.items.len());
     let mut songs = 0;
@@ -2607,7 +2632,7 @@ fn results(app: &App, ui: &mut egui::Ui, route: &Route, style: Row, section: &Se
         match &section.items[index] {
             Item::Card(card) => widgets::card_row(app, ui, style, card),
             Item::Track(track) => {
-                let is_playing = playing == Some(track.video_id.as_str());
+                let is_playing = app.plays_row(track);
                 widgets::track_row(app, ui, style, track, None, is_playing, || {
                     play_song(route, &tracks, song_at[index])
                 });
@@ -2721,16 +2746,24 @@ fn top_result(app: &App, ui: &mut egui::Ui, route: &Route, section: &Section, to
     let mut y = rect.center().y - block / 2.0;
     ui.painter().galley(pos2(left, y), name, PALETTE.text);
     y += name_height + 8.0;
+    let explicit = match best {
+        Item::Track(track) => app.explicit(track),
+        Item::Card(card) => card.look.explicit,
+    };
+    let badge = if explicit { 20.0 } else { 0.0 };
     let subtitle = theme::fit(
         ui,
         &top.subtitle,
         theme::regular(words),
         PALETTE.secondary,
-        room,
+        (room - badge).max(0.0),
         1,
     );
+    if explicit {
+        widgets::explicit_badge(ui, pos2(left, y + (line_height - 16.0) / 2.0));
+    }
     ui.painter().galley(
-        pos2(left, y + (line_height - subtitle.size().y) / 2.0),
+        pos2(left + badge, y + (line_height - subtitle.size().y) / 2.0),
         subtitle,
         PALETTE.secondary,
     );
@@ -2834,13 +2867,8 @@ fn top_result(app: &App, ui: &mut egui::Ui, route: &Route, section: &Section, to
             .layout(Layout::top_down(Align::Min)),
     );
     list.spacing_mut().item_spacing.y = 0.0;
-    let playing = app
-        .playback
-        .entry
-        .as_ref()
-        .map(|e| e.track.video_id.as_str());
     for (index, track) in songs.iter().enumerate() {
-        let is_playing = playing == Some(track.video_id.as_str());
+        let is_playing = app.plays_row(track);
         widgets::track_row(
             app,
             &mut list,

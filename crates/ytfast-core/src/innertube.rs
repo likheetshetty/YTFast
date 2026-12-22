@@ -576,16 +576,17 @@ impl Session {
     /// What plays after a song: the playlist or album it came from, or a
     /// radio of similar songs when `playlist_id` is `None` (YouTube
     /// Music's own "Up next"). The body follows ytmusicapi's
-    /// `get_watch_playlist`.
+    /// `get_watch_playlist`. `songs_first`: see [`read::up_next`].
     pub async fn up_next(
         &self,
         video_id: &str,
         playlist_id: Option<&str>,
+        songs_first: bool,
     ) -> Result<UpNext, ApiError> {
         let body = next_body(video_id, playlist_id);
         let reply = self.call("next", body).await?;
         Ok(UpNext {
-            tracks: read::up_next(&reply),
+            tracks: read::up_next(&reply, songs_first),
             title: read::queue_title(&reply),
             chips: read::queue_chips(&reply),
         })
@@ -599,12 +600,13 @@ impl Session {
         video_id: &str,
         playlist_id: &str,
         params: Option<&str>,
+        songs_first: bool,
     ) -> Result<Vec<Track>, ApiError> {
         let mut body = next_body(video_id, Some(playlist_id));
         if let Some(params) = params {
             body["params"] = json!(params);
         }
-        Ok(read::up_next(&self.call("next", body).await?))
+        Ok(read::up_next(&self.call("next", body).await?, songs_first))
     }
 
     /// A song's radio as Radar takes it: the same request as its Up next,
@@ -618,8 +620,14 @@ impl Session {
     /// (`OLAK5uy_...`, `PL...`, `RDCLAK...`). YouTube sends a long one in
     /// batches; up to `MAX_QUEUE_BATCHES` more are asked for, as
     /// ytmusicapi's `get_watch_playlist` does. When one of them fails, the
-    /// songs already read are kept.
-    pub async fn playlist_queue(&self, playlist_id: &str) -> Result<Vec<Track>, ApiError> {
+    /// songs already read are kept. With `songs_first`, an album that still
+    /// names music videos then has its own playlist read once, which names
+    /// its songs ([`Session::album_songs`]).
+    pub async fn playlist_queue(
+        &self,
+        playlist_id: &str,
+        songs_first: bool,
+    ) -> Result<Vec<Track>, ApiError> {
         let body = json!({
             "enablePersistentPlaylistPanel": true,
             "isAudioOnly": true,
@@ -627,7 +635,7 @@ impl Session {
             "playlistId": playlist_id,
         });
         let reply = self.call("next", body.clone()).await?;
-        let mut tracks = read::up_next(&reply);
+        let mut tracks = read::up_next(&reply, songs_first);
         let mut next = read::queue_continuation(&reply);
         for _ in 0..MAX_QUEUE_BATCHES {
             let Some(token) = next.take() else { break };
@@ -639,14 +647,49 @@ impl Session {
                     break;
                 }
             };
-            let more = read::up_next(&reply);
+            let more = read::up_next(&reply, songs_first);
             if more.is_empty() {
                 break;
             }
             tracks.extend(more);
             next = read::queue_continuation(&reply);
         }
+        if songs_first && names_videos(playlist_id, &tracks) {
+            match self.album_songs(playlist_id, &tracks).await {
+                Ok(songs) => {
+                    for track in &mut tracks {
+                        if let Some((_, song)) = songs.iter().find(|(video, song)| {
+                            *video == track.video_id && song.set_video_id == track.set_video_id
+                        }) {
+                            *track = song.clone();
+                        }
+                    }
+                }
+                Err(e) => log::warn!("an album's songs did not load: {e}"),
+            }
+        }
         Ok(tracks)
+    }
+
+    /// The songs of an album whose `rows` are music videos: one request,
+    /// for the album's own playlist (`OLAK5uy_...`), which names the songs.
+    /// Each with the ID of the video it takes the place of
+    /// ([`read::album_songs`]).
+    pub async fn album_songs(
+        &self,
+        playlist_id: &str,
+        rows: &[Track],
+    ) -> Result<Vec<(String, Track)>, ApiError> {
+        let list = self.track_page(&format!("VL{playlist_id}")).await?.tracks;
+        let songs = read::album_songs(rows, &list);
+        // Counts only, no names: how an account's albums come.
+        log::info!(
+            "an album's playlist: {} rows, {} videos, {} songs found",
+            rows.len(),
+            rows.iter().filter(|t| t.is_video()).count(),
+            songs.len()
+        );
+        Ok(songs)
     }
 
     /// What YouTube says about one song: whether it plays for this account,
@@ -731,6 +774,12 @@ impl Session {
     }
 }
 
+/// Whether the album `playlist_id` (`OLAK5uy_...`) came with music videos
+/// among its `rows`, so its own playlist is worth asking for its songs.
+pub fn names_videos(playlist_id: &str, rows: &[Track]) -> bool {
+    playlist_id.starts_with("OLAK5uy_") && rows.iter().any(Track::is_video)
+}
+
 /// Whether YouTube answered as it does when the sign-in sent is no longer
 /// accepted: it refused the request, or (to the web page's own requests)
 /// replied as if nobody were signed in.
@@ -790,6 +839,22 @@ mod tests {
              #HttpOnly_.youtube.com\tTRUE\t/\tTRUE\t4102444800\tLOGIN_INFO\tlogin\n",
         );
         Session::new(reqwest::Client::new(), cookies, config)
+    }
+
+    /// Only an album that came with music videos is asked for its songs.
+    #[test]
+    fn only_an_album_of_videos_asks_for_its_songs() {
+        let row = |kind| Track {
+            kind,
+            ..Track::default()
+        };
+        let song = row(read::TrackKind::Song);
+        let video = row(read::TrackKind::MusicVideo);
+        assert!(names_videos("OLAK5uy_x", &[song.clone(), video.clone()]));
+        assert!(!names_videos("OLAK5uy_x", &[song]));
+        for playlist in ["PLx", "LM", "RDCLAK5uy_x", "RDAMVMx"] {
+            assert!(!names_videos(playlist, std::slice::from_ref(&video)));
+        }
     }
 
     /// A renewer that hands out a sign-in with another `SAPISID`, and

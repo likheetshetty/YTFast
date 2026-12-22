@@ -91,6 +91,76 @@ fn fan_video(i: usize) -> Track {
     }
 }
 
+/// The music video of made-up song `i`, as an album's or a playlist's row
+/// names it: its own ID, a longer title, its still.
+fn official_video(i: usize) -> Track {
+    let song = song(i);
+    let video_id = format!("{VIDEO_OF}{:07}", i % SONGS.len());
+    Track {
+        title: format!("{} (Official Video)", song.title),
+        kind: TrackKind::MusicVideo,
+        thumbnail: Some(Thumb {
+            url: format!("demo://still/{video_id}"),
+            width: 400,
+            height: 225,
+        }),
+        duration_seconds: Some(length(&video_id) as u32),
+        video_id,
+        like: Some(Rating::Indifferent),
+        more: None,
+        ..song
+    }
+}
+
+/// What the ID of a made-up song's music video starts with, before the
+/// song's number.
+const VIDEO_OF: &str = "demovid";
+
+/// A made-up music video that YouTube pairs with no song.
+fn video_alone() -> Track {
+    Track {
+        video_id: "demoalone01".into(),
+        title: "Rooftop Session (Live)".into(),
+        thumbnail: Some(Thumb {
+            url: "demo://still/demoalone01".into(),
+            width: 400,
+            height: 225,
+        }),
+        ..official_video(20)
+    }
+}
+
+/// The song of a made-up music video ([`official_video`]); none for any
+/// other ([`video_alone`]).
+pub fn song_of(video_id: &str) -> Option<Track> {
+    let i = video_id.strip_prefix(VIDEO_OF)?.parse::<usize>().ok()?;
+    let video = Track {
+        set_video_id: None,
+        ..official_video(i)
+    };
+    Some(video.as_song(&song(i)))
+}
+
+/// The songs of the made-up album whose page names their music videos
+/// ([`ALBUM_OF_VIDEOS`]): each video's ID, and its song's row. Empty for
+/// any other page.
+pub fn album_songs(route: &Route) -> Vec<(String, Track)> {
+    let Route::Browse { id, .. } = route else {
+        return Vec::new();
+    };
+    if *id != id_for(ALBUM_OF_VIDEOS, PageKind::Album) {
+        return Vec::new();
+    }
+    page(route, None)
+        .tracks()
+        .into_iter()
+        .filter_map(|row| Some((row.video_id.clone(), row.as_song(&song_of(&row.video_id)?))))
+        .collect()
+}
+
+/// The made-up album whose songs YouTube names by their music videos.
+const ALBUM_OF_VIDEOS: &str = "Skylines";
+
 /// The song's length in seconds, made up but always the same.
 pub fn length(video_id: &str) -> f64 {
     150.0 + (seed(video_id) % 150) as f64
@@ -184,7 +254,10 @@ fn chart(from: usize, count: usize) -> Vec<Item> {
 
 /// A music video's card: a wide picture, the artist and the views.
 fn video(i: usize) -> Item {
-    let track = song(i);
+    let track = Track {
+        video_id: official_video(i).video_id,
+        ..song(i)
+    };
     Item::Card(Card {
         menu: None,
         subtitle: format!("{} \u{2022} {}M views", track.artists, 2 + i % 9),
@@ -200,6 +273,7 @@ fn video(i: usize) -> Item {
         look: CardLook {
             wide: true,
             play_centered: true,
+            kind: TrackKind::MusicVideo,
             ..CardLook::default()
         },
     })
@@ -369,9 +443,13 @@ fn album_card(album: &str) -> Item {
     let Item::Card(mut card) = card(album, &format!("Album • {artist}"), PageKind::Album) else {
         unreachable!("a card")
     };
-    // Two made-up albums are explicit.
-    card.look.explicit = matches!(album, "Night Ferries" | "Insert Coin");
+    card.look.explicit = explicit_album(album);
     Item::Card(card)
+}
+
+/// Two made-up albums are explicit.
+fn explicit_album(album: &str) -> bool {
+    matches!(album, "Night Ferries" | "Insert Coin")
 }
 
 /// A list of songs, or a carousel of cards.
@@ -1021,6 +1099,13 @@ fn browse(id: &str) -> Page {
             for (row, item) in tracks.iter_mut().enumerate() {
                 if let Item::Track(track) = item {
                     let plays = 9 + seed(&track.video_id) % 40 - row as u64;
+                    let number = (0..SONGS.len()).find(|&i| song(i).video_id == track.video_id);
+                    if let Some(i) = number.filter(|_| name == ALBUM_OF_VIDEOS) {
+                        *track = Track {
+                            set_video_id: Some(format!("demorow{row}")),
+                            ..official_video(i)
+                        };
+                    }
                     track.more = Some(Box::new(TrackMore {
                         menu: track.more.take().and_then(|more| more.menu),
                         counterpart: None,
@@ -1046,6 +1131,7 @@ fn browse(id: &str) -> Page {
                     owner: artist.into(),
                     thumbnail: thumb(name),
                     round: false,
+                    explicit: explicit_album(name),
                     // Its own songs, when queued from its menu.
                     library_id: Some(format!("demo-album-{name}")),
                     saved: Some(false),
@@ -1210,8 +1296,16 @@ fn browse(id: &str) -> Page {
             )],
         },
         _ => {
-            let mut tracks = songs((seed(name) % 24) as usize, 14);
+            let first = (seed(name) % 24) as usize;
+            let mut tracks = songs(first, 14);
             let mix = name.ends_with("Mix");
+            // One playlist has videos among its songs, as people's have: a
+            // song's music video, a fan's, and one that has no song.
+            if name == "Late night" {
+                tracks[2] = Item::Track(official_video(first + 2));
+                tracks[4] = Item::Track(fan_video(first + 4));
+                tracks[7] = Item::Track(video_alone());
+            }
             if !mix {
                 // The listener's own: its rows can be taken out.
                 for (row, item) in tracks.iter_mut().enumerate() {
@@ -1562,8 +1656,10 @@ fn search_only(query: &str, params: &str) -> Page {
     }
 }
 
-/// The songs a "play" button plays: an album's or playlist's own songs.
-pub fn playlist_songs(playlist_id: &str) -> Vec<Track> {
+/// The songs a "play" button plays: an album's or playlist's own songs. An
+/// album named by its music videos gives their songs with `songs_first`, as
+/// `Session::playlist_queue` does.
+pub fn playlist_songs(playlist_id: &str, songs_first: bool) -> Vec<Track> {
     let route = if playlist_id == "LM" {
         Route::Liked
     } else {
@@ -1572,6 +1668,12 @@ pub fn playlist_songs(playlist_id: &str) -> Vec<Track> {
             params: None,
         }
     };
+    if songs_first {
+        let songs = album_songs(&route);
+        if !songs.is_empty() {
+            return songs.into_iter().map(|(_, song)| song).collect();
+        }
+    }
     page(&route, None).tracks()
 }
 
@@ -1943,13 +2045,26 @@ mod tests {
     fn play_buttons_play_the_page_songs() {
         // Liked Music: the songs liked, every other one.
         let liked = (0..SONGS.len()).filter(|&i| liked_song(i)).count();
-        assert_eq!(playlist_songs("LM").len(), liked);
+        assert_eq!(playlist_songs("LM", true).len(), liked);
         assert!(
-            playlist_songs("LM")
+            playlist_songs("LM", true)
                 .iter()
                 .all(|t| t.like == Some(Rating::Like))
         );
-        let album = playlist_songs("demo-album-Postcards");
+        // One album is named by its music videos: its songs come from it
+        // with songs first, each its row's.
+        let videos = playlist_songs("demo-album-Skylines", false);
+        let songs = playlist_songs("demo-album-Skylines", true);
+        assert_eq!(videos.len(), songs.len());
+        for (video, song) in videos.iter().zip(&songs) {
+            assert_eq!(video.kind, TrackKind::MusicVideo);
+            assert_eq!(song.kind, TrackKind::Song);
+            assert_eq!(song.video(), Some(video.video_id.as_str()));
+            assert_eq!(song.set_video_id, video.set_video_id);
+        }
+        assert_eq!(song_of(&videos[0].video_id).unwrap().title, songs[0].title);
+        assert_eq!(song_of(&video_alone().video_id), None);
+        let album = playlist_songs("demo-album-Postcards", true);
         assert_eq!(album.len(), 3);
         assert!(
             album
@@ -1959,7 +2074,7 @@ mod tests {
         // An album's menu queues the album's own songs.
         let page = browse("demo-album-Postcards");
         let id = page.header.and_then(|h| h.library_id).expect("an ID");
-        assert_eq!(playlist_songs(&id), album);
+        assert_eq!(playlist_songs(&id, true), album);
     }
 
     #[test]
