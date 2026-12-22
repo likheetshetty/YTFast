@@ -321,7 +321,7 @@ fn darky_bar(app: &App, ui: &mut egui::Ui, bar: Rect, entry: &Entry) {
         title,
         PALETTE.text,
     );
-    let parts = byline_parts(track);
+    let parts = byline_parts(app, track);
     byline(
         app,
         ui,
@@ -610,7 +610,7 @@ fn middle_group(app: &App, ui: &mut egui::Ui, bar: Rect, from: f32, to: f32, ent
     let size = theme::text_size(ui);
     let line_height = size * 1.2;
     let title = theme::fit(ui, &track.title, theme::medium(size), PALETTE.text, room, 1);
-    let parts = byline_parts(track);
+    let parts = byline_parts(app, track);
     let under_width = if line.is_empty() {
         let joined = parts
             .parts
@@ -724,7 +724,7 @@ struct Byline {
     badge: f32,
 }
 
-fn byline_parts(track: &ytfast_core::read::Track) -> Byline {
+fn byline_parts(app: &App, track: &ytfast_core::read::Track) -> Byline {
     let mut parts = Vec::new();
     if !track.artists.is_empty() {
         let to = track.artist_id.clone().map(|id| Route::browse(id, None));
@@ -736,7 +736,7 @@ fn byline_parts(track: &ytfast_core::read::Track) -> Byline {
     }
     Byline {
         parts,
-        badge: if track.explicit() { 20.0 } else { 0.0 },
+        badge: if app.explicit(track) { 20.0 } else { 0.0 },
     }
 }
 

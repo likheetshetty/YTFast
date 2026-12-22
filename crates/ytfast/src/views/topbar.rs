@@ -917,15 +917,20 @@ fn suggestions(
                     let index = words.len() + k;
                     let (row, response) =
                         ui.allocate_exact_size(vec2(ui.available_width(), 56.0), Sense::click());
-                    let (title, line, thumb, round) = match item {
-                        Item::Track(track) => {
-                            (&track.title, track_line(track), &track.thumbnail, false)
-                        }
+                    let (title, line, thumb, round, explicit) = match item {
+                        Item::Track(track) => (
+                            &track.title,
+                            track_line(track),
+                            &track.thumbnail,
+                            false,
+                            app.explicit(track),
+                        ),
                         Item::Card(card) => (
                             &card.title,
                             card.subtitle.clone(),
                             &card.thumbnail,
                             card.round,
+                            card.look.explicit,
                         ),
                     };
                     response.widget_info(|| {
@@ -960,13 +965,19 @@ fn suggestions(
                         PALETTE.text,
                         width,
                     );
+                    let under = top + line_height + 3.0;
+                    let badge = if explicit { 20.0 } else { 0.0 };
+                    if explicit {
+                        let at = pos2(left, under + (line_height - 16.0) / 2.0);
+                        widgets::explicit_badge(ui, at);
+                    }
                     theme::paint_line(
                         ui,
-                        pos2(left, top + line_height + 3.0),
+                        pos2(left + badge, under),
                         &line,
                         theme::regular(size),
                         PALETTE.secondary,
-                        width,
+                        (width - badge).max(0.0),
                     );
                     if response.clicked() {
                         picked = Some(*item);

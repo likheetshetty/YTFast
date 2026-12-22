@@ -250,6 +250,8 @@ fn genres(ui: &mut egui::Ui, genres: &[(String, f64)]) {
 /// A row of a list: its words, how many times (when counted), and what
 /// pressing it does.
 struct Line {
+    /// The song's ID, for its explicit mark (none for an artist).
+    song: Option<String>,
     title: String,
     under: String,
     times: String,
@@ -283,6 +285,7 @@ fn plain(tracks: &[Track]) -> Vec<Line> {
 
 fn song_line(track: &Track, times: String) -> Line {
     Line {
+        song: Some(track.video_id.clone()),
         title: track.title.clone(),
         under: track.artists.clone(),
         times,
@@ -300,6 +303,7 @@ fn artists(counted: &[ArtistCount]) -> Vec<Line> {
     counted
         .iter()
         .map(|a| Line {
+            song: None,
             title: a.name.clone(),
             under: String::new(),
             times: if a.plays == 1 {
@@ -363,13 +367,15 @@ fn list(app: &App, ui: &mut egui::Ui, title: &str, lines: &[Line]) {
             words.width(),
             1,
         );
+        let explicit = line.song.as_ref().is_some_and(|id| app.explicit_id(id));
+        let badge = if explicit { 20.0 } else { 0.0 };
         let under = (!line.under.is_empty()).then(|| {
             theme::fit(
                 ui,
                 &line.under,
                 theme::regular(13.0),
                 PALETTE.secondary,
-                words.width(),
+                words.width() - badge,
                 1,
             )
         });
@@ -379,6 +385,11 @@ fn list(app: &App, ui: &mut egui::Ui, title: &str, lines: &[Line]) {
         painter.galley(at, title, PALETTE.text);
         if let Some(under) = under {
             at.y += title_height + 2.0;
+            if explicit {
+                let middle = at.y + under.size().y / 2.0;
+                super::widgets::explicit_badge(ui, pos2(at.x, middle - 8.0));
+                at.x += badge;
+            }
             painter.galley(at, under, PALETTE.secondary);
         }
         if !line.times.is_empty() {

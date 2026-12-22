@@ -176,13 +176,18 @@ fn carry(
         PALETTE.text,
         words,
     );
+    let badge = if app.explicit(track) { 20.0 } else { 0.0 };
+    if badge > 0.0 {
+        let middle = first + size * 1.8;
+        widgets::explicit_badge(&ghost, pos2(art.right() + 16.0, middle - 8.0));
+    }
     theme::paint_line(
         &ghost,
-        pos2(art.right() + 16.0, first + size * 1.2),
+        pos2(art.right() + 16.0 + badge, first + size * 1.2),
         &track.artists,
         theme::regular(size),
         PALETTE.secondary,
-        words,
+        words - badge,
     );
     // Near the list's top or bottom, it scrolls that way.
     let view = ui.clip_rect();

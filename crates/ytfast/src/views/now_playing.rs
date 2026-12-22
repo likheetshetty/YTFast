@@ -526,12 +526,23 @@ fn premium_cover(app: &App, ui: &mut egui::Ui, area: Rect, entry: &Entry) -> Rec
         PALETTE.text,
     );
     details.add_space(6.0);
-    theme::label(
-        &mut details,
-        &entry.track.artists,
-        theme::regular(16.0 + 4.0 * grow),
-        PALETTE.secondary,
-    );
+    let font = theme::regular(16.0 + 4.0 * grow);
+    if app.explicit(&entry.track) {
+        let room = words.width();
+        let artists = theme::fit(
+            &details,
+            &entry.track.artists,
+            font,
+            PALETTE.secondary,
+            room - 20.0,
+            1,
+        );
+        let size = vec2(room, artists.size().y.max(16.0));
+        let (rect, _) = details.allocate_exact_size(size, Sense::hover());
+        widgets::marked_line(&details, rect.center(), artists, PALETTE.secondary);
+    } else {
+        theme::label(&mut details, &entry.track.artists, font, PALETTE.secondary);
+    }
     panel
 }
 

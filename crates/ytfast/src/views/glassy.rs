@@ -1030,7 +1030,7 @@ fn full_screen(
     video::switch(app, ui, places.switch);
     picture(app, ui, entry, places.cover, places.cover, style);
     if !video {
-        song_under(ui, entry, places.cover);
+        song_under(app, ui, entry, places.cover);
     }
     let mut panel = ui.new_child(
         UiBuilder::new()
@@ -1045,9 +1045,9 @@ fn full_screen(
 /// at 50%: Better Lyrics' `1.5rem`, the theme's colour), each centred under
 /// the cover, 20 under it (`padding-top: 2rem`) and 2.5 apart, one line
 /// each.
-fn song_under(ui: &egui::Ui, entry: &Entry, cover: Rect) {
-    let width = cover.width();
-    let line = |text: &str, size: f32, color: Color32| {
+fn song_under(app: &App, ui: &egui::Ui, entry: &Entry, cover: Rect) {
+    let explicit = app.explicit(&entry.track);
+    let line = |text: &str, size: f32, color: Color32, width: f32| {
         let mut job = egui::text::LayoutJob::simple_singleline(
             text.to_string(),
             fastframe_fonts::Weight::Bold.font_id(size),
@@ -1059,15 +1059,21 @@ fn song_under(ui: &egui::Ui, entry: &Entry, cover: Rect) {
         ui.fonts_mut(|f| f.layout_job(job))
     };
     let half = Color32::from_white_alpha(128);
-    let title = line(&entry.track.title, 25.0, PALETTE.text);
-    let artist = line(&entry.track.artists, 15.0, half);
+    let title = line(&entry.track.title, 25.0, PALETTE.text, cover.width());
+    let badge = if explicit { 20.0 } else { 0.0 };
+    let artist = line(&entry.track.artists, 15.0, half, cover.width() - badge);
     let title_top = cover.bottom() + 20.0;
     let artist_top = title_top + title.size().y + 2.5;
     let x = |galley: &Arc<Galley>| cover.center().x - galley.size().x / 2.0;
     ui.painter()
         .galley(pos2(x(&title), title_top), title, PALETTE.text);
-    ui.painter()
-        .galley(pos2(x(&artist), artist_top), artist, half);
+    if explicit {
+        let middle = pos2(cover.center().x, artist_top + artist.size().y / 2.0);
+        widgets::marked_line(ui, middle, artist, half);
+    } else {
+        ui.painter()
+            .galley(pos2(x(&artist), artist_top), artist, half);
+    }
 }
 
 /// Where things go in full screen.
