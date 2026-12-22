@@ -66,7 +66,8 @@ paths:
   by 1440 one, at 953 by 536 a 1920 by 1080 one), smaller. The demo starts
   in YouTube Music's look (it saves no settings); Settings' look buttons
   (`Theme::OFFERED`, by the names Settings shows: "Dynamic Background",
-  "Better-YTM"...) can be pressed by name, and `YTFAST_DEMO_LOOK`
+  "Better-YTM"...) can be pressed by name, on its Appearance tab (Settings
+  opens on the tab it was left on: press "Appearance" first), and `YTFAST_DEMO_LOOK`
   (a look's name, as Settings lists it) starts the demo in that look.
   Whether something moves well shows only in a film (from 1.16.0):
   `tools/look/demo.ps1 film -Name open -Frames 30 -Text "press Open the

@@ -56,20 +56,19 @@ YouTube Music **Premium** accounts, on **Mac (Apple Silicon)** and **Windows**.
 - **Updates itself**: new versions download in the background and install
   when you restart.
 
-## Five looks, one layout
+## Eight looks
 
 <p align="center">
-  <img src="docs/images/looks.jpg" alt="YTFast's Home cut in five bands, one for each look: YouTube Music's own, Premium, Dynamic Background, Apple Music Refine and Glassy Blur. Every part is in the same place in each, so the bands join." width="100%">
+  <img src="docs/images/looks.jpg" alt="YTFast's Home in its eight looks, with made-up music: YouTube Music's own, Apple Music Refine, Glassy Blur, Better-YTM, Dynamic Background, Darky, Spotifont and Lucid." width="100%">
 </p>
 
 Choose in **Settings**: **YouTube Music's own** look (the default),
-**Premium** (charcoal and glass, with the playing song's colours behind
-it), **Dynamic Background** (the cover's colours, moving while it plays,
-with large lyrics), or two after themes from Better Lyrics' store,
-**Apple Music Refine** and **Glassy Blur** (Apple Music's lyrics). A look
-changes colours, the background, the font and the corners; every button
-stays where it is. Every look but YouTube Music's own moves, too:
-buttons, covers and the player page answer what you do.
+**Dynamic Background** (the cover's colours, moving while it plays, with
+large lyrics), **Apple Music Refine** (calm glass over the cover's colours,
+with Apple Music's lyrics), **Glassy Blur**, **Better-YTM**, **Darky**,
+**Spotifont** or **Lucid**. All but the first began as themes from Better
+Lyrics' store. Every look but YouTube Music's own moves, too: buttons,
+covers and the player page answer what you do.
 
 ## Get it
 
