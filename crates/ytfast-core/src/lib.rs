@@ -5,6 +5,7 @@
 //! - [`cookies`]: the YouTube sign-in, read from a browser's cookies.
 //! - [`auth`] and [`ytcfg`]: what makes requests look like the web client.
 //! - [`innertube`]: requests to YouTube Music's internal API.
+//! - [`invite`]: links to playlists, and the invites among them.
 //! - [`library`]: more of the account, and changing it: ratings, the
 //!   library, subscriptions, playlists, search suggestions, lyrics.
 //! - [`read`]: reading YouTube's replies (the only place that does), and
@@ -38,6 +39,7 @@ pub mod eq;
 pub mod genre;
 pub mod helpers;
 pub mod innertube;
+pub mod invite;
 pub mod library;
 pub mod lrclib;
 pub mod lyrics;

@@ -14,6 +14,7 @@ mod player_bar;
 mod queue_panel;
 mod selection_bar;
 pub(crate) mod settings;
+mod sharing;
 mod sidebar;
 mod signin;
 mod stats;

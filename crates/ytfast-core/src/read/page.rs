@@ -419,6 +419,9 @@ pub struct Header {
     /// [`Header::play`], [`Header::shuffle`] and [`Header::radio`]. Kept
     /// apart so that a page (which the app keeps many of) stays small.
     pub buttons: Option<Box<HeaderButtons>>,
+    /// The people who make a playlist together; and, on the account's own,
+    /// who can see it and vote ([`super::Shared`]).
+    pub shared: Option<Box<super::Shared>>,
 }
 
 impl Header {
@@ -1062,14 +1065,7 @@ fn header(key: &str, h: &Value, reply: &Value) -> Header {
     };
     // A playlist's maker, in its "facepile": a picture and a name.
     let face = h.pointer("/facepile/avatarStackViewModel");
-    let face_picture = face
-        .and_then(|f| f.pointer("/avatars/0/avatarViewModel/image/sources/0/url"))
-        .and_then(Value::as_str)
-        .map(|url| Thumb {
-            url: url.to_string(),
-            width: 48,
-            height: 48,
-        });
+    let faces = face.map(super::shared::faces).unwrap_or_default();
     // Its name is its text, or (several makers) what it says to screen
     // readers.
     let face_name = face
@@ -1087,6 +1083,12 @@ fn header(key: &str, h: &Value, reply: &Value) -> Header {
     let mut owner = t("straplineTextOne");
     if owner.is_empty() {
         owner = face_name.unwrap_or_default();
+        // Several makers: "by Alex and 2 others".
+        if faces.len() > 1
+            && let Some(names) = owner.strip_prefix("by ")
+        {
+            owner = names.to_string();
+        }
     }
     let mut header = Header {
         title: t("title"),
@@ -1096,7 +1098,7 @@ fn header(key: &str, h: &Value, reply: &Value) -> Header {
         owner_picture: h
             .get("straplineThumbnail")
             .and_then(Thumb::best)
-            .or(face_picture),
+            .or(faces.into_iter().next()),
         // An album's comes in a shelf of its own; an artist's as text.
         description: h
             .pointer("/description/musicDescriptionShelfRenderer/description")
@@ -1150,6 +1152,7 @@ fn header(key: &str, h: &Value, reply: &Value) -> Header {
         // have no Save button.
         let own = find_key(reply, "musicEditablePlaylistDetailHeaderRenderer");
         header.editable = own.is_some();
+        header.shared = super::shared::shared_header(h, own);
         header.saved = saved;
         header.library_id = saves
             .or_else(|| {

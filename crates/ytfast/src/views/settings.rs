@@ -325,7 +325,7 @@ fn card_corners() -> CornerRadius {
 }
 
 /// Rows set together: a pane a shade lighter than the page.
-fn card(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
+pub(super) fn card(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
     egui::Frame::new()
         .fill(PALETTE.surface.gamma_multiply(0.7))
         .corner_radius(card_corners())
@@ -352,7 +352,7 @@ fn hairline(ui: &egui::Ui) {
 /// A row of a card: its title and, under it, what it does; at the right, in
 /// the `room` left there, its control. Its response, for a row that can be
 /// clicked whole.
-fn row(
+pub(super) fn row(
     ui: &mut egui::Ui,
     title: &str,
     about: &str,

@@ -7,6 +7,7 @@ Replies from YouTube Music's internal API, used to test the readers in
 |---|---|
 | `playlist_signed_in_premium.json` | Real reply (March 2024), signed in with Premium. Trimmed from ytmusicapi's `tests/data/2024_03_get_playlist.json`. |
 | `playlist_collaborative.json` | Real reply (October 2025), signed out, collaborative playlist with the same song twice. Trimmed from ytmusicapi's `tests/data/2025_10_get_playlist_collaborative.json`. |
+| `playlist_voting_signed_out.json` | Real reply (23 December 2026), signed out, for ytmusicapi's public test playlist "Playlist with votes": who added each song, vote totals, the header of a shared playlist and its seven orders. Trimmed; the owner's name, picture and channel are made up. |
 | `playlist_signed_out.json` | Real reply (December 2025), signed out. Trimmed from ytmusicapi's `tests/data/2025_12_get_playlist_audio.json`. |
 | `history_synthetic.json` | Written by hand in the History layout ytmusicapi reads (`singleColumnBrowseResultsRenderer` → `musicShelfRenderer`). Not a real reply. |
 | `account_menu_synthetic.json` | Written by hand in the `account/account_menu` layout ytmusicapi reads. Not a real reply. |

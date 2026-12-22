@@ -1,9 +1,11 @@
 //! A page's sort button: the Library's "Recent activity", "A to Z" and so
-//! on (`musicSortFilterButtonRenderer`).
+//! on (`musicSortFilterButtonRenderer`), and a playlist's "Top voted",
+//! "Newest first" and so on (`sortFilterSubMenuRenderer`).
 
 use serde_json::Value;
 
-use super::{find_key, text};
+use super::{collect, find_key, text};
+use crate::library::PlaylistOrder;
 
 /// A page's sort button: the order shown, and every order it offers.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -20,11 +22,16 @@ pub struct SortOrder {
     pub title: String,
     pub browse_id: String,
     pub params: String,
+    /// On some of the account's own playlists, choosing an order keeps the
+    /// playlist in it, for everyone: that order, with no page to ask for.
+    pub keeps: Option<PlaylistOrder>,
 }
 
 /// The page's sort button, when it has one with orders that can be read.
 pub(super) fn sort_menu(reply: &Value) -> Option<SortMenu> {
-    let button = find_key(reply, "musicSortFilterButtonRenderer")?;
+    let Some(button) = find_key(reply, "musicSortFilterButtonRenderer") else {
+        return playlist_menu(reply);
+    };
     let chosen = button.get("title").and_then(text)?;
     let orders: Vec<SortOrder> = button
         .pointer("/menu/musicMultiSelectMenuRenderer/options")?
@@ -41,7 +48,51 @@ pub(super) fn sort_menu(reply: &Value) -> Option<SortMenu> {
                 title,
                 browse_id,
                 params,
+                keeps: None,
             })
+        })
+        .collect();
+    (!orders.is_empty()).then_some(SortMenu { chosen, orders })
+}
+
+/// A playlist's orders. Each names, by a key, a command that stands
+/// elsewhere in the reply (`commandEntity`) and reloads the page; on the
+/// account's own playlists others report an edit that keeps the order.
+fn playlist_menu(reply: &Value) -> Option<SortMenu> {
+    let menu = find_key(reply, "sortFilterSubMenuRenderer")?;
+    let mut commands = Vec::new();
+    collect(reply, "commandEntity", &mut commands);
+    let mut chosen = String::new();
+    let orders: Vec<SortOrder> = menu
+        .get("subMenuItems")?
+        .as_array()?
+        .iter()
+        .filter_map(|item| {
+            let title = item.get("title")?.as_str()?.to_string();
+            let order = if let Some(edit) = find_key(item, "playlistEditEndpoint") {
+                SortOrder {
+                    keeps: Some(PlaylistOrder::from_action(edit.pointer("/actions/0")?)?),
+                    title,
+                    ..SortOrder::default()
+                }
+            } else {
+                let key = find_key(item, "commandEntityKey")?;
+                let command = commands.iter().find(|c| c.get("key") == Some(key))?;
+                let token = find_key(command, "reloadContinuationData")?
+                    .get("continuation")?
+                    .as_str()?;
+                let (browse_id, params) = reloaded_browse(token)?;
+                SortOrder {
+                    title,
+                    browse_id,
+                    params,
+                    keeps: None,
+                }
+            };
+            if item.get("selected").and_then(Value::as_bool) == Some(true) {
+                chosen.clone_from(&order.title);
+            }
+            Some(order)
         })
         .collect();
     (!orders.is_empty()).then_some(SortMenu { chosen, orders })
@@ -196,6 +247,58 @@ mod tests {
             ]
         );
         assert_eq!(sort_menu(&json!({})), None);
+    }
+
+    #[test]
+    fn a_playlists_orders() {
+        let path = format!(
+            "{}/tests/fixtures/playlist_voting_signed_out.json",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        let reply: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let menu = sort_menu(&reply).expect("a sort menu");
+        assert_eq!(menu.chosen, "Top voted");
+        let titles: Vec<&str> = menu.orders.iter().map(|o| o.title.as_str()).collect();
+        assert_eq!(
+            titles,
+            [
+                "Top voted",
+                "Default ordering",
+                "Newest first",
+                "Oldest first",
+                "Title",
+                "Artist",
+                "Album"
+            ]
+        );
+        let by_title = &menu.orders[4];
+        assert_eq!(by_title.browse_id, "VLPLa90Y86mjW3fKMrV_EPZ2-WZH8a50ss-b");
+        assert_eq!(by_title.params, "oAYBwgYCIgDaCAQIARAF");
+        assert_eq!(by_title.keeps, None);
+    }
+
+    #[test]
+    fn an_own_playlists_orders_are_kept() {
+        let item = |title: &str, action: Value| {
+            json!({"title": title, "selected": title == "Default ordering", "serviceEndpoint": {
+                "playlistEditEndpoint": {"playlistId": "PLown", "actions": [action]}
+            }})
+        };
+        let order =
+            |n: u8| json!({"action": "ACTION_SET_PLAYLIST_VIDEO_ORDER", "playlistVideoOrder": n});
+        let menu = sort_menu(&json!({"sortFilterSubMenuRenderer": {"subMenuItems": [
+            item("Default ordering", order(0)),
+            item("Top voted", order(6)),
+            item("Something new", order(12)),
+            {"title": "Without a command", "selected": false}
+        ]}}))
+        .unwrap();
+        assert_eq!(menu.chosen, "Default ordering");
+        let kept: Vec<_> = menu.orders.iter().map(|o| o.keeps).collect();
+        assert_eq!(
+            kept,
+            [Some(PlaylistOrder::Manual), Some(PlaylistOrder::TopVoted)]
+        );
     }
 
     #[test]

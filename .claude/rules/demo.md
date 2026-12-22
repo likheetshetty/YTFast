@@ -74,6 +74,11 @@ paths:
   "Better-YTM"...) can be pressed by name, on its Appearance tab (Settings
   opens on the tab it was left on: press "Appearance" first), and `YTFAST_DEMO_LOOK`
   (a look's name, as Settings lists it) starts the demo in that look.
+  "Beach weekend" (in the menu on the left) is a playlist made with two
+  friends; its Copy invite link gives a link that, typed in the search box
+  with Enter, opens a friend's "Picnic" and asks to join it
+  (`demo::INVITE`; `jct=ended` is refused). "Gym"'s Sort shows the orders
+  YouTube keeps for everyone; every other playlist is private.
   Whether something moves well shows only in a film (from 1.16.0):
   `tools/look/demo.ps1 film -Name open -Frames 30 -Text "press Open the
   player page"` (`ytfast --demo --film "30|folder|press Name"`,

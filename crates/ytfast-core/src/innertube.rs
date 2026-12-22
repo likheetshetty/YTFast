@@ -311,6 +311,28 @@ impl Session {
         self.send(endpoint, query, body, self.context(), true).await
     }
 
+    /// [`Session::call`] for a request YouTube also answers with "not signed
+    /// in" (HTTP 401) when it only refuses it: joining a playlist the
+    /// account is in already. The refusal is given back as it is; the
+    /// sign-in is not read again and the request not repeated.
+    pub(crate) async fn call_refusable(
+        &self,
+        endpoint: &str,
+        mut body: Value,
+    ) -> Result<Value, ApiError> {
+        body["context"] = self.context();
+        refusal(self.post(&self.address(endpoint), &[], &body).await)
+    }
+
+    fn address(&self, endpoint: &str) -> String {
+        let mut url = format!("{ORIGIN}/youtubei/v1/{endpoint}?prettyPrint=false");
+        if let Some(key) = &self.config.api_key {
+            url.push_str("&key=");
+            url.push_str(key);
+        }
+        url
+    }
+
     /// Sends a request, and once more with the sign-in read again when
     /// YouTube did not accept it. `own_client` is a request as the web page
     /// itself, whose replies say whether YouTube saw a signed-in account.
@@ -326,11 +348,7 @@ impl Session {
             body = json!({});
         }
         body["context"] = context;
-        let mut url = format!("{ORIGIN}/youtubei/v1/{endpoint}?prettyPrint=false");
-        if let Some(key) = &self.config.api_key {
-            url.push_str("&key=");
-            url.push_str(key);
-        }
+        let url = self.address(endpoint);
         let used = self.renewals.load(Ordering::Acquire);
         let reply = self.post(&url, query, &body).await;
         if !not_accepted(&reply, own_client) {
@@ -819,6 +837,18 @@ pub(crate) fn next_body(video_id: &str, playlist_id: Option<&str>) -> Value {
     })
 }
 
+/// What [`Session::call_refusable`] makes of an answer: a refused sign-in is
+/// a plain refusal.
+fn refusal(reply: Result<Value, ApiError>) -> Result<Value, ApiError> {
+    if not_accepted(&reply, true) {
+        return Err(ApiError::Http {
+            status: 401,
+            message: "refused".into(),
+        });
+    }
+    reply
+}
+
 /// A page's `browse` body: its ID, and its `params` when it has some (a
 /// mood's Home).
 fn shelves_body(browse_id: &str, params: Option<&str>) -> Value {
@@ -939,6 +969,19 @@ mod tests {
         assert!(!not_accepted(&Ok(signed_in), true));
         assert!(!not_accepted(&Ok(json!({})), true));
         assert!(!not_accepted(&Err(ApiError::Network("x".into())), true));
+    }
+
+    #[test]
+    fn a_refused_join_does_not_sign_out() {
+        for refused in [
+            refusal(Err(ApiError::SignedOut)),
+            refusal(Ok(json!({ "responseContext": { "serviceTrackingParams": [
+                { "service": "GFEEDBACK", "params": [{ "key": "logged_in", "value": "0" }] }
+            ] } }))),
+        ] {
+            assert!(matches!(refused, Err(ApiError::Http { status: 401, .. })));
+        }
+        assert!(refusal(Ok(json!({ "status": "STATUS_SUCCEEDED" }))).is_ok());
     }
 
     #[test]

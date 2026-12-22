@@ -23,6 +23,10 @@ use crate::images::Images;
 use crate::queue::{Entry, Queue};
 use crate::views;
 
+mod sharing;
+
+pub use sharing::{FormTab, ShareAction, Sharing};
+
 /// What the app remembers between runs.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
@@ -99,6 +103,9 @@ pub struct Settings {
     pub songs_first: bool,
     /// The menus' entries: their order, and those left out (`menus`).
     pub menus: crate::menus::Menus,
+    /// Other people's playlists the account joined (their IDs), which Save
+    /// to playlist offers beside its own.
+    pub joined: Vec<String>,
 }
 
 impl Settings {
@@ -169,6 +176,7 @@ impl Default for Settings {
             discord: false,
             songs_first: true,
             menus: crate::menus::Menus::default(),
+            joined: Vec::new(),
         }
     }
 }
@@ -442,6 +450,8 @@ pub enum Dialog {
         songs: Vec<String>,
         /// Every song of this album or playlist goes in too.
         source: Option<String>,
+        /// It is shared once made: its invite link shows.
+        collaborate: bool,
     },
     /// Editing one of the account's own playlists (YouTube Music's Edit
     /// playlist).
@@ -450,6 +460,28 @@ pub enum Dialog {
         name: String,
         description: String,
         privacy: Privacy,
+        /// Its voting, and its Collaborate tab.
+        sharing: Box<Sharing>,
+    },
+    /// The people who make a playlist together; on the account's own
+    /// (`own`), just made, its invite link too.
+    People {
+        playlist_id: String,
+        title: String,
+        own: bool,
+        sharing: Box<Sharing>,
+    },
+    /// "Join this playlist?", after a friend's invite link was pasted.
+    Join {
+        playlist_id: String,
+        invite: ytfast_core::invite::InviteToken,
+        waiting: bool,
+        problem: Option<String>,
+    },
+    /// "Leave this playlist?"
+    Leave {
+        playlist_id: String,
+        title: String,
     },
     Delete {
         playlist_id: String,
@@ -659,7 +691,11 @@ pub enum Action {
         name: String,
         description: String,
         privacy: Privacy,
+        /// Who may vote for its songs, when that changed.
+        voting: Option<ytfast_core::library::VotePermission>,
     },
+    /// What a playlist made with other people adds.
+    Share(ShareAction),
     DeletePlaylist(String),
     /// Take a row out of the playlist shown (by its own row ID).
     /// Take songs out of a playlist: each its song ID and its row's own
@@ -1059,8 +1095,10 @@ pub struct App {
     /// when the song came without one (at most [`SONG_MENUS`]).
     pub song_menus: HashMap<String, Box<ytfast_core::read::Menu>>,
     /// The playlist whose "Edit playlist" was chosen on its card: its form
-    /// opens once its page has loaded.
-    edit_on_open: Option<String>,
+    /// opens once its page has loaded, on this tab.
+    edit_on_open: Option<(String, FormTab)>,
+    /// Playlists made with other people, as this run knows them.
+    together: sharing::Together,
     pub dialog: RefCell<Option<Dialog>>,
     /// Search suggestions, for the text they were asked for.
     pub suggestions: (String, ytfast_core::read::Suggestions),
@@ -1666,6 +1704,7 @@ impl App {
             songs_saved: HashMap::new(),
             song_menus: HashMap::new(),
             edit_on_open: None,
+            together: sharing::Together::default(),
             dialog: RefCell::new(None),
             suggestions: (String::new(), Default::default()),
             selected: Vec::new(),
@@ -1867,7 +1906,7 @@ impl App {
     /// its form opens with its name, description and privacy (a card has
     /// only its name). Another page shown first lets it go.
     fn edit_when_open(&mut self) {
-        let Some(wanted) = self.edit_on_open.clone() else {
+        let Some((wanted, tab)) = self.edit_on_open.clone() else {
             return;
         };
         if self.route != Route::browse(format!("VL{wanted}"), None) {
@@ -1885,13 +1924,10 @@ impl App {
         if !header.editable {
             return;
         }
-        *self.dialog.get_mut() = Some(Dialog::Rename {
-            playlist_id: wanted,
-            name: header.title.clone(),
-            description: header.description.clone(),
-            privacy: Privacy::from_subtitle(&header.subtitle).unwrap_or_default(),
-        });
+        let form = self.playlist_form(wanted, header, tab);
+        *self.dialog.get_mut() = Some(form);
         self.dialog_fresh.set(true);
+        self.want_people();
     }
 
     /// What a song's menu offers that needs YouTube's tokens: its row's,
@@ -2308,7 +2344,7 @@ impl App {
     /// change to that song, playlist or channel on its way: a refusal of
     /// an older one then undoes nothing, since the newer choice stands.
     fn edit_answered(&mut self, change: &Edit) -> bool {
-        let item = change.item();
+        let item = &*change.item();
         match self.edits_in_flight.get_mut(item) {
             Some(count) if *count > 1 => {
                 *count -= 1;
@@ -2414,6 +2450,7 @@ impl App {
                     if let Some(slot) = self.pages.get_mut(&route) {
                         *slot = loaded;
                     }
+                    self.playlist_page_arrived(&route);
                 }
                 Event::Prepared { entry, result } => self.prepared(entry, result),
                 Event::ReadyAhead {
@@ -2511,6 +2548,22 @@ impl App {
                         *credits = Some(result);
                     }
                 }
+                Event::Collaborators {
+                    playlist_id,
+                    result,
+                } => self.people_arrived(&playlist_id, result),
+                Event::Shared {
+                    playlist_id,
+                    change,
+                    result,
+                } => self.sharing_changed(&playlist_id, change, result),
+                Event::MadeToShare { playlist_id, title } => {
+                    self.made_to_share(playlist_id, title);
+                }
+                Event::Joined {
+                    playlist_id,
+                    result,
+                } => self.joined(&playlist_id, result),
                 Event::EditFailed(change, message) => {
                     if !self.edit_answered(&change) {
                         // A newer change to the same thing is on its way.
@@ -2548,10 +2601,14 @@ impl App {
                                     self.refresh(route.clone());
                                 }
                             }
+                            Change::Vote {
+                                playlist_id, row, ..
+                            } => self.vote_refused(playlist_id, row),
                         },
                         // Show the playlist as it really is.
                         Edit::RemoveFromPlaylist { playlist_id, .. }
-                        | Edit::RenamePlaylist { playlist_id, .. } => {
+                        | Edit::RenamePlaylist { playlist_id, .. }
+                        | Edit::Voting { playlist_id, .. } => {
                             self.reload_playlist(playlist_id);
                         }
                         _ => {}
@@ -2559,6 +2616,7 @@ impl App {
                     self.notify(format!("That did not work: {message}"));
                 }
                 Event::Edited(change) => {
+                    self.vote_taken(&change);
                     // A newer change to the same thing is on its way: its
                     // answer is the one that counts.
                     if !self.edit_answered(&change) {
@@ -2590,6 +2648,14 @@ impl App {
                         }
                         Edit::AddToPlaylist { playlist_id, .. } => {
                             self.reload_playlist(&playlist_id);
+                        }
+                        // Its rows' votes come or go, or its songs stand in
+                        // another order.
+                        Edit::Voting { playlist_id, .. } | Edit::KeepOrder { playlist_id, .. } => {
+                            let route = sharing::page_of(&playlist_id);
+                            if self.pages.contains_key(&route) {
+                                self.refresh(route);
+                            }
                         }
                         // Home's Listen again and Library > Songs show it
                         // the next time they open (not under the user).
@@ -4641,7 +4707,9 @@ impl App {
         // A Library tab in the order chosen for it.
         let order = route
             .library_tab()
-            .and_then(|tab| self.settings.library_order.get(tab.browse_id()).cloned());
+            .and_then(|tab| self.settings.library_order.get(tab.browse_id()).cloned())
+            // A playlist in one of YouTube's orders for it.
+            .or_else(|| self.order_of(&route).map(|order| order.params.clone()));
         self.backend.send(Request::Page {
             route,
             load: self.loads,
@@ -4869,6 +4937,7 @@ impl App {
         self.fresh_page.set(true);
         self.show_current();
         self.renew_home();
+        self.renew_shared();
     }
 
     /// The page shown before this one, if any.
@@ -4975,6 +5044,10 @@ impl App {
                 }
             }
             Action::Search(query) => {
+                if let Some(link) = ytfast_core::invite::playlist_link(&query) {
+                    self.open_link(link);
+                    return;
+                }
                 self.script_fonts.want_for(&query);
                 let query = query.trim().to_string();
                 if !query.is_empty() {
@@ -5288,18 +5361,18 @@ impl App {
                 self.station = None;
                 self.now_playing = false;
             }
-            Action::EditPlaylist(playlist_id) => {
-                let bare = playlist_id.trim_start_matches("VL").to_string();
-                self.edit_on_open = Some(bare.clone());
-                self.apply(Action::Navigate(Route::browse(format!("VL{bare}"), None)));
-                self.edit_when_open();
-            }
+            Action::EditPlaylist(playlist_id) => self.open_form(&playlist_id, FormTab::General),
+            Action::Share(action) => self.share(action),
             Action::Edit(change) => self.send_edit(change),
             Action::Suggest(text) => {
                 // Words being typed show in their own script at once.
                 self.script_fonts.want_for(&text);
                 self.suggesting.clone_from(&text);
-                self.backend.send(Request::Suggest(text));
+                // A pasted link is no search, and an invite's opens its
+                // playlist to whoever has it: it goes nowhere.
+                if ytfast_core::invite::playlist_link(&text).is_none() {
+                    self.backend.send(Request::Suggest(text));
+                }
             }
             Action::SortLibrary(order) => {
                 // The tab loads again in that order; what it showed stays
@@ -5426,6 +5499,7 @@ impl App {
             Action::OpenDialog(dialog) => {
                 *self.dialog.get_mut() = Some(dialog);
                 self.dialog_fresh.set(true);
+                self.want_people();
             }
             Action::ConfirmClose { dont_ask } => {
                 if dont_ask {
@@ -5448,8 +5522,10 @@ impl App {
                 name,
                 description,
                 privacy,
+                voting,
             } => {
                 self.notify("Saved the playlist");
+                self.leaves_private(&playlist_id, privacy);
                 let route = Route::browse(format!("VL{playlist_id}"), None);
                 if let Some(Loadable::Ready(Page {
                     header: Some(header),
@@ -5458,17 +5534,24 @@ impl App {
                 {
                     header.title = name.clone();
                     header.description = description.clone();
-                    // "Playlist • Public • 2024": its privacy changed in place.
-                    if let Some(old) = Privacy::from_subtitle(&header.subtitle) {
-                        header.subtitle = header.subtitle.replace(old.words().0, privacy.words().0);
+                    sharing::show_privacy(header, privacy);
+                    if let (Some(shared), Some(_)) = (&mut header.shared, voting) {
+                        shared.voting = voting;
                     }
                 }
                 self.send_edit(Edit::RenamePlaylist {
-                    playlist_id,
+                    playlist_id: playlist_id.clone(),
                     name,
                     description,
                     privacy,
                 });
+                // On its own: refused, it undoes nothing of the rest.
+                if let Some(voting) = voting {
+                    self.send_edit(Edit::Voting {
+                        playlist_id,
+                        voting,
+                    });
+                }
             }
             Action::DeletePlaylist(playlist_id) => {
                 self.notify("Deleted the playlist");
@@ -5503,8 +5586,11 @@ impl App {
             }
             Action::ToggleSave { playlist_id, save } => {
                 self.saved.insert(playlist_id.clone(), save);
+                let left = !save && self.leaves(&playlist_id);
                 self.notify(if save {
                     "Saved to your library"
+                } else if left {
+                    "You left the playlist"
                 } else {
                     "Removed from your library"
                 });
@@ -5597,6 +5683,8 @@ impl App {
                 self.song_menus.clear();
                 self.edits_in_flight.clear();
                 self.like_before.clear();
+                self.together = sharing::Together::default();
+                self.settings.joined.clear();
                 self.settings.browser = None;
                 // The next start waits at the sign-in screen: signing in
                 // again by itself would undo this.
@@ -6318,6 +6406,10 @@ fn words(event: &Event) -> Vec<&str> {
                 track(t, &mut words);
             }
         }
+        Event::Collaborators {
+            result: Ok(Some(found)),
+            ..
+        } => words.extend(found.people.iter().map(|person| person.name.as_str())),
         Event::QueueChips { chips, .. } => {
             words.extend(chips.iter().map(|chip| chip.title.as_str()));
         }
@@ -6848,6 +6940,8 @@ mod tests {
     use crate::backend::{Failure, Ready};
     use ytfast_core::read::SuggestedWords;
 
+    mod sharing;
+
     struct Harness {
         app: App,
         ctx: egui::Context,
@@ -7031,6 +7125,7 @@ mod tests {
             privacy: ytfast_core::library::Privacy::Private,
             songs: Vec::new(),
             source: None,
+            collaborate: false,
         }));
         h.app.notice = Some(("Added to the queue".into(), Instant::now()));
         draw(&mut h, None);
@@ -7106,6 +7201,7 @@ mod tests {
                 privacy: ytfast_core::library::Privacy::Private,
                 songs: Vec::new(),
                 source: None,
+                collaborate: false,
             }));
             draw(&mut h, Some(egui::pos2(640.0, 400.0)));
             // Its background was asked for, for the playing song's cover.
@@ -10073,6 +10169,7 @@ mod tests {
             title: "A to Z".into(),
             browse_id: "FEmusic_liked_videos".into(),
             params: "az".into(),
+            keeps: None,
         }));
         let asked = |requests: Vec<Request>| {
             requests.into_iter().find_map(|r| match r {
@@ -12384,7 +12481,7 @@ mod tests {
         h.answer(Event::Page(route, load, Ok(page)));
         assert!(matches!(
             &*h.app.dialog.borrow(),
-            Some(Dialog::Rename { playlist_id, name, description, privacy })
+            Some(Dialog::Rename { playlist_id, name, description, privacy, .. })
                 if playlist_id == "PLmine"
                     && name == "Mine"
                     && description == "Songs I like"

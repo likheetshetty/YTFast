@@ -218,6 +218,7 @@ fn darky_menu(app: &App, ui: &mut egui::Ui) {
             privacy: Default::default(),
             songs: Vec::new(),
             source: None,
+            collaborate: false,
         }));
     }
     ui.add_space(4.0);
@@ -606,6 +607,7 @@ fn new_playlist(app: &App, ui: &mut egui::Ui) {
             privacy: Default::default(),
             songs: Vec::new(),
             source: None,
+            collaborate: false,
         }));
     }
 }

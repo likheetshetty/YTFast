@@ -84,17 +84,24 @@ pub fn show(app: &App, ui: &egui::Ui) {
                     app.act(Action::AddToQueueAll(app.selected.clone()));
                     ui.close();
                 }
-                // Only on the account's own playlist's page.
-                if let Some(playlist_id) = app.editable_playlist() {
-                    let songs: Vec<(String, String)> = app
-                        .selected
+                // The account's own playlist, or one it joined: there only
+                // the songs it added.
+                let removable: Vec<&ytfast_core::read::Track> = app
+                    .selected
+                    .iter()
+                    .filter(|track| app.takes_out(track).is_some())
+                    .collect();
+                if let Some(playlist_id) = removable.first().and_then(|t| app.takes_out(t)) {
+                    let songs: Vec<(String, String)> = removable
                         .iter()
                         .filter_map(|t| Some((t.video_id.clone(), t.set_video_id.clone()?)))
                         .collect();
-                    if !songs.is_empty()
-                        && theme::menu_item(ui, Icon::RemoveFromPlaylist, "Remove from playlist")
-                            .clicked()
-                    {
+                    let words = if songs.len() == count {
+                        "Remove from playlist".to_string()
+                    } else {
+                        format!("Remove yours from playlist ({})", songs.len())
+                    };
+                    if theme::menu_item(ui, Icon::RemoveFromPlaylist, &words).clicked() {
                         app.act(Action::RemoveFromPlaylist { playlist_id, songs });
                         app.act(Action::ClearSelected);
                         ui.close();

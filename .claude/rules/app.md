@@ -60,7 +60,10 @@ paths:
   (`App::edit_answered`); a like goes back to what it was before. A
   song's own like comes with its row (`Track::like`): views read
   `App::known_like` or `App::like_of`, never `App.likes` alone, or a song
-  liked before this run shows as not liked.
+  liked before this run shows as not liked. Votes in a playlist are kept by
+  playlist and row (`App::vote_of`), never by row alone: the same
+  `set_video_id` stands in several playlists. They outlast a loading of the
+  page for 30 s, as YouTube counts them late.
 - **A shortcut acts once for a press.** A key held down sends itself
   again, some thirty times a second, and egui's `consume_key` counts
   those. Read a shortcut with `pressed_now` (`app.rs`), which does not;
@@ -84,3 +87,10 @@ paths:
   next, which is made ready already and so stays next. (Until 1.15.1
   shuffle as a mode shuffled only the list's first batch: the rest went
   to the end in the list's order.)
+- `app/sharing.rs` (a child of `app.rs`, its tests in `app/tests/`) has
+  what playlists made with other people add. Answers about one
+  (`Event::Shared`, `Event::Collaborators`, `Event::Joined`) carry its ID:
+  they change the window open for that playlist, and no other. YouTube does
+  not say who is a member: `Settings::joined` notes those joined here, and
+  collaborative ones in the library or with a song the account can take
+  out, each time their page loads.

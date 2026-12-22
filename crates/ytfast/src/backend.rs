@@ -12,7 +12,8 @@ use ytfast_core::cookies::CookieJar;
 use ytfast_core::direct::Direct;
 use ytfast_core::helpers::{self, Progress};
 use ytfast_core::innertube::{ApiError, Renewer, Renewing, Session};
-use ytfast_core::library::{LibraryTab, Privacy};
+use ytfast_core::invite::{InviteLink, InviteToken};
+use ytfast_core::library::{LibraryTab, PlaylistOrder, Privacy, VotePermission};
 use ytfast_core::net;
 use ytfast_core::prepare::{PrepareError, Prepared, Preparer};
 use ytfast_core::read::{
@@ -254,6 +255,23 @@ pub enum Request {
     SongsFirst(bool),
     /// A song's credits ("View song credits"), from their page.
     Credits(String),
+    /// The people who make a playlist together, by what its header gives to
+    /// ask for them (`read::Shared::panel`): asked when they show.
+    Collaborators {
+        playlist_id: String,
+        panel: String,
+    },
+    /// Shares one of the account's own playlists with other people, or
+    /// ends that ([`Event::Shared`]).
+    Share {
+        playlist_id: String,
+        change: ShareChange,
+    },
+    /// Joins someone's playlist by its invite link ([`Event::Joined`]).
+    Join {
+        playlist_id: String,
+        invite: InviteToken,
+    },
     /// A change to the account: likes, playlists, the library.
     Edit(Edit),
     /// A History report (see `playreport`).
@@ -293,10 +311,33 @@ impl Picture {
     }
 }
 
+/// A change of a playlist form's Collaborate tab.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ShareChange {
+    /// Other people may join, by a new invite link. `unlist`: a private
+    /// playlist, which YouTube does not share, is made Unlisted first.
+    /// `settling`: it was made, or left Private, a moment ago, and YouTube
+    /// may refuse for some seconds yet ([`INVITE_TRIES`]).
+    Invite { unlist: bool, settling: bool },
+    /// Everyone who joined is taken out; their songs stay.
+    Stop,
+    /// The invite links end; those who joined stay.
+    CloseInvites,
+}
+
 impl Edit {
-    /// What the change is to: a song, a playlist or a channel.
-    pub fn item(&self) -> &str {
-        match self {
+    /// What the change is to: a song, a playlist or a channel (a
+    /// playlist's voting and one song's vote apart from its other changes).
+    pub fn item(&self) -> std::borrow::Cow<'_, str> {
+        let item = match self {
+            Self::Voting { playlist_id, .. } => return format!("voting {playlist_id}").into(),
+            Self::KeepOrder { playlist_id, .. } => return format!("order {playlist_id}").into(),
+            Self::Feedback {
+                change: Change::Vote {
+                    playlist_id, row, ..
+                },
+                ..
+            } => return format!("vote {playlist_id} {row}").into(),
             Self::Rate { video_id, .. } => video_id,
             Self::AddToPlaylist { playlist_id, .. }
             | Self::RemoveFromPlaylist { playlist_id, .. }
@@ -306,7 +347,8 @@ impl Edit {
             Self::CreatePlaylist { title, .. } => title,
             Self::Subscribe { channel_id, .. } => channel_id,
             Self::ForgetSearch { token, .. } | Self::Feedback { token, .. } => token,
-        }
+        };
+        item.into()
     }
 }
 
@@ -336,12 +378,24 @@ pub enum Edit {
         privacy: Privacy,
         video_ids: Vec<String>,
         source: Option<String>,
+        /// Shared once made ([`Event::MadeToShare`]).
+        collaborate: bool,
     },
     RenamePlaylist {
         playlist_id: String,
         name: String,
         description: String,
         privacy: Privacy,
+    },
+    /// Who may vote for the songs of one of the account's own playlists.
+    Voting {
+        playlist_id: String,
+        voting: VotePermission,
+    },
+    /// One of the account's own playlists kept in this order, for everyone.
+    KeepOrder {
+        playlist_id: String,
+        order: PlaylistOrder,
     },
     DeletePlaylist {
         playlist_id: String,
@@ -379,6 +433,13 @@ pub enum Change {
     /// Takes a song or card (`key`) off a page: History's "Remove from
     /// history", Home's "Not interested" and "Don't recommend artist".
     Hide { route: Route, key: String },
+    /// Votes for a song of a playlist (`row`: its `set_video_id`), or takes
+    /// the vote back.
+    Vote {
+        playlist_id: String,
+        row: String,
+        to: ytfast_core::read::Vote,
+    },
 }
 
 /// A song ready to play.
@@ -532,6 +593,29 @@ pub enum Event {
     SongMenu(String, Box<ytfast_core::read::Menu>),
     /// A song's credits, from their page (`Request::Credits`).
     Credits(String, Result<ytfast_core::read::Credits, String>),
+    /// Who makes a playlist ([`Request::Collaborators`]); `None` when
+    /// YouTube's answer could not be read.
+    Collaborators {
+        playlist_id: String,
+        result: Result<Option<ytfast_core::read::Collaboration>, String>,
+    },
+    /// A playlist's sharing changed ([`Request::Share`]), with its new
+    /// invite link when there is one.
+    Shared {
+        playlist_id: String,
+        change: ShareChange,
+        result: Result<Option<InviteLink>, String>,
+    },
+    /// A playlist made with Collaborate on is there, to be shared.
+    MadeToShare {
+        playlist_id: String,
+        title: String,
+    },
+    /// The account joined a playlist ([`Request::Join`]), or why not.
+    Joined {
+        playlist_id: String,
+        result: Result<(), String>,
+    },
     /// A picture not fetched, because it was no longer wanted (it scrolled
     /// past): it is asked for again when it next shows.
     ImageSkipped(String),
@@ -1048,6 +1132,17 @@ async fn serve(
                 Request::Details(video_id) => song_started(&shared, video_id).await,
                 Request::SongOf(video_id) => song_of(&shared, video_id).await,
                 Request::Credits(page) => credits(&shared, page).await,
+                Request::Collaborators { playlist_id, panel } => {
+                    collaborators(&shared, playlist_id, panel).await;
+                }
+                Request::Share {
+                    playlist_id,
+                    change,
+                } => share(&shared, playlist_id, change).await,
+                Request::Join {
+                    playlist_id,
+                    invite,
+                } => join(&shared, playlist_id, invite).await,
                 Request::Video { entry, video_id } => video(&shared, entry, video_id).await,
                 // Taken above, in order.
                 Request::Edit(_) | Request::SongsFirst(_) => {}
@@ -1155,6 +1250,22 @@ fn failure_for(request: &Request) -> Option<Event> {
         },
         Request::Details(video_id) => Event::SongVideo(video_id.clone(), Err(failed())),
         Request::Credits(page) => Event::Credits(page.clone(), Err(failed())),
+        Request::Collaborators { playlist_id, .. } => Event::Collaborators {
+            playlist_id: playlist_id.clone(),
+            result: Err(failed()),
+        },
+        Request::Share {
+            playlist_id,
+            change,
+        } => Event::Shared {
+            playlist_id: playlist_id.clone(),
+            change: *change,
+            result: Err(failed()),
+        },
+        Request::Join { playlist_id, .. } => Event::Joined {
+            playlist_id: playlist_id.clone(),
+            result: Err(failed()),
+        },
         Request::Edit(change) => Event::EditFailed(change.clone(), failed()),
         // No more, rather than asking again while the end is in view.
         Request::MoreResults { route, load } if route.shelves().is_some() => Event::MoreSections {
@@ -1610,8 +1721,11 @@ async fn page(shared: &Shared, route: Route, load: u64, order: Option<String>) {
             .library(LibraryTab::Recent, order.as_deref())
             .await
             .map(|p| (p, None)),
-        Route::Liked => session.long_page("VLLM", None).await,
-        Route::Browse { id, params } => session.long_page(id, params.as_deref()).await,
+        Route::Liked => session.long_page("VLLM", order.as_deref()).await,
+        Route::Browse { id, params } => {
+            let params = order.as_deref().or(params.as_deref());
+            session.long_page(id, params).await
+        }
         Route::Search(query) => session.search(query).await.map(|p| (p, None)),
         // Its next results wait until the list's end comes into view.
         Route::SearchOnly(query, params) => {
@@ -2151,6 +2265,129 @@ async fn credits(shared: &Shared, page: String) {
     shared.send(Event::Credits(page, result));
 }
 
+async fn collaborators(shared: &Shared, playlist_id: String, panel: String) {
+    let result = if shared.demo {
+        tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+        Ok(Some(demo::collaboration(&playlist_id)))
+    } else {
+        match shared.preparer().await {
+            // A refusal here is no word on the sign-in.
+            Some(p) => p.session.collaboration(&panel).await.map_err(|e| {
+                log::warn!("a playlist's people could not be read: {e}");
+                plain(&e).to_string()
+            }),
+            None => Err("Not signed in.".into()),
+        }
+    };
+    shared.send(Event::Collaborators {
+        playlist_id,
+        result,
+    });
+}
+
+/// How often an invite link is asked for while a playlist just made, or
+/// just made Unlisted, settles at YouTube (it refuses with HTTP 400 or 409
+/// for up to about 20 s), and how far apart.
+const INVITE_TRIES: usize = 6;
+const INVITE_PAUSE: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Whether an invite refused with `status` on try number `tried` is asked
+/// for again.
+fn ask_again(status: u16, tried: usize, settling: bool) -> bool {
+    settling && matches!(status, 400 | 409) && tried < INVITE_TRIES
+}
+
+async fn share(shared: &Shared, playlist_id: String, change: ShareChange) {
+    let result = if shared.demo {
+        tokio::time::sleep(std::time::Duration::from_millis(700)).await;
+        Ok(demo::share(change))
+    } else {
+        match shared.preparer().await {
+            Some(p) => share_on(&p.session, &playlist_id, change)
+                .await
+                .map_err(|e| match e {
+                    ApiError::Http {
+                        status: 400 | 403 | 409,
+                        ..
+                    } => {
+                        log::warn!("YouTube Music: {e}");
+                        "YouTube Music did not take that. Try again in a minute.".into()
+                    }
+                    e => api_error(shared, e),
+                }),
+            None => Err("Not signed in.".into()),
+        }
+    };
+    shared.send(Event::Shared {
+        playlist_id,
+        change,
+        result,
+    });
+}
+
+async fn share_on(
+    session: &Session,
+    playlist_id: &str,
+    change: ShareChange,
+) -> Result<Option<InviteLink>, ApiError> {
+    match change {
+        ShareChange::Stop => session.stop_collaborating(playlist_id).await.map(|()| None),
+        ShareChange::CloseInvites => session.close_invites(playlist_id).await.map(|()| None),
+        ShareChange::Invite { unlist, settling } => {
+            if unlist {
+                session.set_privacy(playlist_id, Privacy::Unlisted).await?;
+            }
+            let mut tried = 1;
+            loop {
+                match session.invite_collaborators(playlist_id).await {
+                    Err(ApiError::Http { status, .. }) if ask_again(status, tried, settling) => {
+                        tried += 1;
+                        tokio::time::sleep(INVITE_PAUSE).await;
+                    }
+                    result => return result.map(Some),
+                }
+            }
+        }
+    }
+}
+
+/// Joins a playlist. YouTube also says "not signed in" to an account that is
+/// in it already and for a link that ended: never a word on the sign-in
+/// here, so the sign-in screen is not shown for it.
+async fn join(shared: &Shared, playlist_id: String, invite: InviteToken) {
+    let result = if shared.demo {
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        demo::join(&invite)
+    } else {
+        match shared.preparer().await {
+            Some(p) => p
+                .session
+                .join_playlist(&playlist_id, &invite)
+                .await
+                .map_err(|e| {
+                    log::warn!("a playlist was not joined: {e}");
+                    join_refused(&e)
+                }),
+            None => Err("Not signed in.".into()),
+        }
+    };
+    shared.send(Event::Joined {
+        playlist_id,
+        result,
+    });
+}
+
+/// Why a playlist was not joined, in words for the window.
+fn join_refused(error: &ApiError) -> String {
+    match error {
+        ApiError::Http { .. } | ApiError::SignedOut => {
+            "You are in this playlist already, or its link no longer works."
+        }
+        other => plain(other),
+    }
+    .to_string()
+}
+
 /// The picture of a video playing in the video mode: found the fast way
 /// (it was, with its sound), then downloaded as it plays, and stopped
 /// when the window lets it go (`stream::fetch` holds it weakly).
@@ -2541,8 +2778,16 @@ async fn station_radio(shared: &Shared, station: u64, video_id: String) {
 
 async fn edit(shared: &Shared, change: Edit) {
     if shared.demo {
-        if matches!(change, Edit::CreatePlaylist { .. }) {
+        if let Edit::CreatePlaylist {
+            title, collaborate, ..
+        } = &change
+        {
+            let made = collaborate.then(|| Event::MadeToShare {
+                playlist_id: "demo-playlist-Picnic".into(),
+                title: title.clone(),
+            });
             shared.send(Event::Edited(change));
+            made.into_iter().for_each(|event| shared.send(event));
         }
         return;
     }
@@ -2551,6 +2796,8 @@ async fn edit(shared: &Shared, change: Edit) {
         return;
     };
     let session = &p.session;
+    // A playlist made with Collaborate on, once it is there.
+    let mut made = None;
     let result = match &change {
         Edit::Rate { video_id, like } => session.rate_song(video_id, rating(*like)).await,
         Edit::AddToPlaylist {
@@ -2571,10 +2818,16 @@ async fn edit(shared: &Shared, change: Edit) {
             privacy,
             video_ids,
             source,
+            collaborate,
         } => session
             .create_playlist(title, description, *privacy, video_ids, source.as_deref())
             .await
-            .map(|_| ()),
+            .map(|playlist_id| {
+                made = collaborate.then(|| Event::MadeToShare {
+                    playlist_id,
+                    title: title.clone(),
+                });
+            }),
         Edit::RenamePlaylist {
             playlist_id,
             name,
@@ -2585,6 +2838,11 @@ async fn edit(shared: &Shared, change: Edit) {
                 .edit_playlist_details(playlist_id, name, description, *privacy)
                 .await
         }
+        Edit::Voting {
+            playlist_id,
+            voting,
+        } => session.set_voting(playlist_id, *voting).await,
+        Edit::KeepOrder { playlist_id, order } => session.set_order(playlist_id, *order).await,
         Edit::DeletePlaylist { playlist_id } => session.delete_playlist(playlist_id).await,
         Edit::Save { playlist_id, save } => session.save_to_library(playlist_id, *save).await,
         Edit::Subscribe {
@@ -2595,7 +2853,10 @@ async fn edit(shared: &Shared, change: Edit) {
         Edit::Feedback { token, .. } => session.feedback(token).await,
     };
     match result {
-        Ok(()) => shared.send(Event::Edited(change)),
+        Ok(()) => {
+            shared.send(Event::Edited(change));
+            made.into_iter().for_each(|event| shared.send(event));
+        }
         Err(e) => {
             let message = api_error(shared, e);
             shared.send(Event::EditFailed(change, message));
@@ -2803,6 +3064,25 @@ mod tests {
             summary: "That browser's sign-in data was not found.".into(),
             details: details.into(),
         }
+    }
+
+    #[test]
+    fn an_invite_is_asked_for_again_only_while_a_playlist_settles() {
+        assert!(ask_again(400, 1, true) && ask_again(409, INVITE_TRIES - 1, true));
+        assert!(!ask_again(400, INVITE_TRIES, true));
+        assert!(!ask_again(400, 1, false));
+        assert!(!ask_again(403, 1, true));
+    }
+
+    /// YouTube answers a refused join as if nobody were signed in.
+    #[test]
+    fn a_refused_join_says_why() {
+        let refused = ApiError::Http {
+            status: 401,
+            message: "refused".into(),
+        };
+        assert!(join_refused(&refused).contains("already"));
+        assert!(join_refused(&ApiError::Network("x".into())).contains("internet"));
     }
 
     /// On a Mac without Full Disk Access, a browser's data that cannot be

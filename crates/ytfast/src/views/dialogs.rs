@@ -1,8 +1,8 @@
 //! Small windows that ask one thing: a new playlist's name, a new name,
 //! "really delete?", or "replace your queue?".
 
-use crate::app::{Action, App, Dialog};
-use ytfast_core::library::Privacy;
+use crate::app::{Action, App, Dialog, FormTab, ShareAction, Sharing};
+use ytfast_core::library::{Privacy, VotePermission};
 
 use crate::backend::Edit;
 use crate::theme::{self, Icon, PALETTE};
@@ -37,16 +37,17 @@ pub fn show(app: &App, ui: &egui::Ui) {
             .corner_radius(egui::CornerRadius::same(2)),
         // A confirmation (`yt-confirm-dialog-renderer`): `#282828`, an
         // outline of `#4e4e4e`.
-        Dialog::Delete { .. } | Dialog::ReplaceQueue { .. } | Dialog::ForgetListening => {
-            egui::Frame::new()
-                .fill(egui::Color32::from_rgb(0x28, 0x28, 0x28))
-                .stroke(egui::Stroke::new(
-                    1.0,
-                    egui::Color32::from_rgb(0x4e, 0x4e, 0x4e),
-                ))
-                .corner_radius(egui::CornerRadius::same(2))
-                .shadow(SHADOW)
-        }
+        Dialog::Delete { .. }
+        | Dialog::Leave { .. }
+        | Dialog::ReplaceQueue { .. }
+        | Dialog::ForgetListening => egui::Frame::new()
+            .fill(egui::Color32::from_rgb(0x28, 0x28, 0x28))
+            .stroke(egui::Stroke::new(
+                1.0,
+                egui::Color32::from_rgb(0x4e, 0x4e, 0x4e),
+            ))
+            .corner_radius(egui::CornerRadius::same(2))
+            .shadow(SHADOW),
         // YTFast's own question before closing: rounder, as it is no
         // YouTube Music dialog.
         Dialog::ConfirmClose { .. } => egui::Frame::new()
@@ -88,13 +89,14 @@ pub fn show(app: &App, ui: &egui::Ui) {
                     privacy,
                     songs,
                     source,
+                    collaborate,
                 } => {
                     let done = form(
+                        app,
                         ui,
                         (window, fresh),
-                        "New playlist",
                         (name, description, privacy),
-                        "Create",
+                        Form::New(collaborate),
                     );
                     if done == Some(true) && !name.trim().is_empty() {
                         app.act(Action::Edit(Edit::CreatePlaylist {
@@ -103,6 +105,7 @@ pub fn show(app: &App, ui: &egui::Ui) {
                             privacy: *privacy,
                             video_ids: songs.clone(),
                             source: source.clone(),
+                            collaborate: *collaborate,
                         }));
                     }
                     close = done.is_some();
@@ -112,23 +115,75 @@ pub fn show(app: &App, ui: &egui::Ui) {
                     name,
                     description,
                     privacy,
+                    sharing,
                 } => {
                     let done = form(
+                        app,
                         ui,
                         (window, fresh),
-                        "Edit playlist",
                         (name, description, privacy),
-                        "Save",
+                        Form::Edit(playlist_id, sharing),
                     );
-                    if done == Some(true) && !name.trim().is_empty() {
+                    // Collaborate's Done saves what was changed on General.
+                    let changed = (&*name, &*description, *privacy, sharing.voting)
+                        != (
+                            &sharing.saved.0,
+                            &sharing.saved.1,
+                            sharing.saved.2,
+                            sharing.saved.3,
+                        );
+                    let save = sharing.tab == FormTab::General || changed;
+                    if done == Some(true) && save && !name.trim().is_empty() {
                         app.act(Action::RenamePlaylist {
                             playlist_id: playlist_id.clone(),
                             name: name.trim().to_string(),
                             description: description.trim().to_string(),
                             privacy: *privacy,
+                            voting: sharing.voting.filter(|_| sharing.voting != sharing.saved.3),
                         });
                     }
                     close = done.is_some();
+                }
+                Dialog::People {
+                    playlist_id,
+                    title,
+                    own,
+                    sharing,
+                } => {
+                    ui.set_width(dialog_width(window).min(520.0));
+                    close = super::sharing::people_window(
+                        app,
+                        ui,
+                        (playlist_id, title),
+                        *own,
+                        sharing,
+                    );
+                }
+                Dialog::Join {
+                    playlist_id,
+                    waiting,
+                    problem,
+                    ..
+                } => {
+                    ui.set_width(440.0);
+                    close =
+                        super::sharing::join_window(app, ui, playlist_id, *waiting, problem.as_deref());
+                }
+                Dialog::Leave { playlist_id, title } => {
+                    let text = format!(
+                        "You can no longer add songs to \u{201c}{title}\u{201d}. The songs you added stay in it."
+                    );
+                    match confirm(ui, "Leave this playlist?", &text, "Leave") {
+                        Some(true) => {
+                            app.act(Action::ToggleSave {
+                                playlist_id: playlist_id.clone(),
+                                save: false,
+                            });
+                            close = true;
+                        }
+                        Some(false) => close = true,
+                        None => {}
+                    }
                 }
                 Dialog::Delete { playlist_id, title } => {
                     let text = format!(
@@ -468,19 +523,31 @@ fn dialog_width(window: f32) -> f32 {
     if window >= 1364.0 { 640.0 } else { 560.0 }
 }
 
+/// Which form it is, with what it has beside its fields.
+enum Form<'a> {
+    New(&'a mut bool),
+    Edit(&'a str, &'a mut Sharing),
+}
+
 /// A playlist's form, as YouTube Music's (`ytmusic-playlist-form`, measured
 /// signed in): the title (bold 24, 20 under 1150) 24 in; 32 under it the
 /// Title field, 32 under that the Description, 40 under that the Privacy;
 /// at the right Cancel (words) and `main` (white), 8 apart, 16 24 24 around
 /// them. Enter in the Title takes it. `Some(true)` when taken, `Some(false)`
-/// when cancelled. (Its Collaborate switch is left out.)
+/// when cancelled. A new playlist's has a Collaborate switch; an own one's
+/// has a tab for it, whose changes are carried out at once.
 fn form(
+    app: &App,
     ui: &mut egui::Ui,
     (window, fresh): (f32, bool),
-    heading: &str,
     fields: (&mut String, &mut String, &mut Privacy),
-    main: &str,
+    mut form: Form<'_>,
 ) -> Option<bool> {
+    let (heading, main) = match &form {
+        Form::New(_) => ("New playlist", "Create"),
+        Form::Edit(_, sharing) if sharing.tab == FormTab::Collaborate => ("Edit playlist", "Done"),
+        Form::Edit(..) => ("Edit playlist", "Save"),
+    };
     let (name, description, privacy) = fields;
     let width = dialog_width(window);
     ui.set_width(width);
@@ -495,6 +562,20 @@ fn form(
         .show(ui, |ui| {
             let size = if window >= 1150.0 { 24.0 } else { 20.0 };
             theme::label(ui, heading, theme::bold(size), PALETTE.text);
+            if let Form::Edit(_, sharing) = &form {
+                ui.add_space(16.0);
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    for (tab, words) in [
+                        (FormTab::General, "General"),
+                        (FormTab::Collaborate, "Collaborate"),
+                    ] {
+                        if theme::chip(ui, words, tab == sharing.tab, 32.0).clicked() {
+                            app.act(Action::Share(ShareAction::Tab(tab)));
+                        }
+                    }
+                });
+            }
         });
     // Premium: boxed fields, closer together.
     let premium = theme::premium();
@@ -508,13 +589,45 @@ fn form(
         .inner_margin(egui::Margin::symmetric(24, above))
         .show(ui, |ui| {
             ui.set_width(width - 48.0);
+            if let Form::Edit(playlist_id, sharing) = &mut form
+                && sharing.tab == FormTab::Collaborate
+            {
+                super::sharing::collaborate(app, ui, playlist_id, sharing);
+                return;
+            }
             if field(ui, "Title", name, false, fresh) {
                 done = Some(true);
             }
             ui.add_space(between);
             field(ui, "Description", description, true, false);
             ui.add_space(before_privacy);
-            privacy_menu(ui, privacy);
+            match &mut form {
+                Form::New(collaborate) => {
+                    if privacy_menu(ui, privacy) && *privacy == Privacy::Private {
+                        **collaborate = false;
+                    }
+                    ui.add_space(16.0);
+                    if super::sharing::new_switch(ui, **collaborate) {
+                        **collaborate = !**collaborate;
+                        // A private playlist cannot be shared: it changes
+                        // over the switch, in plain sight.
+                        if **collaborate && *privacy == Privacy::Private {
+                            *privacy = Privacy::Unlisted;
+                        }
+                    }
+                }
+                Form::Edit(_, sharing) => {
+                    ui.horizontal_top(|ui| {
+                        ui.spacing_mut().item_spacing.x = 40.0;
+                        privacy_menu(ui, privacy);
+                        voting_menu(ui, sharing, *privacy);
+                    });
+                    if sharing.on && *privacy == Privacy::Private {
+                        ui.add_space(12.0);
+                        wrapped(ui, "A private playlist cannot be shared with other people.");
+                    }
+                }
+            }
         });
     egui::Frame::new()
         .inner_margin(egui::Margin {
@@ -535,7 +648,10 @@ fn form(
                             done = Some(true);
                         }
                     });
-                    if theme::pill(ui, None, "Cancel", theme::Pill::Plain).clicked() {
+                    // (Collaborate's changes are made already.)
+                    if main != "Done"
+                        && theme::pill(ui, None, "Cancel", theme::Pill::Plain).clicked()
+                    {
                         done = Some(false);
                     }
                 },
@@ -677,14 +793,60 @@ fn field(ui: &mut egui::Ui, label: &str, text: &mut String, lines: bool, first: 
 /// The Privacy choice, as YouTube Music's (`ytmusic-dropdown-renderer`):
 /// "Privacy" small `#aaa` above; its icon 24 (a globe, a link, a lock),
 /// the choice 14/500 white, an arrow at the right, a `#606060` line under,
-/// 183 wide; a click lists the three with what each means.
-fn privacy_menu(ui: &mut egui::Ui, privacy: &mut Privacy) {
-    use egui::{Sense, pos2, vec2};
-    let icon = |p: Privacy| match p {
-        Privacy::Public => Icon::Public,
-        Privacy::Unlisted => Icon::Link,
-        Privacy::Private => Icon::Lock,
+/// 183 wide; a click lists the three with what each means. True when
+/// another is chosen.
+fn privacy_menu(ui: &mut egui::Ui, privacy: &mut Privacy) -> bool {
+    let choices = Privacy::ALL.map(|choice| {
+        let icon = match choice {
+            Privacy::Public => Icon::Public,
+            Privacy::Unlisted => Icon::Link,
+            Privacy::Private => Icon::Lock,
+        };
+        (choice, icon, choice.words(), true)
+    });
+    let chosen = drop_down(ui, "Privacy", *privacy, &choices);
+    if let Some(choice) = chosen {
+        *privacy = choice;
+    }
+    chosen.is_some()
+}
+
+/// Who may vote for an own playlist's songs, beside its privacy, where
+/// YouTube has the setting; faint while it is private.
+fn voting_menu(ui: &mut egui::Ui, sharing: &mut Sharing, privacy: Privacy) {
+    let Some(voting) = sharing.voting else {
+        return;
     };
+    let choices = VotePermission::ALL.map(|choice| {
+        let (icon, open) = match choice {
+            VotePermission::Everyone => (Icon::Public, true),
+            VotePermission::Collaborators => (Icon::Credits, sharing.on),
+            VotePermission::Off => (Icon::NotInterested, true),
+        };
+        (choice, icon, choice.words(), open)
+    });
+    ui.scope(|ui| {
+        if privacy == Privacy::Private {
+            ui.disable();
+        }
+        if let Some(choice) = drop_down(ui, "Voting", voting, &choices) {
+            sharing.voting = Some(choice);
+        }
+    });
+}
+
+/// A choice of a form, `label` over the one chosen; its menu lists `choices`
+/// (each with its icon, its name and meaning, and whether it can be chosen
+/// now). The one just chosen.
+fn drop_down<T: Copy + PartialEq>(
+    ui: &mut egui::Ui,
+    label: &str,
+    now: T,
+    choices: &[(T, Icon, (&str, &str), bool)],
+) -> Option<T> {
+    use egui::{Sense, pos2, vec2};
+    let (_, icon, (name, _), _) = choices.iter().find(|choice| choice.0 == now)?;
+    let mut chosen = None;
     // Premium: a box 220 by 42 under its label.
     let premium = theme::premium();
     let size = if premium {
@@ -693,9 +855,13 @@ fn privacy_menu(ui: &mut egui::Ui, privacy: &mut Privacy) {
         vec2(183.3, 46.0)
     };
     let (block, response) = ui.allocate_exact_size(size, Sense::click());
-    let (name, _) = privacy.words();
+    let enabled = ui.is_enabled();
     response.widget_info(|| {
-        egui::WidgetInfo::labeled(egui::WidgetType::ComboBox, true, format!("Privacy: {name}"))
+        egui::WidgetInfo::labeled(
+            egui::WidgetType::ComboBox,
+            enabled,
+            format!("{label}: {name}"),
+        )
     });
     if response.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
@@ -703,7 +869,7 @@ fn privacy_menu(ui: &mut egui::Ui, privacy: &mut Privacy) {
     ui.painter().text(
         block.left_top(),
         egui::Align2::LEFT_TOP,
-        "Privacy",
+        label,
         theme::regular(12.0),
         PALETTE.dim,
     );
@@ -727,7 +893,7 @@ fn privacy_menu(ui: &mut egui::Ui, privacy: &mut Privacy) {
             pos2(row.left() + 10.0, row.center().y - 12.0),
             egui::Vec2::splat(24.0),
         );
-        theme::paint_icon(ui, icon(*privacy), mark, 24.0, PALETTE.text);
+        theme::paint_icon(ui, *icon, mark, 24.0, PALETTE.text);
         theme::paint_line(
             ui,
             pos2(row.left() + 44.0, row.center().y - 8.4),
@@ -746,7 +912,7 @@ fn privacy_menu(ui: &mut egui::Ui, privacy: &mut Privacy) {
             egui::Rect::from_min_size(pos2(block.left(), block.top() + 20.0), vec2(183.3, 24.0));
         let mark =
             egui::Rect::from_min_size(row.left_top() + vec2(4.0, 0.0), egui::Vec2::splat(24.0));
-        theme::paint_icon(ui, icon(*privacy), mark, 24.0, PALETTE.text);
+        theme::paint_icon(ui, *icon, mark, 24.0, PALETTE.text);
         theme::paint_line(
             ui,
             pos2(row.left() + 35.0, row.center().y - 8.4),
@@ -766,32 +932,36 @@ fn privacy_menu(ui: &mut egui::Ui, privacy: &mut Privacy) {
     }
     theme::menu_popup(&response).width(288.0).show(|ui| {
         theme::menu(ui);
-        for choice in Privacy::ALL {
-            let (title, meaning) = choice.words();
-            let (spot, pick) =
-                ui.allocate_exact_size(vec2(ui.available_width(), 56.0), Sense::click());
+        for (choice, icon, (title, meaning), open) in choices {
+            let sense = if *open {
+                Sense::click()
+            } else {
+                Sense::hover()
+            };
+            let (spot, pick) = ui.allocate_exact_size(vec2(ui.available_width(), 56.0), sense);
             pick.widget_info(|| {
-                egui::WidgetInfo::selected(
-                    egui::WidgetType::Button,
-                    true,
-                    choice == *privacy,
-                    title,
-                )
+                egui::WidgetInfo::selected(egui::WidgetType::Button, *open, *choice == now, *title)
             });
-            if pick.hovered() || choice == *privacy {
+            // One that cannot be chosen now is faint.
+            let shown = if *open { 1.0 } else { 0.4 };
+            let (text, about) = (
+                PALETTE.text.gamma_multiply(shown),
+                PALETTE.secondary.gamma_multiply(shown),
+            );
+            if (pick.hovered() && *open) || *choice == now {
                 ui.painter().rect_filled(spot, 0.0, PALETTE.surface);
             }
             let mark = egui::Rect::from_min_size(
                 pos2(spot.left() + 16.0, spot.center().y - 12.0),
                 egui::Vec2::splat(24.0),
             );
-            theme::paint_icon(ui, icon(choice), mark, 24.0, PALETTE.text);
+            theme::paint_icon(ui, *icon, mark, 24.0, text);
             theme::paint_line(
                 ui,
                 pos2(spot.left() + 56.0, spot.top() + 10.0),
                 title,
                 theme::regular(14.0),
-                PALETTE.text,
+                text,
                 spot.width() - 72.0,
             );
             theme::paint_line(
@@ -799,15 +969,16 @@ fn privacy_menu(ui: &mut egui::Ui, privacy: &mut Privacy) {
                 pos2(spot.left() + 56.0, spot.top() + 29.0),
                 meaning,
                 theme::regular(12.0),
-                PALETTE.secondary,
+                about,
                 spot.width() - 72.0,
             );
             if pick.clicked() {
-                *privacy = choice;
+                chosen = Some(*choice);
                 ui.close();
             }
         }
     });
+    chosen
 }
 
 /// A confirmation, as YouTube Music's (`yt-confirm-dialog-renderer`): the
@@ -1114,7 +1285,7 @@ fn save_to_playlist(
     // The list: "All playlists" (20 above it, 7 under), the rows, and 64
     // of room for "New playlist"; at most three quarters of the window
     // high with the bar, then it scrolls.
-    let playlists = app.own_playlist_cards();
+    let playlists = app.playlists_to_fill();
     let content = 20.0 + 16.8 + 7.0 + 64.0 * playlists.len() as f32 + 64.0;
     let tallest = (ui.ctx().content_rect().height() * 0.75 - 64.0).max(128.0);
     let (list, _) = ui.allocate_exact_size(vec2(width, content.min(tallest)), Sense::hover());
@@ -1179,6 +1350,7 @@ fn save_to_playlist(
             privacy: Privacy::default(),
             songs: video_ids.to_vec(),
             source: source.map(str::to_string),
+            collaborate: false,
         }));
         done = true;
     }

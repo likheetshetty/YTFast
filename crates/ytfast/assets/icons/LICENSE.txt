@@ -1,7 +1,8 @@
 Most icons in this folder are YouTube Music's own (Google's, Copyright
 Google LLC), copied from its web page for the owner's own use. They come
-under no open licence. radar.svg and radar-fill.svg are YTFast's own.
-Icons that come through fastframe are Lucide's, under the licence below.
+under no open licence. radar.svg, radar-fill.svg and the vote-*.svg are
+YTFast's own, under its licence (MIT). Icons that come through fastframe are
+Lucide's, under the licence below.
 
 ---
 

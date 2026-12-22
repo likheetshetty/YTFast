@@ -85,6 +85,13 @@ page inside the app, visible or hidden.
     a screen and a half until 11 October 2026, which a fast scroll passed
     before the part came: the same requests, asked sooner), one request
     at a time (`Request::MoreResults`), never by themselves.
+  - Playlists made with others: their people are asked for once per
+    window that shows them (`Request::Collaborators`), never ahead; one
+    opened anew a minute or more after it loaded is loaded again
+    (`STALE` in `app/sharing.rs`), never by itself; an invite link is one
+    request a press, and only for a playlist just made or just taken from
+    Private, which YouTube refuses for some 20 s, up to 6 tries 5 s apart
+    (`INVITE_TRIES` in `backend.rs`); a vote is one, joining one.
   - Home is loaded again (one request) only as the listener opens it
     anew, from another page or as a window opens on it, and only when the
     one kept is half an hour old (`HOME_FRESH` in `app.rs`); never by
@@ -298,6 +305,7 @@ makes a rule untrue, correct the rule in the same commit.
 ```
 crates/ytfast-core/   the engine (no user interface)
   src/cookies.rs      the YouTube sign-in, from browser cookies
+  src/invite.rs       links to playlists, and the invites among them
   src/auth.rs         the request signature (SAPISIDHASH)
   src/ytcfg.rs        settings read from the YouTube Music page
   src/innertube.rs    requests to YouTube Music's internal API
@@ -360,6 +368,8 @@ crates/ytfast/        the app: an egui window on fastframe
   src/update.rs       updates from the GitHub releases (fastframe-update)
   src/update_mac.rs   the Mac's updates, done by YTFast itself
   src/app.rs          the app's state, and what every action does
+  src/app/sharing.rs  playlists made with other people (their drawing:
+                      views/sharing.rs)
   src/backend.rs      network and yt-dlp work, on a thread of its own
   src/audio_thread.rs the player, on a thread of its own
   src/queue.rs        what plays now and next

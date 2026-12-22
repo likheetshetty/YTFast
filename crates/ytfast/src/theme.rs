@@ -701,6 +701,12 @@ fastframe_icons::icons! {
         ExpandMore => "expand-more",
         /// A playlist's Sort.
         Sort => "sort",
+        /// A vote for a playlist's song (YTFast's own drawings), filled for
+        /// the listener's own.
+        VoteUp => "vote-up",
+        VoteUpFilled => "vote-up-fill",
+        VoteDown => "vote-down",
+        VoteDownFilled => "vote-down-fill",
         /// Radar's "Not interested" (YouTube's NOT_INTERESTED).
         NotInterested => "block",
         /// "Unpin from Listen again" (KEEP_OFF; "Pin" is KEEP, `Pin`).

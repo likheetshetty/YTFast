@@ -38,4 +38,18 @@ paths:
   row's or card's menu holds (`read::Menu`, `TrackMore::menu`,
   `Card::menu`): never make one up, never save one (`#[serde(skip)]`),
   and show an entry only where its token came. A new reader of rows or
-  cards calls `read::menu_of` too.
+  cards calls `read::menu_of` too. A vote's four tokens (cast and take
+  back, up and down) are its row's in the same way (`read::Votes`).
+- **An invite link is a secret.** Whoever has one can join: `InviteLink`
+  and `InviteToken` (`invite.rs`) hide it in `Debug`; it is never logged,
+  saved, put in a route or sent as search words. A link in a reply is
+  taken only from YouTube's own site.
+- **A refused join is not a lost sign-in.** YouTube answers HTTP 401 to an
+  account that is in the playlist already and for a link that ended:
+  `Session::call_refusable` gives it back as a refusal, without reading the
+  browser again, and `backend::join` never sends `Event::SignedOut`.
+- **Playlists made with others rest mostly on ytmusicapi.** Its actions
+  and numbers are the only ones sent (`library.rs`); the panel that lists
+  the people (`get_panel`) was never seen, so `read::collaboration` may
+  answer `None` and everything works without it. The first real replies
+  belong in `tests/fixtures/`, scrubbed.

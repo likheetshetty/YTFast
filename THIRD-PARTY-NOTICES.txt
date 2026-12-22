@@ -18,7 +18,8 @@ Contents:
   2. The Roboto, Inter and Noto Emoji fonts (SIL Open Font License 1.1),
      and Apple's SF Pro Display Bold (for the owner's own use only)
   3. egui's own fonts: Ubuntu Light, Noto Emoji, Hack, emoji-icon-font
-  4. fastframe, and code adapted from Spotifast (MIT licence)
+  4. fastframe, code adapted from Spotifast, and what follows ytmusicapi
+     (MIT licence)
   5. Rust libraries (crates), with the MIT and Apache 2.0 licence texts
   6. rusty_h264 and OpenH264, the video decoder (BSD 2-Clause licence)
 
@@ -366,11 +367,17 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 YTFast is built on fastframe (sound output, fonts, icons, media controls),
 and part of its player and its equalizer are adapted from Spotifast's.
-Both are by Carmine Paolino, under this licence:
+Both are by Carmine Paolino, under the licence below.
+
+YTFast's requests to YouTube Music, and the actions and numbers in its
+changes to playlists (sharing, joining, voting and their order among
+them), follow ytmusicapi (https://github.com/sigma67/ytmusicapi), by
+sigma67, under the same licence:
 
 MIT License
 
 Copyright (c) 2026 Carmine Paolino
+Copyright (c) 2026 sigma67
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

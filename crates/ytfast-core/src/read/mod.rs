@@ -15,10 +15,11 @@ mod formats;
 mod menu;
 mod page;
 mod search;
+mod shared;
 mod song;
 mod sort;
 
-pub use edit::{created_playlist_id, edit_status, feedback_processed};
+pub use edit::{created_playlist_id, edit_status, feedback_processed, invite_link};
 pub use formats::{
     StreamFormat, VideoFormat, best_stream, best_video, stream_formats, video_formats,
 };
@@ -29,6 +30,8 @@ pub use page::{
     queue_title, radio_songs, shelf_continuation, up_next,
 };
 pub use search::{SuggestedWords, Suggestions, search_suggestions};
+pub(crate) use shared::PANEL;
+pub use shared::{AddedBy, Collaboration, Member, Shared, SharedRow, Vote, Votes, collaboration};
 pub use song::{Rating, SongDetails, lyrics, song_details};
 pub use sort::{SortMenu, SortOrder};
 
@@ -178,6 +181,10 @@ pub struct TrackMore {
     /// read with the row, never saved (they are YouTube's to change).
     #[serde(skip)]
     pub menu: Option<Box<Menu>>,
+    /// Who added it to a playlist made by several people, and its votes
+    /// there ([`SharedRow`]): never saved either.
+    #[serde(skip)]
+    pub shared: Option<Box<SharedRow>>,
 }
 
 /// One stretch of a song and the same music in its music video, as YouTube
@@ -383,6 +390,11 @@ impl Track {
         self.more.as_ref()?.menu.as_deref()
     }
 
+    /// Who added it, and its votes, on a playlist made by several people.
+    pub fn shared(&self) -> Option<&SharedRow> {
+        self.more.as_ref()?.shared.as_deref()
+    }
+
     /// The video to show for it in the video mode, when known: itself for
     /// a video, else its music video ([`TrackMore::counterpart`]).
     pub fn video(&self) -> Option<&str> {
@@ -447,6 +459,7 @@ const GREYED_OUT: &str = "MUSIC_ITEM_RENDERER_DISPLAY_POLICY_GREY_OUT";
 
 pub(crate) fn track(row: &Value) -> Option<Track> {
     let (removes_video, removes_row) = removal(row);
+    let removable = removes_row.is_some();
     let video_id = row
         .pointer("/playlistItemData/videoId")
         .and_then(Value::as_str)
@@ -547,7 +560,10 @@ pub(crate) fn track(row: &Value) -> Option<Track> {
         .map(str::to_string);
     let explicit = explicit_on(row);
     let menu = menu_of(row);
-    let more = (rank.is_some() || count.is_some() || explicit || menu.is_some()).then(|| {
+    let shared = shared::shared_row(row, removable);
+    let says_more =
+        rank.is_some() || count.is_some() || explicit || menu.is_some() || shared.is_some();
+    let more = says_more.then(|| {
         Box::new(TrackMore {
             rank,
             count,
@@ -555,6 +571,7 @@ pub(crate) fn track(row: &Value) -> Option<Track> {
             counterpart: None,
             segments: Vec::new(),
             menu,
+            shared,
         })
     });
     Some(Track {

@@ -455,7 +455,7 @@ fn account_entry(
 
 /// The account's photo in `rect`, round on `#909090`; the name's first
 /// letter while it has none.
-fn face(app: &App, ui: &egui::Ui, rect: Rect, name: &str, photo: Option<&str>) {
+pub(super) fn face(app: &App, ui: &egui::Ui, rect: Rect, name: &str, photo: Option<&str>) {
     // Dynamic Background's quiet grey is nearly white: the name's letter,
     // white too, did not show on it.
     let disc = if theme::dynamic() {
@@ -651,6 +651,11 @@ fn search_box(app: &App, ui: &mut egui::Ui, rect: Rect) {
         Some(Chosen::Done) => {}
         None if response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) => {
             app.act(Action::Search(text.clone()));
+            // A pasted link opened its playlist: it is no search to go on
+            // with, and an invite's is not left standing in the box.
+            if ytfast_core::invite::playlist_link(&text).is_some() {
+                text.clear();
+            }
         }
         None => {}
     }

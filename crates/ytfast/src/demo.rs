@@ -5,10 +5,12 @@
 //! A demo page's ID says what it is: `demo-album-Postcards`,
 //! `demo-artist-Mara Sol`, `demo-playlist-Road trip`, `demo-mood-Chill`.
 
-use ytfast_core::library::LibraryTab;
+use ytfast_core::invite::{InviteLink, InviteToken};
+use ytfast_core::library::{LibraryTab, PlaylistOrder, Privacy, VotePermission};
 use ytfast_core::read::{
-    Card, CardButton, CardLook, Feedback, Header, Item, Menu, Page, PageKind, Rating, Section,
-    Shape, SortMenu, SortOrder, Target, Thumb, Toggle, TopResult, Track, TrackKind, TrackMore,
+    AddedBy, Card, CardButton, CardLook, Collaboration, Feedback, Header, Item, Member, Menu, Page,
+    PageKind, Rating, Section, Shape, Shared, SharedRow, SortMenu, SortOrder, Target, Thumb,
+    Toggle, TopResult, Track, TrackKind, TrackMore, Vote, Votes,
 };
 
 use crate::backend::Route;
@@ -242,6 +244,7 @@ fn chart(from: usize, count: usize) -> Vec<Item> {
             track.more = Some(Box::new(TrackMore {
                 menu: track.more.take().and_then(|more| more.menu),
                 counterpart: None,
+                shared: None,
                 segments: Vec::new(),
                 rank: Some((place + 1).to_string()),
                 count: Some(format!("{views}M views")),
@@ -487,7 +490,204 @@ pub fn page(route: &Route, order: Option<&str>) -> Page {
     if let Some(tab) = route.library_tab() {
         sort(&mut page, tab, order);
     }
+    sort_votes(&mut page, order);
     page
+}
+
+/// The people of the demo's playlists made together; the listener first.
+const FRIENDS: [&str; 3] = ["Demo listener", "Noor Haddad", "Sam Okafor"];
+
+/// The listener joined "Picnic" (by [`INVITE`]) in this run.
+static IN_PICNIC: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The invite link every made-up playlist gives. Pasted into the search box
+/// it opens "Picnic", a friend's, and asks to join it; with `jct=ended` in
+/// place of `jct=demo`, joining is refused.
+const INVITE: &str = "https://music.youtube.com/playlist?list=demo-playlist-Picnic&jct=demo";
+
+fn person(name: &str) -> Thumb {
+    Thumb {
+        url: format!("demo://cover/{name}"),
+        width: 48,
+        height: 48,
+    }
+}
+
+/// A playlist made with friends: "Beach weekend", the listener's own, or
+/// "Picnic", Noor's, which the listener can join.
+fn made_together(name: &str) -> Page {
+    let own = name == "Beach weekend";
+    let member = own || IN_PICNIC.load(std::sync::atomic::Ordering::Relaxed);
+    let owner = if own { 0 } else { 1 };
+    let mut tracks = songs(if own { 4 } else { 15 }, if own { 12 } else { 9 });
+    for (row, item) in tracks.iter_mut().enumerate() {
+        let Item::Track(track) = item else { continue };
+        // The listener added none to Picnic before joining it.
+        let who = match row % 3 {
+            0 if !member => 1,
+            who => who,
+        };
+        track.set_video_id = Some(format!("demo{name}{row}"));
+        let total = [5, 3, 0, 2, 0, 1, 0, -1, 0, 0, 1, 0][row % 12];
+        let mine = match row {
+            1 if member => Vote::Up,
+            7 if member => Vote::Down,
+            _ => Vote::None,
+        };
+        let mut more = track.more.take().map(|more| *more).unwrap_or_default();
+        more.shared = Some(Box::new(SharedRow {
+            added_by: Some(AddedBy {
+                names: FRIENDS[who].into(),
+                pictures: vec![person(FRIENDS[who])],
+                channel: None,
+            }),
+            votes: Some(Votes::made_up(total, mine, &format!("vote{row}"))),
+            removable: own || (member && who == 0),
+        }));
+        track.more = Some(Box::new(more));
+    }
+    let mut pictures: Vec<Thumb> = FRIENDS.iter().map(|friend| person(friend)).collect();
+    pictures.swap(0, owner);
+    if !member {
+        pictures.retain(|picture| *picture != person(FRIENDS[0]));
+    }
+    let others = pictures.len() - 1;
+    let id = id_for(name, PageKind::Playlist);
+    Page {
+        sort: None,
+        header: Some(Header {
+            title: name.into(),
+            subtitle: "Playlist • Unlisted • 2026".into(),
+            detail: detail(&tracks),
+            owner: format!(
+                "{} and {others} other{}",
+                FRIENDS[owner],
+                if others == 1 { "" } else { "s" }
+            ),
+            thumbnail: thumb(name),
+            editable: own,
+            saved: (!own).then_some(member),
+            library_id: Some(id),
+            description: if own {
+                "Everyone adds five songs before Friday.".into()
+            } else {
+                "For the long table under the trees.".into()
+            },
+            shared: Some(Box::new(Shared {
+                collaborative: true,
+                pictures,
+                panel: Some("demo".into()),
+                privacy: own.then_some(Privacy::Unlisted),
+                voting: own.then_some(VotePermission::Everyone),
+            })),
+            ..Header::default()
+        }),
+        sections: vec![section("", tracks)],
+    }
+}
+
+/// The orders of a playlist made together, and its songs in the one asked
+/// for (its `params`), Top voted unless told otherwise.
+fn sort_votes(page: &mut Page, order: Option<&str>) {
+    let voted = |item: &Item| match item {
+        Item::Track(track) => track.shared().and_then(|s| s.votes.as_ref()).map(|votes| {
+            let total: i64 = votes.count(votes.mine).parse().unwrap_or(0);
+            total
+        }),
+        Item::Card(_) => None,
+    };
+    let Some(list) = page
+        .sections
+        .iter_mut()
+        .find(|section| section.items.iter().any(|item| voted(item).is_some()))
+    else {
+        return;
+    };
+    let orders = [
+        "Top voted",
+        "Default ordering",
+        "Newest first",
+        "Oldest first",
+        "Title",
+        "Artist",
+        "Album",
+    ];
+    let order = order.unwrap_or(orders[0]);
+    let words = |item: &Item| match item {
+        Item::Track(t) => [
+            t.title.clone(),
+            t.artists.clone(),
+            t.album.clone().unwrap_or_default(),
+        ],
+        Item::Card(_) => Default::default(),
+    };
+    match order {
+        "Top voted" => list
+            .items
+            .sort_by_key(|item| std::cmp::Reverse(voted(item).unwrap_or(0))),
+        "Newest first" => list.items.reverse(),
+        "Title" => list.items.sort_by_key(|item| words(item)[0].clone()),
+        "Artist" => list.items.sort_by_key(|item| words(item)[1].clone()),
+        "Album" => list.items.sort_by_key(|item| words(item)[2].clone()),
+        _ => {}
+    }
+    page.sort = Some(SortMenu {
+        chosen: order.into(),
+        orders: orders
+            .iter()
+            .map(|title| SortOrder {
+                title: (*title).into(),
+                params: (*title).into(),
+                ..SortOrder::default()
+            })
+            .collect(),
+    });
+}
+
+/// Who is in a made-up playlist, as its Collaborate tab says.
+pub fn collaboration(playlist_id: &str) -> Collaboration {
+    let together = playlist_id.ends_with("Beach weekend") || playlist_id.ends_with("Picnic");
+    if !together {
+        return Collaboration {
+            on: Some(false),
+            ..Collaboration::default()
+        };
+    }
+    let owner = usize::from(playlist_id.ends_with("Picnic"));
+    let joined = owner == 0 || IN_PICNIC.load(std::sync::atomic::Ordering::Relaxed);
+    let mut order = [0, 1, 2];
+    order.swap(0, owner);
+    Collaboration {
+        on: Some(true),
+        allow_new: Some(true),
+        link: InviteLink::read(INVITE),
+        people: order
+            .into_iter()
+            .filter(|who| joined || *who != 0)
+            .map(|who| Member {
+                name: FRIENDS[who].into(),
+                role: if who == owner { "Owner" } else { "" }.into(),
+                picture: Some(person(FRIENDS[who])),
+                channel: None,
+            })
+            .collect(),
+    }
+}
+
+/// A change of a Collaborate tab, always taken: the new invite link.
+pub fn share(change: crate::backend::ShareChange) -> Option<InviteLink> {
+    matches!(change, crate::backend::ShareChange::Invite { .. })
+        .then(|| InviteLink::read(INVITE))
+        .flatten()
+}
+
+/// Joining "Picnic" by an invite link ([`INVITE`]).
+pub fn join(invite: &InviteToken) -> Result<(), String> {
+    if invite.as_str() != "demo" {
+        return Err("You are in this playlist already, or its link no longer works.".into());
+    }
+    IN_PICNIC.store(true, std::sync::atomic::Ordering::Relaxed);
+    Ok(())
 }
 
 /// A Library tab's sort button, as YouTube Music's (the front page's
@@ -534,12 +734,26 @@ fn sort(page: &mut Page, tab: LibraryTab, order: Option<&str>) {
                 title: (*title).to_string(),
                 browse_id: tab.browse_id().to_string(),
                 params: (*params).to_string(),
+                keeps: None,
             })
             .collect(),
     });
 }
 
 fn unsorted(route: &Route) -> Page {
+    let mut page = plain_page(route);
+    // Joined, a friend's playlist is in the library too.
+    if *route == Route::Library
+        && IN_PICNIC.load(std::sync::atomic::Ordering::Relaxed)
+        && let Some(list) = page.sections.first_mut()
+    {
+        list.items
+            .push(card("Picnic", "Noor Haddad • 9 songs", PageKind::Playlist));
+    }
+    page
+}
+
+fn plain_page(route: &Route) -> Page {
     match route {
         Route::Home => home(),
         Route::Explore => explore(),
@@ -555,6 +769,11 @@ fn unsorted(route: &Route) -> Page {
                     card("Road trip", "Demo listener • 14 songs", PageKind::Playlist),
                     card("Late night", "Demo listener • 14 songs", PageKind::Playlist),
                     card("Gym", "Demo listener • 14 songs", PageKind::Playlist),
+                    card(
+                        "Beach weekend",
+                        "Demo listener • 12 songs",
+                        PageKind::Playlist,
+                    ),
                     card(
                         "Sunday morning",
                         "Demo listener • 14 songs",
@@ -1093,6 +1312,7 @@ fn browse(id: &str) -> Page {
     let rest = id.strip_prefix("demo-").unwrap_or(id);
     let (tag, name) = rest.split_once('-').unwrap_or(("playlist", rest));
     match tag {
+        "playlist" if matches!(name, "Beach weekend" | "Picnic") => made_together(name),
         "album" => {
             // An album's rows say how often each song was played.
             let mut tracks = songs_of(name);
@@ -1109,6 +1329,7 @@ fn browse(id: &str) -> Page {
                     track.more = Some(Box::new(TrackMore {
                         menu: track.more.take().and_then(|more| more.menu),
                         counterpart: None,
+                        shared: None,
                         segments: Vec::new(),
                         rank: None,
                         count: Some(format!("{plays}M plays")),
@@ -1167,6 +1388,7 @@ fn browse(id: &str) -> Page {
                     track.more = Some(Box::new(TrackMore {
                         menu: track.more.take().and_then(|more| more.menu),
                         counterpart: None,
+                        shared: None,
                         segments: Vec::new(),
                         rank: None,
                         count: Some(format!("{}M plays", 20 + seed(&track.video_id) % 900)),
@@ -1317,9 +1539,32 @@ fn browse(id: &str) -> Page {
                 }
             }
             Page {
-                sort: None,
+                // YouTube can keep some of a listener's own in an order.
+                sort: (name == "Gym").then(|| SortMenu {
+                    chosen: "Default ordering".into(),
+                    orders: [
+                        ("Top voted", PlaylistOrder::TopVoted),
+                        ("Default ordering", PlaylistOrder::Manual),
+                        ("Newest first", PlaylistOrder::NewestFirst),
+                        ("Oldest first", PlaylistOrder::OldestFirst),
+                    ]
+                    .map(|(title, order)| SortOrder {
+                        title: title.into(),
+                        keeps: Some(order),
+                        ..SortOrder::default()
+                    })
+                    .to_vec(),
+                }),
                 header: Some(Header {
                     title: name.into(),
+                    // Private, and nobody else in it.
+                    shared: (!mix).then(|| {
+                        Box::new(Shared {
+                            privacy: Some(Privacy::Private),
+                            voting: Some(VotePermission::Off),
+                            ..Shared::default()
+                        })
+                    }),
                     subtitle: if mix { "Mix" } else { "Playlist • 2026" }.into(),
                     detail: detail(&tracks),
                     owner: if mix {
@@ -1514,6 +1759,7 @@ pub fn suggestions(text: &str) -> ytfast_core::read::Suggestions {
         track.more = Some(Box::new(TrackMore {
             menu: track.more.take().and_then(|more| more.menu),
             counterpart: None,
+            shared: None,
             segments: Vec::new(),
             rank: None,
             count: Some(format!("{}M plays", 20 + seed(&track.video_id) % 900)),

@@ -73,10 +73,10 @@ owner has answered.
 - [x] **Reordering Up next** by dragging, as YouTube Music does, instead
   of "Move up" / "Move down". Recommended: yes, later in the order.  **Done:** 9 Oct 2026: a row of Up next is dragged to its new place (the pointer shows "move" over rows; while dragged, a copy follows the pointer, a white line shows where it lands, the list scrolls near its edges, Escape puts it back); the playing song stays the one playing (`Queue::move_to`). Move up and Move down left the menu, as YouTube Music's has neither. Tested: `editing_the_coming_songs`; the dragging itself needs the real mouse (not tested).
 - [x] **New and Edit playlist** ask for a description and privacy
-  (Public, Unlisted, Private). Recommended: later. **Done:** 8 Oct 2026: both ask for a title, a description and a privacy (Public, Unlisted, Private; Private first, as before), as YouTube Music's form (measured signed in); no Collaborate switch.
+  (Public, Unlisted, Private). Recommended: later. **Done:** 8 Oct 2026: both ask for a title, a description and a privacy (Public, Unlisted, Private; Private first, as before), as YouTube Music's form (measured signed in). Collaborate came on 23 Dec 2026.
 - [x] **Picking several songs** (the tick box on rows) and **Sort**.
   Recommended: leave out for now, keeping the rows' other parts where
-  YouTube Music has them. **Done:** 9 Oct 2026, the owner asked for both, measured signed in at 1707: a tick box (24, 18 from the row's right end) on an album's or playlist's rows, under the pointer and on every row while some are ticked (the length makes way); ticked songs bring up a bar centred at the foot (`#212121`, r 2, 396 by 70: ×, "N selected" 16, Save to playlist, Play next, ⋮ with Add to queue and, on the account's own playlist, Remove from playlist) (`views/selection_bar.rs`). A playlist's Sort (16 in, 16 over its songs) offers Default ordering, Title, Artist and Album, sorting the page in this run; YouTube Music's Newest and Oldest first are left out (YTFast cannot tell when a song was added), and Top voted too. Tested: `ticked_songs_play_next_in_order_and_playlists_sort`, and Sort in the demo; the tick boxes need the real mouse.
+  YouTube Music has them. **Done:** 9 Oct 2026, the owner asked for both, measured signed in at 1707: a tick box (24, 18 from the row's right end) on an album's or playlist's rows, under the pointer and on every row while some are ticked (the length makes way); ticked songs bring up a bar centred at the foot (`#212121`, r 2, 396 by 70: ×, "N selected" 16, Save to playlist, Play next, ⋮ with Add to queue and, on the account's own playlist, Remove from playlist) (`views/selection_bar.rs`). A playlist's Sort (16 in, 16 over its songs) offers Default ordering, Title, Artist and Album, sorting the page in this run; YouTube Music's Newest and Oldest first are left out (YTFast cannot tell when a song was added), and Top voted too (since 23 Dec 2026 they show where YouTube offers them). Tested: `ticked_songs_play_next_in_order_and_playlists_sort`, and Sort in the demo; the tick boxes need the real mouse.
 - [ ] **Minimise and full-screen buttons** over the cover. Recommended:
   leave out.
 
@@ -818,7 +818,7 @@ Matches already:
 
 ### 4. Song rows (album and playlist)
 
-- [ ] **Votes on a playlist's rows.** YouTube Music (seen signed in on the owner's own playlists, 8 November 2026): each row has a third line under the artist, an up arrow, a count and a down arrow (`engagement-bar-view-model` > `voting-view-model`, rows `is-cairo-voting-enabled`), and the rows are 80 high. YTFast: no votes, rows as before. A feature (reading the votes from the reply and sending them), left for the owner to choose.
+- [x] **Votes on a playlist's rows.** YouTube Music (seen signed in on the owner's own playlists, 8 November 2026): each row has a third line under the artist, an up arrow, a count and a down arrow (`engagement-bar-view-model` > `voting-view-model`, rows `is-cairo-voting-enabled`), and the rows are 80 high. YTFast: no votes, rows as before. **Done:** 23 Dec 2026, in YTFast's own place: the total before like, quiet, with both arrows under the pointer; the rows keep their height. Not yet compared with YouTube Music signed in.
 
 Matches already:
 - Rows 68 high, 8 apart, r 8, padding 0 16.

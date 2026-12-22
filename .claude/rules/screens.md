@@ -96,7 +96,24 @@ paths:
   Esc closes it) over the songs, keeping those whose name, artists or
   album hold its words (`page::found_songs`; the window's own state, not
   the app's). A card pinned to Listen again shows YouTube's pin before
-  its subtitle (`CardLook::pinned`, under `App.pinned`).
+  its subtitle (`CardLook::pinned`, under `App.pinned`). An own
+  playlist's menus also have Invite collaborators (YTFast's own place for
+  it); a joined one's has Leave playlist where Save to library is.
+- A playlist made with other people (`views/sharing.rs`,
+  `app/sharing.rs`, `read/shared.rs`): each song's row shows the face of
+  who added it before the line under its title (only where several people
+  make the playlist, `App::made_together`), and its votes just before
+  like, on any playlist whose rows bring them: the total alone, quiet, and
+  nothing at zero; both arrows under the pointer, in the same place. The
+  faces under the playlist's name open its people. Its own page's Sort
+  lists YouTube's orders for it (Top voted...), each a loading of the page
+  (`Request::Page`'s `order`), kept for the run. On the account's own
+  playlists YouTube may offer to keep an order for everyone instead
+  (`SortOrder::keeps`): those stand apart under YTFast's own orders, which
+  change nothing. An own playlist's form has two tabs, General (with
+  Voting, where the header has it) and Collaborate, whose switches are
+  carried out at once, one at a time. Every place is YTFast's own: YouTube
+  Music's were read from a signed-out page and its script, not seen.
 - Every song's row says whether the account likes it: a page's rows by
   their like button, Up next's by their menu's "Add to liked songs"
   (read on the owner's account, 11 October 2026: every row of Liked
@@ -265,7 +282,8 @@ paths:
 
 Where the look still differs from YouTube Music's (the rest is in
 `docs/look/gaps.md`): YouTube Sans is not shipped (Roboto Bold stands in);
-a playlist's rows have no votes (YouTube Music's newer rows do);
+a playlist's rows have their votes at the right, their height as before
+(YouTube Music's newer rows are 80 high, the votes on a third line);
 emoji are one colour; there is no Comments tab; back and forward arrows sit beside the account
 (a browser has its own); on Windows the window's own buttons take the
 top bar's right corner, so the account and the arrows stand 16 before
@@ -275,7 +293,8 @@ drawing). The signed-in screens (the account's menu, Library, the playlist
 form, an own playlist's buttons) were measured on 8 October 2026 with the
 owner's account; nothing of theirs is in the notes. What it does
 differently: clicking a song in History queues the rest of that list;
-the playlist form has no Collaborate switch; Up next shows the Autoplay
+the playlist form's Collaborate is a tab (a switch for a new one, which
+moves Private to Unlisted, where YouTube Music refuses); Up next shows the Autoplay
 switch for radios too; F puts the player page in full screen (YouTube
 Music's own full screen is the video's); Up next's rows show the open
 hand; a liked song shows its filled thumb in Up next too; a song's menu

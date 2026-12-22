@@ -537,7 +537,7 @@ pub fn sections(app: &App, ui: &mut egui::Ui, route: &Route, page: &Page, look: 
             .iter()
             .position(|s| s.items.iter().any(|i| matches!(i, Item::Track(_))));
         if route.playlist().is_some() && first_songs == Some(index) {
-            sort_control(app, ui, route);
+            sort_control(app, ui, route, page.sort.as_ref());
             ui.add_space(16.0);
             // "Find in playlist", while open: over the songs.
             find_bar(ui, route);
@@ -562,10 +562,12 @@ pub fn sections(app: &App, ui: &mut egui::Ui, route: &Route, page: &Page, look: 
 
 /// A playlist's Sort, as YouTube Music's: 16 in, a sort icon 24 and 8
 /// after it "Sort" (14/500 white), 26.7 high; its menu lists the orders,
-/// a tick before the one shown (YouTube Music's newest and oldest added
-/// first are left out: YTFast cannot tell when a song was added).
-fn sort_control(app: &App, ui: &mut egui::Ui, route: &Route) {
-    use crate::app::PlaylistSort;
+/// a tick before the one shown. Where YouTube offers orders of its own for
+/// the playlist (Top voted, Newest first...) they are the menu; on the
+/// account's own, those it can keep the playlist in, for everyone, stand
+/// apart under YTFast's.
+fn sort_control(app: &App, ui: &mut egui::Ui, route: &Route, offered: Option<&SortMenu>) {
+    use crate::app::{PlaylistSort, ShareAction};
     let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 26.7), Sense::hover());
     let words = ui
         .painter()
@@ -592,6 +594,27 @@ fn sort_control(app: &App, ui: &mut egui::Ui, route: &Route) {
     let chosen = app.playlist_sort.get(route).copied();
     theme::menu_popup(&response).show(|ui| {
         theme::menu(ui);
+        let pages: Vec<_> = offered
+            .into_iter()
+            .flat_map(|menu| &menu.orders)
+            .filter(|order| order.keeps.is_none())
+            .collect();
+        if let (Some(menu), false) = (offered, pages.is_empty()) {
+            let shown = app
+                .order_of(route)
+                .map_or(menu.chosen.as_str(), |order| order.title.as_str());
+            for order in pages {
+                let chosen = order.title == shown;
+                if theme::menu_choice(ui, chosen, &order.title).clicked() {
+                    if !chosen {
+                        let order = ShareAction::Order(route.clone(), order.clone());
+                        app.act(Action::Share(order));
+                    }
+                    ui.close();
+                }
+            }
+            return;
+        }
         let choices = std::iter::once((None, "Default ordering"))
             .chain(PlaylistSort::ALL.iter().map(|o| (Some(*o), o.words())));
         for (order, words) in choices {
@@ -599,6 +622,9 @@ fn sort_control(app: &App, ui: &mut egui::Ui, route: &Route) {
                 app.act(Action::SortPlaylist(route.clone(), order));
                 ui.close();
             }
+        }
+        if let (Some(menu), Some(playlist_id)) = (offered, app.editable_playlist()) {
+            super::sharing::kept_orders(app, ui, menu, &playlist_id);
         }
     });
 }
@@ -1289,7 +1315,9 @@ fn header_column(app: &App, ui: &mut egui::Ui, route: &Route, page: &Page, heade
     line(ui, &header.title, theme::bold(size), PALETTE.text, 2);
     if !album && !header.owner.is_empty() {
         ui.add_space(8.0);
-        face(ui, 24.0, 8.0, theme::regular(12.0), 32.0);
+        if !super::sharing::makers(app, ui, route, header, true) {
+            face(ui, 24.0, 8.0, theme::regular(12.0), 32.0);
+        }
     }
     ui.add_space(8.0);
     if header.explicit && !header.subtitle.is_empty() {
@@ -1435,7 +1463,9 @@ fn premium_header_details(
     let size = if width >= 560.0 { 48.0 } else { 32.0 };
     line(ui, &header.title, theme::bold(size), PALETTE.text, 2);
     ui.add_space(12.0);
-    if !header.owner.is_empty() {
+    if super::sharing::makers(app, ui, route, header, false) {
+        ui.add_space(8.0);
+    } else if !header.owner.is_empty() {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
             if let Some(picture) = &header.owner_picture {
@@ -1526,25 +1556,31 @@ fn header_buttons(app: &App, ui: &mut egui::Ui, route: &Route, page: &Page, head
                 .filter(|_| !header.editable && header.saved.is_some());
             if let Some(playlist_id) = &own {
                 if small(ui, Icon::Edit, "Edit playlist").clicked() {
-                    app.act(Action::OpenDialog(Dialog::Rename {
-                        playlist_id: playlist_id.clone(),
-                        name: header.title.clone(),
-                        description: header.description.clone(),
-                        privacy: ytfast_core::library::Privacy::from_subtitle(&header.subtitle)
-                            .unwrap_or_default(),
-                    }));
+                    let tab = crate::app::FormTab::General;
+                    let form = app.playlist_form(playlist_id.clone(), header, tab);
+                    app.act(Action::OpenDialog(form));
                 }
             } else if let Some(id) = save {
                 let saved = app.saved.get(id).copied().or(header.saved).unwrap_or(false);
-                let (icon, tip) = if saved {
+                let member = saved && app.is_member(id);
+                let (icon, tip) = if member {
+                    (Icon::SavedToLibrary, "Leave playlist")
+                } else if saved {
                     (Icon::SavedToLibrary, "Remove from library")
                 } else {
                     (Icon::Library, "Save to library")
                 };
                 if small_sized(ui, icon, 20.0, tip).clicked() {
-                    app.act(Action::ToggleSave {
-                        playlist_id: id.clone(),
-                        save: !saved,
+                    app.act(if member {
+                        Action::OpenDialog(Dialog::Leave {
+                            playlist_id: id.clone(),
+                            title: header.title.clone(),
+                        })
+                    } else {
+                        Action::ToggleSave {
+                            playlist_id: id.clone(),
+                            save: !saved,
+                        }
                     });
                 }
             } else {
@@ -1743,6 +1779,12 @@ fn header_menu(
         items.share(format!("https://music.youtube.com/playlist?list={id}"));
     }
     if let Some(playlist_id) = own {
+        items.act(
+            Entry::InviteCollaborators,
+            Icon::Credits,
+            "Invite collaborators",
+            Action::Share(crate::app::ShareAction::Invite(playlist_id.to_string())),
+        );
         items.act(
             Entry::DeletePlaylist,
             Icon::Delete,

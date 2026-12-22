@@ -9,6 +9,7 @@
 use serde_json::{Value, json};
 
 use crate::innertube::{ApiError, LIBRARY_SONGS, Session, next_body};
+use crate::invite::{InviteLink, InviteToken};
 use crate::lyrics::Lyrics;
 use crate::read::{self, Continuation, Item, Page, Rating, SongDetails};
 use crate::redact;
@@ -66,6 +67,98 @@ impl Privacy {
             Self::Unlisted => "UNLISTED",
             Self::Public => "PUBLIC",
         }
+    }
+
+    /// Read from YouTube's name for it ("UNLISTED"), as an own playlist's
+    /// edit header gives it.
+    pub(crate) fn from_status(status: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|p| p.status() == status)
+    }
+}
+
+/// Who may vote for a playlist's songs: YouTube's numbers for each, from
+/// ytmusicapi's `PlaylistVoteEditOptions`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum VotePermission {
+    Everyone = 1,
+    Collaborators = 2,
+    Off = 3,
+}
+
+impl VotePermission {
+    pub const ALL: [Self; 3] = [Self::Everyone, Self::Collaborators, Self::Off];
+
+    /// Its name, and what it means.
+    pub fn words(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Everyone => ("Everyone", "Anyone who can see it can vote"),
+            Self::Collaborators => ("Collaborators only", "Only the people who joined can vote"),
+            Self::Off => ("Off", "No one can vote"),
+        }
+    }
+
+    pub(crate) fn from_number(number: i64) -> Option<Self> {
+        Self::ALL.into_iter().find(|v| *v as i64 == number)
+    }
+}
+
+/// An order the account's own playlist keeps, for everyone who sees it:
+/// YouTube's numbers, from ytmusicapi's `PlaylistSortOrder`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum PlaylistOrder {
+    /// As its songs were arranged.
+    Manual,
+    NewestFirst,
+    OldestFirst,
+    TopVoted,
+    Title,
+    Artist,
+    Album,
+}
+
+impl PlaylistOrder {
+    const ALL: [Self; 7] = [
+        Self::Manual,
+        Self::NewestFirst,
+        Self::OldestFirst,
+        Self::TopVoted,
+        Self::Title,
+        Self::Artist,
+        Self::Album,
+    ];
+
+    /// The edit that keeps it.
+    fn action(self) -> Value {
+        let order =
+            |n: u8| json!({ "action": "ACTION_SET_PLAYLIST_VIDEO_ORDER", "playlistVideoOrder": n });
+        let by = |n: u8| {
+            json!({
+                "action": "ACTION_SET_PLAYLIST_DYNAMIC_SORT_PREFERENCE",
+                "playlistDynamicSortPreference": n,
+            })
+        };
+        match self {
+            Self::Manual => order(0),
+            Self::NewestFirst => order(1),
+            Self::OldestFirst => order(2),
+            Self::TopVoted => order(6),
+            Self::Title => by(1),
+            Self::Artist => by(2),
+            Self::Album => by(3),
+        }
+    }
+
+    /// The order an edit in a reply would keep; `None` for any edit that is
+    /// not one of these.
+    pub(crate) fn from_action(action: &Value) -> Option<Self> {
+        let name = action.get("action")?.as_str()?;
+        Self::ALL.into_iter().find(|order| {
+            let known = order.action();
+            known["action"] == name
+                && ["playlistVideoOrder", "playlistDynamicSortPreference"]
+                    .iter()
+                    .all(|key| known.get(*key) == action.get(*key))
+        })
     }
 }
 
@@ -263,10 +356,89 @@ impl Session {
 
     async fn edit_playlist(&self, body: Value) -> Result<(), ApiError> {
         let reply = self.call("browse/edit_playlist", body).await?;
-        match read::edit_status(&reply) {
-            Some(status) if status == SUCCEEDED => Ok(()),
-            status => Err(refused(status.as_deref().unwrap_or("no answer"))),
+        succeeded(&reply)
+    }
+
+    // ---- Playlists made with other people. The endpoints, actions and
+    // their numbers follow ytmusicapi's `edit_playlist` and
+    // `join_collaborative_playlist`; no other action is ever sent. ----
+
+    /// Changes only who can see one of the account's own playlists.
+    pub async fn set_privacy(&self, playlist_id: &str, privacy: Privacy) -> Result<(), ApiError> {
+        self.edit_playlist(edit_body(playlist_id, vec![privacy_action(privacy)]))
+            .await
+    }
+
+    /// Chooses who may vote for the songs of one of the account's own
+    /// playlists.
+    pub async fn set_voting(
+        &self,
+        playlist_id: &str,
+        voting: VotePermission,
+    ) -> Result<(), ApiError> {
+        self.edit_playlist(edit_body(playlist_id, vec![voting_action(voting)]))
+            .await
+    }
+
+    /// Keeps one of the account's own playlists in this order, for everyone
+    /// who sees it.
+    pub async fn set_order(&self, playlist_id: &str, order: PlaylistOrder) -> Result<(), ApiError> {
+        self.edit_playlist(edit_body(playlist_id, vec![order.action()]))
+            .await
+    }
+
+    /// Lets other people into one of the account's own playlists: makes an
+    /// invite link, a new one each time. YouTube refuses a private playlist
+    /// (HTTP 400).
+    pub async fn invite_collaborators(&self, playlist_id: &str) -> Result<InviteLink, ApiError> {
+        let body = edit_body(playlist_id, vec![invite_action()]);
+        let reply = self.call("browse/edit_playlist", body).await?;
+        succeeded(&reply)?;
+        read::invite_link(&reply)
+            .ok_or_else(|| ApiError::Unexpected("no invite link in the answer".into()))
+    }
+
+    /// Ends collaborating on one of the account's own playlists: everyone
+    /// who joined is taken out, their songs stay. Ended already (HTTP 403)
+    /// is as good.
+    pub async fn stop_collaborating(&self, playlist_id: &str) -> Result<(), ApiError> {
+        match self
+            .edit_playlist(edit_body(playlist_id, vec![stop_action()]))
+            .await
+        {
+            Err(ApiError::Http { status: 403, .. }) => Ok(()),
+            result => result,
         }
+    }
+
+    /// Ends a playlist's invite links: the people in it stay, nobody new
+    /// joins. (Known from YouTube Music's app by its name alone.)
+    pub async fn close_invites(&self, playlist_id: &str) -> Result<(), ApiError> {
+        self.edit_playlist(edit_body(playlist_id, vec![close_action()]))
+            .await
+    }
+
+    /// The people in a playlist made with others, by its header's
+    /// [`read::Shared::panel`]; `None` when the answer cannot be read.
+    pub async fn collaboration(
+        &self,
+        panel: &str,
+    ) -> Result<Option<read::Collaboration>, ApiError> {
+        let reply = self.call_refusable("get_panel", panel_body(panel)).await?;
+        Ok(read::collaboration(&reply))
+    }
+
+    /// Joins someone's playlist by its invite link's token. YouTube answers
+    /// "not signed in" (HTTP 401) for a playlist the account is in already
+    /// and for one no longer open, which says nothing of the sign-in.
+    pub async fn join_playlist(
+        &self,
+        playlist_id: &str,
+        invite: &InviteToken,
+    ) -> Result<(), ApiError> {
+        let body = edit_body(playlist_id, vec![join_action(invite)]);
+        let reply = self.call_refusable("browse/edit_playlist", body).await?;
+        succeeded(&reply)
     }
 
     /// What to suggest while `text` is typed into search: past searches
@@ -463,8 +635,39 @@ fn details_actions(name: &str, description: &str, privacy: Privacy) -> Vec<Value
     vec![
         rename_action(name),
         json!({ "action": "ACTION_SET_PLAYLIST_DESCRIPTION", "playlistDescription": clean(description) }),
-        json!({ "action": "ACTION_SET_PLAYLIST_PRIVACY", "playlistPrivacy": privacy.status() }),
+        privacy_action(privacy),
     ]
+}
+
+fn privacy_action(privacy: Privacy) -> Value {
+    json!({ "action": "ACTION_SET_PLAYLIST_PRIVACY", "playlistPrivacy": privacy.status() })
+}
+
+fn voting_action(voting: VotePermission) -> Value {
+    json!({ "action": "ACTION_SET_ALLOW_ITEM_VOTE", "itemVotePermission": voting as u8 })
+}
+
+fn invite_action() -> Value {
+    json!({ "action": "ACTION_CREATE_COLLABORATION_INVITE_LINK" })
+}
+
+fn stop_action() -> Value {
+    json!({ "action": "ACTION_SET_CLOSED_TO_CONTRIBUTIONS", "closedToContributions": true })
+}
+
+fn close_action() -> Value {
+    json!({ "action": "ACTION_REVOKE_COLLABORATION_TOKENS" })
+}
+
+fn join_action(invite: &InviteToken) -> Value {
+    json!({
+        "action": "ACTION_JOIN_COLLABORATION",
+        "joinCollaborationToken": invite.as_str(),
+    })
+}
+
+fn panel_body(params: &str) -> Value {
+    json!({ "panelId": read::PANEL, "params": params })
 }
 
 fn add_actions(video_ids: &[String]) -> Vec<Value> {
@@ -529,6 +732,14 @@ fn clean(text: &str) -> String {
         .chars()
         .filter(|c| !matches!(c, '<' | '>'))
         .collect()
+}
+
+/// Whether YouTube's answer to a playlist edit says it worked.
+fn succeeded(reply: &Value) -> Result<(), ApiError> {
+    match read::edit_status(reply) {
+        Some(status) if status == SUCCEEDED => Ok(()),
+        status => Err(refused(status.as_deref().unwrap_or("no answer"))),
+    }
 }
 
 fn refused(status: &str) -> ApiError {
@@ -640,6 +851,73 @@ mod tests {
                 .to_string()
                 .contains("STATUS_FAILED")
         );
+    }
+
+    #[test]
+    fn sharing_playlists() {
+        let link = "https://music.youtube.com/playlist?list=PLabc&jct=TOKEN";
+        let invite = crate::invite::playlist_link(link).unwrap().invite.unwrap();
+        assert_eq!(
+            edit_body("VLPLabc", vec![join_action(&invite)]),
+            json!({
+                "playlistId": "PLabc",
+                "actions": [{"action": "ACTION_JOIN_COLLABORATION", "joinCollaborationToken": "TOKEN"}]
+            })
+        );
+        assert_eq!(
+            invite_action(),
+            json!({"action": "ACTION_CREATE_COLLABORATION_INVITE_LINK"})
+        );
+        assert_eq!(
+            stop_action(),
+            json!({"action": "ACTION_SET_CLOSED_TO_CONTRIBUTIONS", "closedToContributions": true})
+        );
+        assert_eq!(
+            close_action(),
+            json!({"action": "ACTION_REVOKE_COLLABORATION_TOKENS"})
+        );
+        assert_eq!(
+            voting_action(VotePermission::Collaborators),
+            json!({"action": "ACTION_SET_ALLOW_ITEM_VOTE", "itemVotePermission": 2})
+        );
+        assert_eq!(
+            privacy_action(Privacy::Unlisted),
+            json!({"action": "ACTION_SET_PLAYLIST_PRIVACY", "playlistPrivacy": "UNLISTED"})
+        );
+        assert_eq!(
+            panel_body("0ggk"),
+            json!({"panelId": "PAplaylist_collaborate", "params": "0ggk"})
+        );
+        assert!(succeeded(&json!({"status": "STATUS_SUCCEEDED"})).is_ok());
+        assert!(succeeded(&json!({"status": "STATUS_FAILED"})).is_err());
+        assert!(succeeded(&json!({})).is_err());
+    }
+
+    #[test]
+    fn a_playlists_kept_order() {
+        assert_eq!(
+            PlaylistOrder::TopVoted.action(),
+            json!({"action": "ACTION_SET_PLAYLIST_VIDEO_ORDER", "playlistVideoOrder": 6})
+        );
+        assert_eq!(
+            PlaylistOrder::Title.action(),
+            json!({
+                "action": "ACTION_SET_PLAYLIST_DYNAMIC_SORT_PREFERENCE",
+                "playlistDynamicSortPreference": 1
+            })
+        );
+        for order in PlaylistOrder::ALL {
+            assert_eq!(PlaylistOrder::from_action(&order.action()), Some(order));
+        }
+        // Nothing else a reply holds is ever sent back.
+        for other in [
+            json!({"action": "ACTION_SET_PLAYLIST_VIDEO_ORDER", "playlistVideoOrder": 9}),
+            json!({"action": "ACTION_SET_PLAYLIST_VIDEO_ORDER"}),
+            json!({"action": "ACTION_REMOVE_VIDEO", "playlistVideoOrder": 6}),
+            json!({}),
+        ] {
+            assert_eq!(PlaylistOrder::from_action(&other), None);
+        }
     }
 
     #[test]

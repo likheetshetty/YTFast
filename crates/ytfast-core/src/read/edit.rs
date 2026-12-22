@@ -3,6 +3,8 @@
 
 use serde_json::Value;
 
+use crate::invite::InviteLink;
+
 /// How a playlist edit or deletion went: `STATUS_SUCCEEDED` when it
 /// worked.
 pub fn edit_status(reply: &Value) -> Option<String> {
@@ -34,6 +36,15 @@ pub fn created_playlist_id(reply: &Value) -> Option<String> {
         .map(str::to_string)
 }
 
+/// The invite link in the answer to a request for one
+/// (`collaborationInviteLink`), when it is one on YouTube's own site.
+pub fn invite_link(reply: &Value) -> Option<InviteLink> {
+    reply
+        .get("collaborationInviteLink")
+        .and_then(Value::as_str)
+        .and_then(InviteLink::read)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -57,5 +68,25 @@ mod tests {
         assert_eq!(feedback_processed(&processed(true)), Some(true));
         assert_eq!(feedback_processed(&processed(false)), Some(false));
         assert_eq!(feedback_processed(&json!({})), None);
+    }
+
+    #[test]
+    fn an_invite_link_is_youtubes_own() {
+        let reply =
+            |link: &str| json!({"status": "STATUS_SUCCEEDED", "collaborationInviteLink": link});
+        let link = "https://music.youtube.com/playlist?list=PLnew&jct=T";
+        assert_eq!(
+            invite_link(&reply(link)).as_ref().map(InviteLink::as_str),
+            Some(link)
+        );
+        assert_eq!(
+            invite_link(&reply("https://evil.example/playlist?list=PLnew&jct=T")),
+            None
+        );
+        assert_eq!(
+            invite_link(&reply("https://music.youtube.com/playlist?list=PLnew")),
+            None
+        );
+        assert_eq!(invite_link(&json!({"status": "STATUS_SUCCEEDED"})), None);
     }
 }

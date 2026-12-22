@@ -926,6 +926,13 @@ pub fn track_row_in(
         if marked {
             right = right.min(like_at);
         }
+        // Votes for a playlist's song, before like.
+        if place == Place::Page {
+            let end = pos2(like_at - 8.0, rect.center().y);
+            let voted = super::sharing::votes(app, ui, track, id, (rect, end), hovered);
+            right = right.min(voted.0);
+            clicked_menu |= voted.1;
+        }
     } else if style.menu_for_length {
         // Up next: the length at the right edge; under the pointer ⋮
         // (`#909090`) in its place, 16 after the words.
@@ -1100,10 +1107,20 @@ pub fn track_row_in(
                 title_color,
                 space,
             );
+            // Who added it to a playlist made by several people, first.
+            let height = font_line(&line);
+            let by = if style.album && place == Place::Page {
+                let at = pos2(text_left, under_top + height / 2.0);
+                let by = super::sharing::added_by(app, ui, track, id, at);
+                clicked_menu |= by.1;
+                by.0
+            } else {
+                0.0
+            };
+            let (text_left, space) = (text_left + by, (space - by).max(0.0));
             // An explicit song's "E" (16, then 4) before the line under.
             let badge = if app.explicit(track) { 20.0 } else { 0.0 };
             if badge > 0.0 {
-                let height = font_line(&line);
                 explicit_badge(ui, pos2(text_left, under_top + (height - 16.0) / 2.0));
             }
             line_at(
@@ -1510,7 +1527,7 @@ fn song_items(app: &App, track: &Track, place: Place) -> Items<'static> {
     // from anywhere.
     if place == Place::Page
         && let Some(set_video_id) = &track.set_video_id
-        && let Some(playlist_id) = app.editable_playlist()
+        && let Some(playlist_id) = app.takes_out(track)
     {
         items.act(
             Entry::RemoveFromPlaylist,
@@ -2075,6 +2092,12 @@ fn card_menu_with(app: &App, ui: &mut egui::Ui, card: &Card, in_library: bool) {
                 "Edit playlist",
                 Action::EditPlaylist(id.clone()),
             );
+            items.act(
+                Entry::InviteCollaborators,
+                Icon::Credits,
+                "Invite collaborators",
+                Action::Share(crate::app::ShareAction::Invite(id.clone())),
+            );
         }
         items.act(
             Entry::PlayNext,
@@ -2090,7 +2113,17 @@ fn card_menu_with(app: &App, ui: &mut egui::Ui, card: &Card, in_library: bool) {
         );
         // Mixes, Liked Music and the account's own playlists are not
         // saved to the library.
-        if !own && !id.starts_with("RD") && id != "LM" && id != "SE" {
+        if app.is_member(id) {
+            items.act(
+                Entry::SaveToLibrary,
+                Icon::SavedToLibrary,
+                "Leave playlist",
+                Action::OpenDialog(crate::app::Dialog::Leave {
+                    playlist_id: id.clone(),
+                    title: card.title.clone(),
+                }),
+            );
+        } else if !own && !id.starts_with("RD") && id != "LM" && id != "SE" {
             let saved = app.saved.get(id).copied().unwrap_or(in_library);
             let what = if album { "album" } else { "playlist" };
             let (icon, label) = if saved {
