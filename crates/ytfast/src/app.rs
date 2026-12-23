@@ -2444,7 +2444,9 @@ impl App {
                             Loadable::Ready(page)
                         }
                         // A refresh that failed keeps what was shown.
+                        // (The order it was asked for in was not reached.)
                         Err(_) if matches!(self.pages.get(&route), Some(Loadable::Ready(_))) => {
+                            self.order_not_reached(&route);
                             continue;
                         }
                         Err(message) => Loadable::Failed(message),
@@ -2561,6 +2563,7 @@ impl App {
                     playlist_id,
                     result,
                 } => self.people_arrived(&playlist_id, result),
+                Event::Unlisted(playlist_id) => self.left_private(&playlist_id),
                 Event::Shared {
                     playlist_id,
                     change,
@@ -5318,6 +5321,7 @@ impl App {
             } => {
                 self.notify(format!("Added to {title}"));
                 self.send_edit(Edit::AddToPlaylist {
+                    theirs: self.is_member(&playlist_id),
                     playlist_id,
                     video_ids,
                     source,
@@ -5605,7 +5609,11 @@ impl App {
                 } else {
                     format!("{} songs removed from the playlist", songs.len())
                 });
-                self.send_edit(Edit::RemoveFromPlaylist { playlist_id, songs });
+                self.send_edit(Edit::RemoveFromPlaylist {
+                    theirs: self.is_member(&playlist_id),
+                    playlist_id,
+                    songs,
+                });
             }
             Action::ToggleSave { playlist_id, save } => {
                 self.saved.insert(playlist_id.clone(), save);
@@ -12519,7 +12527,7 @@ mod tests {
         });
         assert!(h.requests().iter().any(|r| matches!(
             r,
-            Request::Edit(Edit::AddToPlaylist { playlist_id, video_ids, source })
+            Request::Edit(Edit::AddToPlaylist { playlist_id, video_ids, source, theirs: false })
                 if playlist_id == "PLmine"
                     && video_ids.is_empty()
                     && source.as_deref() == Some("OLAK5uy_album")

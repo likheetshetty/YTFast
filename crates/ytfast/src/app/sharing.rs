@@ -2,7 +2,7 @@
 //! Collaborate tab with its invite link, joining by a friend's link, and
 //! what a member may do.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 use ytfast_core::invite::{InviteLink, PlaylistLink};
@@ -33,6 +33,9 @@ pub struct Together {
     /// Invite links made in this run. Never saved: whoever has one can
     /// join.
     links: HashMap<String, InviteLink>,
+    /// Playlists whose invites were closed in this run: opened again, their
+    /// form must not say new people can join, and ask for a new link.
+    closed: HashSet<String>,
     /// When each such playlist's page last loaded.
     loaded: HashMap<String, Instant>,
     /// The playlist that last left Private, and when.
@@ -91,6 +94,8 @@ pub struct Sharing {
     pub reading: bool,
     /// The change YouTube is carrying out.
     pub waiting: Option<ShareChange>,
+    /// One was carried out: newer than what was asked before it.
+    changed: bool,
     pub problem: Option<String>,
     /// "Stop collaborating?" is being asked.
     pub asks_stop: bool,
@@ -270,7 +275,7 @@ impl App {
         let shared = header.shared.as_deref().cloned().unwrap_or_default();
         Sharing {
             on: shared.collaborative,
-            allow_new: true,
+            allow_new: !self.together.closed.contains(playlist_id),
             voting: shared.voting,
             link: self.together.links.get(playlist_id).cloned(),
             faces: shared.pictures,
@@ -346,6 +351,8 @@ impl App {
                 self.refresh(route);
             }
             ShareAction::Keep(playlist_id, order) => {
+                // An order made here would lie over it.
+                self.playlist_sort.remove(&page_of(&playlist_id));
                 self.send_edit(Edit::KeepOrder { playlist_id, order });
             }
         }
@@ -404,7 +411,7 @@ impl App {
         let Ok(Some(found)) = result else { return };
         sharing.people = found.people;
         // What was changed here meanwhile is newer than the answer.
-        if sharing.waiting.is_none() {
+        if sharing.waiting.is_none() && !sharing.changed {
             sharing.on = found.on.unwrap_or(sharing.on);
             sharing.allow_new = found.allow_new.unwrap_or(sharing.allow_new);
             if sharing.link.is_none() {
@@ -435,6 +442,10 @@ impl App {
             },
             other => other,
         };
+        if matches!(change, ShareChange::Invite { unlist: true, .. }) {
+            // (Said again once it has left: `App::left_private`.)
+            self.together.left_private = None;
+        }
         sharing.waiting = Some(change);
         sharing.problem = None;
         sharing.asks_stop = false;
@@ -442,6 +453,33 @@ impl App {
             playlist_id,
             change,
         });
+    }
+
+    /// A playlist left Private to be shared: shown everywhere at once, also
+    /// should its invite link then be refused.
+    pub(super) fn left_private(&mut self, playlist_id: &str) {
+        self.together.left_private = Some((playlist_id.to_string(), Instant::now()));
+        if let Some(header) = self.header_mut(playlist_id) {
+            show_privacy(header, Privacy::Unlisted);
+        }
+        // The form would else save the privacy it opened with.
+        if let Some(Dialog::Rename {
+            playlist_id: id,
+            privacy,
+            sharing,
+            ..
+        }) = self.dialog.get_mut()
+            && id == playlist_id
+        {
+            *privacy = Privacy::Unlisted;
+            sharing.saved.2 = Privacy::Unlisted;
+        }
+    }
+
+    /// A playlist's page could not be loaded in the order chosen for it: the
+    /// one it shows stays the one ticked, and the other can be tried again.
+    pub(super) fn order_not_reached(&mut self, route: &Route) {
+        self.together.orders.remove(route);
     }
 
     /// YouTube carried out a change of the Collaborate tab, or refused it.
@@ -454,6 +492,20 @@ impl App {
         let link = match result {
             Ok(link) => link,
             Err(message) => {
+                // It can be opened by its link all the same.
+                let unlisted = matches!(change, ShareChange::Invite { unlist: true, .. })
+                    && self
+                        .together
+                        .left_private
+                        .as_ref()
+                        .is_some_and(|(id, _)| id == playlist_id);
+                let message = if unlisted {
+                    format!(
+                        "The playlist is Unlisted now, but its invite link did not come. {message}"
+                    )
+                } else {
+                    message
+                };
                 match window_of(self.dialog.get_mut(), playlist_id) {
                     Some(sharing) => {
                         sharing.waiting = None;
@@ -465,7 +517,22 @@ impl App {
                 return;
             }
         };
-        let unlisted = matches!(change, ShareChange::Invite { unlist: true, .. });
+        match change {
+            ShareChange::CloseInvites => self.together.closed.insert(playlist_id.to_string()),
+            ShareChange::Invite { .. } | ShareChange::Stop => {
+                self.together.closed.remove(playlist_id)
+            }
+        };
+        // Shared from here on: opened anew a minute later, its page is loaded
+        // again, with whoever joined and what they added.
+        if matches!(change, ShareChange::Invite { .. })
+            && self.pages.contains_key(&page_of(playlist_id))
+        {
+            self.together
+                .loaded
+                .entry(playlist_id.to_string())
+                .or_insert_with(Instant::now);
+        }
         match &link {
             Some(link) => {
                 self.together
@@ -477,9 +544,6 @@ impl App {
             }
         }
         if let Some(header) = self.header_mut(playlist_id) {
-            if unlisted {
-                show_privacy(header, Privacy::Unlisted);
-            }
             let shared = header.shared.get_or_insert_default();
             match change {
                 ShareChange::Invite { .. } => shared.collaborative = true,
@@ -490,21 +554,9 @@ impl App {
                 ShareChange::CloseInvites => {}
             }
         }
-        // The form would else save the privacy it opened with.
-        if unlisted
-            && let Some(Dialog::Rename {
-                playlist_id: id,
-                privacy,
-                sharing,
-                ..
-            }) = self.dialog.get_mut()
-            && id == playlist_id
-        {
-            *privacy = Privacy::Unlisted;
-            sharing.saved.2 = Privacy::Unlisted;
-        }
         if let Some(sharing) = window_of(self.dialog.get_mut(), playlist_id) {
             sharing.waiting = None;
+            sharing.changed = true;
             sharing.link = link;
             match change {
                 ShareChange::Invite { .. } => {
@@ -573,11 +625,9 @@ impl App {
             invite,
         } = link;
         self.navigate(Route::browse(format!("VL{playlist_id}"), None));
+        // (Asked for one already in the library too: YouTube does not say who
+        // is a member, and a playlist only saved is not joined.)
         let Some(invite) = invite else { return };
-        if self.is_member(&playlist_id) {
-            self.notify("You are in this playlist already");
-            return;
-        }
         *self.dialog.get_mut() = Some(Dialog::Join {
             playlist_id,
             invite,

@@ -365,12 +365,17 @@ pub enum Edit {
         playlist_id: String,
         video_ids: Vec<String>,
         source: Option<String>,
+        /// Someone else's playlist, joined: a refusal says that the account
+        /// is no longer in it, not that the sign-in ended.
+        theirs: bool,
     },
     /// Songs taken out of a playlist: each its song ID and its row's own
     /// (`set_video_id`).
     RemoveFromPlaylist {
         playlist_id: String,
         songs: Vec<(String, String)>,
+        /// As for adding songs.
+        theirs: bool,
     },
     CreatePlaylist {
         title: String,
@@ -602,6 +607,9 @@ pub enum Event {
         playlist_id: String,
         result: Result<Option<ytfast_core::read::Collaboration>, String>,
     },
+    /// A playlist about to be shared left Private: true whatever becomes of
+    /// its invite link.
+    Unlisted(String),
     /// A playlist's sharing changed ([`Request::Share`]), with its new
     /// invite link when there is one.
     Shared {
@@ -2311,11 +2319,14 @@ fn ask_again(status: u16, tried: usize, settling: bool) -> bool {
 
 async fn share(shared: &Shared, playlist_id: String, change: ShareChange) {
     let result = if shared.demo {
+        if matches!(change, ShareChange::Invite { unlist: true, .. }) {
+            shared.send(Event::Unlisted(playlist_id.clone()));
+        }
         tokio::time::sleep(std::time::Duration::from_millis(700)).await;
         Ok(demo::share(change))
     } else {
         match shared.preparer().await {
-            Some(p) => share_on(&p.session, &playlist_id, change)
+            Some(p) => share_on(shared, &p.session, &playlist_id, change)
                 .await
                 .map_err(|e| match e {
                     ApiError::Http {
@@ -2338,6 +2349,7 @@ async fn share(shared: &Shared, playlist_id: String, change: ShareChange) {
 }
 
 async fn share_on(
+    shared: &Shared,
     session: &Session,
     playlist_id: &str,
     change: ShareChange,
@@ -2348,6 +2360,9 @@ async fn share_on(
         ShareChange::Invite { unlist, settling } => {
             if unlist {
                 session.set_privacy(playlist_id, Privacy::Unlisted).await?;
+                // Told at once: the link may still be refused, and the
+                // window must not go on saying that nobody else can open it.
+                shared.send(Event::Unlisted(playlist_id.to_string()));
             }
             let mut tried = 1;
             loop {
@@ -2816,14 +2831,15 @@ async fn edit(shared: &Shared, change: Edit) {
             playlist_id,
             video_ids,
             source,
+            ..
         } => {
             session
                 .add_to_playlist(playlist_id, video_ids, source.as_deref())
                 .await
         }
-        Edit::RemoveFromPlaylist { playlist_id, songs } => {
-            session.remove_from_playlist(playlist_id, songs).await
-        }
+        Edit::RemoveFromPlaylist {
+            playlist_id, songs, ..
+        } => session.remove_from_playlist(playlist_id, songs).await,
         Edit::CreatePlaylist {
             title,
             description,
@@ -2870,7 +2886,17 @@ async fn edit(shared: &Shared, change: Edit) {
             made.into_iter().for_each(|event| shared.send(event));
         }
         Err(e) => {
-            let message = api_error(shared, e);
+            let theirs = matches!(
+                &change,
+                Edit::AddToPlaylist { theirs: true, .. }
+                    | Edit::RemoveFromPlaylist { theirs: true, .. }
+            );
+            let message = if theirs && matches!(e, ApiError::SignedOut) {
+                log::warn!("a playlist someone else made was not changed: {e}");
+                "YouTube Music did not take that. You may no longer be in this playlist.".into()
+            } else {
+                api_error(shared, e)
+            };
             shared.send(Event::EditFailed(change, message));
         }
     }

@@ -342,9 +342,35 @@ fn a_private_playlist_is_made_unlisted_to_share_it() {
         settling: true,
     };
     assert_eq!(shares(&w.h.requests()), [change]);
+    // It left Private; the link was refused: the window says both.
+    w.h.answer(Event::Unlisted("PLbeach".into()));
     w.h.answer(Event::Shared {
         playlist_id: "PLbeach".into(),
         change,
+        result: Err("Try again in a minute.".into()),
+    });
+    w.settle();
+    assert!(!w.shows("Make it Unlisted and share"));
+    let said = "The playlist is Unlisted now, but its invite link did not come. \
+                Try again in a minute.";
+    assert!(w.says(said));
+    assert!(matches!(
+        w.h.app.pages.get(&beach_route()),
+        Some(Loadable::Ready(Page { header: Some(header), .. }))
+            if header.shared.as_ref().unwrap().privacy == Some(Privacy::Unlisted)
+    ));
+    // Tried again, now without a change of its privacy.
+    let switch = w.find("Collaborate", 1).center();
+    w.click(switch);
+    w.settle();
+    let again = shares(&w.h.requests());
+    assert!(matches!(
+        again[..],
+        [ShareChange::Invite { unlist: false, .. }]
+    ));
+    w.h.answer(Event::Shared {
+        playlist_id: "PLbeach".into(),
+        change: again[0],
         result: Ok(InviteLink::read(INVITE)),
     });
     w.settle();
@@ -506,6 +532,80 @@ fn an_invite_link_asks_before_it_joins() {
     assert_eq!(w.h.app.route, Route::browse("VLPLother".into(), None));
     assert!(w.h.app.dialog.borrow().is_none());
     assert!(playlist_link(INVITE).is_some());
+}
+
+/// An invite asks to join a playlist that is only saved, too; and a song
+/// refused by a playlist the account is no longer in is no word on the
+/// sign-in.
+#[test]
+fn an_invite_asks_for_a_saved_playlist_too() {
+    let mut page = beach(false, true, vec![shared_song("a", false)]);
+    if let Some(header) = &mut page.header {
+        header.saved = Some(true);
+    }
+    let mut h = opened(page);
+    h.act(Action::Search(INVITE.into()));
+    assert!(matches!(
+        &*h.app.dialog.borrow(),
+        Some(Dialog::Join { playlist_id, .. }) if playlist_id == "PLbeach"
+    ));
+    h.act(Action::AddToPlaylist {
+        playlist_id: "PLbeach".into(),
+        title: "Beach weekend".into(),
+        video_ids: vec!["b".into()],
+        source: None,
+    });
+    assert!(
+        h.requests()
+            .iter()
+            .any(|r| matches!(r, Request::Edit(Edit::AddToPlaylist { theirs: true, .. })))
+    );
+}
+
+/// Invites closed stay closed in a form opened again; and what was asked
+/// before a change does not undo it.
+#[test]
+fn closed_invites_stay_closed() {
+    let mut h = opened(beach(true, true, vec![shared_song("a", true)]));
+    h.act(Action::Share(ShareAction::Invite("PLbeach".into())));
+    let change = ShareChange::CloseInvites;
+    h.act(Action::Share(ShareAction::Change("PLbeach".into(), change)));
+    h.answer(Event::Shared {
+        playlist_id: "PLbeach".into(),
+        change,
+        result: Ok(None),
+    });
+    assert!(!sharing(&mut h).allow_new);
+    h.answer(Event::Collaborators {
+        playlist_id: "PLbeach".into(),
+        result: Ok(Some(Collaboration {
+            on: Some(true),
+            allow_new: Some(true),
+            link: InviteLink::read(INVITE),
+            ..Collaboration::default()
+        })),
+    });
+    assert!(!sharing(&mut h).allow_new, "an older answer");
+    assert!(sharing(&mut h).link.is_none());
+    *h.app.dialog.get_mut() = None;
+    h.act(Action::Share(ShareAction::Invite("PLbeach".into())));
+    assert!(!sharing(&mut h).allow_new, "opened again");
+}
+
+/// An order whose loading failed is not the one ticked, and can be chosen
+/// again.
+#[test]
+fn an_order_that_did_not_load_is_not_chosen() {
+    let mut h = opened(beach(true, true, vec![shared_song("a", true)]));
+    let order = SortOrder {
+        title: "Top voted".into(),
+        ..SortOrder::default()
+    };
+    h.act(Action::Share(ShareAction::Order(beach_route(), order)));
+    assert!(h.app.order_of(&beach_route()).is_some());
+    let load = h.app.page_loads[&beach_route()];
+    h.answer(Event::Page(beach_route(), load, Err("offline".into())));
+    assert!(h.app.order_of(&beach_route()).is_none());
 }
 
 /// A member adds songs, takes out their own and no other, and leaves after

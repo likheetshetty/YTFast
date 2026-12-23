@@ -133,6 +133,15 @@ pub fn show(app: &App, ui: &egui::Ui) {
                             sharing.saved.3,
                         );
                     let save = sharing.tab == FormTab::General || changed;
+                    // While it is taken from Private to be shared, the form
+                    // still says Private: saving that would undo it.
+                    let sharing_it = matches!(
+                        sharing.waiting,
+                        Some(crate::backend::ShareChange::Invite { unlist: true, .. })
+                    );
+                    if sharing_it && *privacy == Privacy::Private {
+                        *privacy = Privacy::Unlisted;
+                    }
                     if done == Some(true) && save && !name.trim().is_empty() {
                         app.act(Action::RenamePlaylist {
                             playlist_id: playlist_id.clone(),
@@ -613,16 +622,32 @@ fn form(
             ui.add_space(before_privacy);
             match &mut form {
                 Form::New(collaborate) => {
-                    if privacy_menu(ui, privacy) && *privacy == Privacy::Private {
-                        **collaborate = false;
+                    // The switch took it from Private, not the listener.
+                    let moved = egui::Id::new("new-playlist-unlisted-to-share");
+                    if fresh {
+                        ui.data_mut(|d| d.remove::<bool>(moved));
+                    }
+                    if privacy_menu(ui, privacy) {
+                        ui.data_mut(|d| d.remove::<bool>(moved));
+                        if *privacy == Privacy::Private {
+                            **collaborate = false;
+                        }
                     }
                     ui.add_space(16.0);
                     if super::sharing::new_switch(ui, **collaborate) {
                         **collaborate = !**collaborate;
                         // A private playlist cannot be shared: it changes
                         // over the switch, in plain sight.
+                        // Switched off again, it goes back.
                         if **collaborate && *privacy == Privacy::Private {
                             *privacy = Privacy::Unlisted;
+                            ui.data_mut(|d| d.insert_temp(moved, true));
+                        } else if !**collaborate
+                            && ui
+                                .data_mut(|d| d.remove_temp::<bool>(moved))
+                                .unwrap_or(false)
+                        {
+                            *privacy = Privacy::Private;
                         }
                     }
                 }
