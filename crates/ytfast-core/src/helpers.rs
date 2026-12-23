@@ -187,6 +187,25 @@ pub async fn ensure(
     })
 }
 
+/// The helpers already in `dir` (the newest yt-dlp there), without asking
+/// anyone whether there is a newer one: YTFast opens with these, and
+/// [`ensure`] looks for a newer yt-dlp once it is open. `None` when either
+/// is missing.
+pub fn installed(dir: &Path) -> Option<Helpers> {
+    let platform = platform()?;
+    let yt_dlp_parent = dir.join("yt-dlp");
+    let yt_dlp_version = newest_installed(&yt_dlp_parent, platform.yt_dlp_exe)?;
+    let deno_dir = dir.join("deno").join(DENO_VERSION);
+    usable(&deno_dir, platform.deno_exe).then(|| Helpers {
+        yt_dlp: yt_dlp_parent
+            .join(&yt_dlp_version)
+            .join(platform.yt_dlp_exe),
+        yt_dlp_version,
+        deno: deno_dir.join(platform.deno_exe),
+        deno_version: DENO_VERSION.into(),
+    })
+}
+
 /// The release GitHub's "latest download" link redirects to. This avoids
 /// the API (which has a low anonymous limit) and the release web page
 /// (which some networks block while allowing downloads).
@@ -456,6 +475,31 @@ pub fn unzip(archive: &Path, dest: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What is there is used as it is, the newest yt-dlp of several; with
+    /// one of the two helpers missing or half unpacked, nothing is.
+    #[test]
+    fn the_helpers_there_are_found_without_asking() {
+        let Some(platform) = platform() else { return };
+        let folder = tempfile::tempdir().unwrap();
+        let put = |helper: &str, version: &str, exe: &str, whole: bool| {
+            let dir = folder.path().join(helper).join(version);
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join(exe), "").unwrap();
+            if whole {
+                std::fs::write(dir.join(COMPLETE), "").unwrap();
+            }
+        };
+        assert!(installed(folder.path()).is_none());
+        put("yt-dlp", "2026.12.06", platform.yt_dlp_exe, true);
+        put("yt-dlp", "2026.12.12", platform.yt_dlp_exe, true);
+        put("yt-dlp", "2026.12.20", platform.yt_dlp_exe, false);
+        assert!(installed(folder.path()).is_none(), "no Deno yet");
+        put("deno", DENO_VERSION, platform.deno_exe, true);
+        let found = installed(folder.path()).expect("both there");
+        assert_eq!(found.yt_dlp_version, "2026.12.12");
+        assert!(found.yt_dlp.is_file() && found.deno.is_file());
+    }
 
     #[test]
     fn reads_both_checksum_formats() {

@@ -483,6 +483,23 @@ fn detail(items: &[Item]) -> String {
     format!("{} songs • {} minutes", items.len(), seconds.div_ceil(60))
 }
 
+/// What a demo opened as YTFast is ([`crate::opening::DEMO_OPENING`]) shows
+/// at once: Home's shelves in another order than the ones that come once it
+/// is "signed in", so the change shows.
+pub fn seen() -> crate::opening::Seen {
+    let mut home = page(&Route::Home, None);
+    // (The moods stay above.)
+    if home.sections.len() > 3 {
+        home.sections.swap(1, 2);
+    }
+    let account = crate::opening::Account {
+        name: "Demo listener".into(),
+        handle: Some("@demolistener".into()),
+        ..Default::default()
+    };
+    crate::opening::Seen::new(account, &home, &page(&Route::Library, None))
+}
+
 /// A page of made-up music; a Library tab with its sort button, in the
 /// order `order` asks for (a demo order's `params`).
 pub fn page(route: &Route, order: Option<&str>) -> Page {

@@ -1,9 +1,10 @@
 //! Before the app shows: YTFast borrows the YouTube Music sign-in of a web
 //! browser, and this is what the window shows meanwhile.
 //!
-//! - While a sign-in is read (every start, for a moment): the logo, the
-//!   name and one line of progress, in the middle of the window. Nothing to
-//!   answer, so no form.
+//! - While a first sign-in is read (a later start shows the app itself, as
+//!   the last run left it: `App::open_as_last_seen`): the logo, the name and
+//!   one line of progress, in the middle of the window. Nothing to answer,
+//!   so no form.
 //! - A first start, or after signing out: where to take the sign-in from.
 //!   On Windows only Firefox's can be read, so there is nothing to choose:
 //!   the card says the three steps, and what is done already (Firefox being

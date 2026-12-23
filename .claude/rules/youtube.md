@@ -18,6 +18,13 @@ paths:
   gets a copy of the cookie file of its own for each song (it writes its
   cookies back), and a refusal still there after reading the browser again
   shows the sign-in screen (`Event::SignedOut`).
+- A start asks for Home and the playlists as soon as YouTube Music's own
+  page says that it is signed in, beside the question whose account it is
+  (`backend::try_sign_in`). Until 1.21.0 it asked one after the other.
+- What a start shows is kept in the cache folder's `opening/`, readable by
+  this user only: `read::Page` without what holds YouTube's tokens (menus,
+  votes, sharing, sort orders: `#[serde(skip)]`, and so must be any new part
+  that holds one). Sign out deletes it.
 - Changes to the account (`backend::Edit`) show at once and go to YouTube
   one at a time, in order; a refusal from YouTube (`Event::EditFailed`)
   undoes them (back to what was shown before) and says so. Disliking the

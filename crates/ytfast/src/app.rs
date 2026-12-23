@@ -1144,6 +1144,29 @@ pub struct App {
     /// shelves) is on its way (true) or has all arrived (false); one entry
     /// per such page shown.
     pub more_results: HashMap<Route, bool>,
+    /// Pages asked for and not answered yet: what a page shows meanwhile is
+    /// an older loading's, and its next part is not to be asked for.
+    pages_asked: HashSet<Route>,
+    /// Home as YouTube has it now, while the one before it is in use
+    /// ([`App::show_new_home`]).
+    new_home: Option<NewHome>,
+    /// The listener is busy on Home, as of the last frame drawn.
+    home_in_use: bool,
+    /// The window shows what the last run saw ([`crate::opening`]) while
+    /// this browser's sign-in is read. `auth` is the last run's account
+    /// then.
+    returning: Option<Browser>,
+    /// Since when, to say so when it takes long ([`App::say_still_signing_in`]).
+    returning_since: Instant,
+    /// Pages that are still the last run's.
+    last_runs: HashSet<Route>,
+    /// Whose pages these are.
+    account: Option<crate::opening::Account>,
+    /// Changes to the account made while `returning`: they go once YouTube
+    /// has said that it is the same account ([`App::send_to_account`]).
+    held: Vec<Request>,
+    /// Home as this run first got it, for the next start.
+    home_to_keep: Option<Page>,
     /// Numbers the page loadings.
     loads: u64,
     /// The text search suggestions were last asked for.
@@ -1154,6 +1177,9 @@ pub struct App {
     /// The page shown was opened anew (not by Back or Forward): it starts
     /// at its top.
     pub fresh_page: std::cell::Cell<bool>,
+    /// Another Home took the place of the one showing: it fades in, where
+    /// the look moves.
+    pub home_changed: std::cell::Cell<bool>,
     /// The page is scrolled down from its top (as the page saw it last
     /// frame): the top bar then turns solid, as YouTube Music's does.
     pub page_scrolled: std::cell::Cell<bool>,
@@ -1193,6 +1219,19 @@ pub struct App {
     /// (h Home, e Explore, l Library, "," Settings), as YouTube Music's.
     go_to: Option<f64>,
 }
+
+/// See [`App::new_home`].
+struct NewHome {
+    page: Page,
+    /// Its shelves stand after those of the Home in use.
+    joined: bool,
+}
+
+/// How long the sign-in of a start may take before it is said.
+const SIGN_IN_SLOW: Duration = Duration::from_secs(8);
+
+/// How long the pointer rests before the page under it may change.
+const POINTER_RESTS: f32 = 1.5;
 
 /// A radio not asked for yet, because the song of the video it is asked
 /// from is not known ([`App::ask_for_radio`]).
@@ -1247,7 +1286,7 @@ struct Pointed {
     frame: u64,
 }
 
-fn default_browser() -> Browser {
+pub(crate) fn default_browser() -> Browser {
     if cfg!(windows) {
         Browser::Firefox
     } else {
@@ -1367,6 +1406,22 @@ impl App {
             app.machine = Machine::here();
             app.sign_in_alone();
         }
+        // Home and the menu as the last run saw them, at once.
+        let seen = if demo {
+            std::env::var_os(crate::opening::DEMO_OPENING).map(|_| crate::demo::seen())
+        } else {
+            let opening = crate::opening::Opening::open();
+            // (Signed out as YTFast ended: it may not have been deleted.)
+            if app.settings.signed_out
+                && let Some(opening) = &opening
+            {
+                opening.forget();
+            }
+            opening.and_then(|opening| opening.seen())
+        };
+        if let Some(seen) = seen {
+            app.open_as_last_seen(seen);
+        }
         app.away = away;
         app.driver = away.then(crate::driver::Shared::default);
         app.waker = waker.clone();
@@ -1413,6 +1468,212 @@ impl App {
             browser: Browser::Firefox,
             progress: "Looking for your sign-in in Firefox...".into(),
         };
+    }
+
+    /// Shows what the last run saw while the browser's sign-in is read: the
+    /// window opens whole, not on the sign-in screen. Home and the menu's
+    /// playlists are asked for at once, and what is pressed meanwhile too:
+    /// the backend answers once it has the sign-in (`Shared::preparer`).
+    fn open_as_last_seen(&mut self, seen: crate::opening::Seen) {
+        let Auth::Working { browser, .. } = self.auth else {
+            return;
+        };
+        if seen.home.sections.is_empty() {
+            return;
+        }
+        let account = seen.account;
+        self.script_fonts.want_for(&account.name);
+        self.auth = Auth::SignedIn {
+            name: account.name.clone(),
+            handle: account.handle.clone(),
+            photo: account.photo.clone(),
+        };
+        self.returning = Some(browser);
+        self.returning_since = Instant::now();
+        self.account = Some(account);
+        for (route, page) in [(Route::Home, seen.home), (Route::Library, seen.library)] {
+            // Taken in as YouTube's answers are.
+            let seen = Event::Page(route, 0, Ok(page));
+            for word in words(&seen) {
+                self.script_fonts.want_for(word);
+            }
+            self.learn_explicit(&seen);
+            if let Event::Page(route, _, Ok(page)) = seen {
+                self.touch(&route);
+                self.pages.insert(route.clone(), Loadable::Ready(page));
+                self.last_runs.insert(route.clone());
+                self.ask_for_page(route);
+            }
+        }
+        // Where the music was when YTFast was last closed.
+        self.pick_up();
+    }
+
+    /// The last run's Home shows and the sign-in takes long (a slow
+    /// network): said for as long as it does, or a song pressed would only
+    /// seem not to play.
+    fn say_still_signing_in(&mut self, ctx: &egui::Context) {
+        const SAID: &str = "Still signing in to YouTube Music...";
+        if self.returning.is_none() {
+            return;
+        }
+        let left = SIGN_IN_SLOW.saturating_sub(self.returning_since.elapsed());
+        if !left.is_zero() {
+            ctx.request_repaint_after(left);
+            return;
+        }
+        // Another message has its time first; this one, once in, stays in.
+        let stays = Duration::from_secs(2);
+        match &mut self.notice {
+            Some((said, at)) if said == SAID => {
+                if at.elapsed() > stays
+                    && let Some(earlier) = Instant::now().checked_sub(Duration::from_secs(1))
+                {
+                    *at = earlier;
+                }
+            }
+            Some(_) => {}
+            None => self.notify(SAID),
+        }
+        ctx.request_repaint_after(Duration::from_millis(500));
+    }
+
+    /// Keeps what a start shows, once this run has it from YouTube: Home as
+    /// it first came, the menu's playlists and the account.
+    fn keep_seen(&self) {
+        if let (None, Some(account), Some(home), Some(Loadable::Ready(library))) = (
+            &self.returning,
+            &self.account,
+            &self.home_to_keep,
+            self.pages.get(&Route::Library),
+        ) && matches!(self.auth, Auth::SignedIn { .. })
+            && !self.pages_asked.contains(&Route::Library)
+            && !self.demo
+        {
+            let seen = crate::opening::Seen::new(account.clone(), home, library);
+            self.backend.send(Request::KeepSeen(Box::new(seen)));
+        }
+    }
+
+    /// Keeps the covers a start shows, once they have come.
+    fn keep_covers(&self) {
+        let pictures = self.opening_pictures();
+        if !pictures.is_empty() && !self.demo {
+            self.backend.send(Request::KeepCovers {
+                pictures,
+                done: None,
+            });
+        }
+    }
+
+    /// The pictures a start shows: Home's, the account's, and the cover of
+    /// the song playing.
+    fn opening_pictures(&self) -> Vec<String> {
+        let Some(home) = &self.home_to_keep else {
+            return Vec::new();
+        };
+        let playing = self
+            .playback
+            .entry
+            .as_ref()
+            .and_then(|entry| entry.track.thumbnail.as_ref());
+        let account = self.account.as_ref().and_then(|a| a.photo.as_deref());
+        playing
+            .map(|thumb| thumb.url.as_str())
+            .into_iter()
+            .chain(account)
+            .map(|url| crate::opening::picture(url).to_string())
+            .chain(crate::opening::pictures(home))
+            .collect()
+    }
+
+    /// Sends a change to the account (or a report of a song played): once
+    /// YouTube has said whose account it is, while the window shows the last
+    /// run's or a sign-in that ended is made again.
+    fn send_to_account(&mut self, request: Request) {
+        let known = !matches!(self.auth, Auth::Failed { .. } | Auth::Working { .. });
+        if self.returning.is_some() || !known {
+            self.held.push(request);
+        } else {
+            self.backend.send(request);
+        }
+    }
+
+    /// Lets go of what the account's own was: the next one's is its own.
+    fn forget_account(&mut self) {
+        self.pages.clear();
+        self.visited.clear();
+        self.new_home = None;
+        self.home_to_keep = None;
+        self.account = None;
+        self.held.clear();
+        self.last_runs.clear();
+        // Radar was made from this account's YouTube (one being made is
+        // dropped).
+        self.radar = None;
+        self.radar_build += 1;
+        self.radar_making = false;
+        if let Some(files) = &self.radar_files {
+            files.save_radar(None);
+        }
+        self.likes.clear();
+        self.saved.clear();
+        self.subscribed.clear();
+        self.pinned.clear();
+        self.songs_saved.clear();
+        self.song_menus.clear();
+        self.edits_in_flight.clear();
+        self.like_before.clear();
+        self.together = sharing::Together::default();
+        self.settings.joined.clear();
+    }
+
+    /// Home as YouTube has it now arrived while the one before it shows: it
+    /// takes its place when that disturbs nobody. While the pointer moves
+    /// (a card about to be pressed must not turn into another), a menu is
+    /// open or Home is scrolled down, it waits. Scrolled down, its shelves
+    /// not there yet come after those there, so the page goes on.
+    fn show_new_home(&mut self, ctx: &egui::Context) {
+        let here = self.route == Route::Home && !self.now_playing;
+        let scrolled = here && !self.fresh_page.get() && self.page_offset.get() > 0.5;
+        let (rested, pressed) = ctx.input(|i| {
+            let pointer = &i.pointer;
+            let rested = if pointer.has_pointer() {
+                pointer.time_since_last_movement()
+            } else {
+                f32::INFINITY
+            };
+            // (The frame a button is let go in is the press's still: egui
+            // gives the click to whatever stands there.)
+            (rested, pointer.any_down() || pointer.any_released())
+        });
+        let moving = rested < POINTER_RESTS;
+        let open = egui::Popup::is_any_open(ctx) || self.dialog.get_mut().is_some();
+        self.home_in_use = here && (scrolled || moving || pressed || open);
+        if !self.home_in_use {
+            self.put_new_home();
+            return;
+        }
+        let Some(new) = &mut self.new_home else {
+            return;
+        };
+        if scrolled {
+            if !std::mem::replace(&mut new.joined, true)
+                && let Some(Loadable::Ready(home)) = self.pages.get_mut(&Route::Home)
+            {
+                join_shelves(home, new.page.sections.clone());
+            }
+        } else if moving {
+            ctx.request_repaint_after(Duration::from_secs_f32(POINTER_RESTS - rested));
+        }
+    }
+
+    /// The Home that waited ([`App::show_new_home`]) takes its place.
+    fn put_new_home(&mut self) {
+        if let Some(new) = self.new_home.take() {
+            self.home_changed.set(true);
+            self.pages.insert(Route::Home, Loadable::Ready(new.page));
+        }
     }
 
     /// The demo's pictures of the sign-in screen (`YTFAST_DEMO_SIGNIN`):
@@ -1518,6 +1779,8 @@ impl App {
         // A window opened on a Home loaded long ago (YTFast ran on without
         // one, or was started with the computer): Home as it is now.
         self.renew_home();
+        // Its covers come only now that a window shows them.
+        self.keep_covers();
     }
 
     /// The look chosen in Settings, for what is drawn from here on, and its
@@ -1563,6 +1826,15 @@ impl App {
             // Asked once: the answer, or half an hour, sets the next.
             self.home_new_until = Some(Instant::now() + HOME_FRESH);
             self.refresh(Route::Home);
+        }
+        // The menu's playlists, when a start did not get them.
+        if self.route == Route::Home
+            && self.returning.is_none()
+            && matches!(self.auth, Auth::SignedIn { .. })
+            && self.last_runs.contains(&Route::Library)
+            && !self.pages_asked.contains(&Route::Library)
+        {
+            self.refresh(Route::Library);
         }
     }
 
@@ -1726,10 +1998,20 @@ impl App {
             page_loads: HashMap::new(),
             home_new_until: None,
             more_results: HashMap::new(),
+            pages_asked: HashSet::new(),
+            new_home: None,
+            home_in_use: false,
+            returning: None,
+            returning_since: Instant::now(),
+            last_runs: HashSet::new(),
+            account: None,
+            held: Vec::new(),
+            home_to_keep: None,
             loads: 0,
             suggesting: String::new(),
             seeking: None,
             fresh_page: std::cell::Cell::new(false),
+            home_changed: std::cell::Cell::new(false),
             page_scrolled: std::cell::Cell::new(false),
             page_offset: std::cell::Cell::new(0.0),
             dialog_fresh: std::cell::Cell::new(false),
@@ -2342,7 +2624,7 @@ impl App {
             .edits_in_flight
             .entry(change.item().to_string())
             .or_default() += 1;
-        self.backend.send(Request::Edit(change));
+        self.send_to_account(Request::Edit(change));
     }
 
     /// YouTube answered a change to the account. True when it was the last
@@ -2376,10 +2658,25 @@ impl App {
                         *progress = line;
                     }
                 }
+                Event::Installing(line) => {
+                    // A minute's wait is said, not left to wonder about.
+                    if let Some(browser) = self.returning.take() {
+                        self.auth = Auth::Working {
+                            browser,
+                            progress: line,
+                        };
+                    } else if let Auth::Working { progress, .. } = &mut self.auth {
+                        *progress = line;
+                    }
+                }
+                // Signed out as it came: nobody waits for it.
+                Event::SignedIn { .. } | Event::SignInFailed(_)
+                    if self.settings.signed_out && matches!(self.auth, Auth::Choosing { .. }) => {}
                 Event::SignedIn {
                     name,
                     handle,
                     photo,
+                    id,
                 } => {
                     if let Auth::Working { browser, .. } = &self.auth
                         && !self.demo
@@ -2387,29 +2684,58 @@ impl App {
                         self.settings.browser = Some(browser.label().to_string());
                         self.settings.signed_out = false;
                     }
-                    self.auth = Auth::SignedIn {
+                    let account = crate::opening::Account {
                         name,
                         handle,
                         photo,
+                        id,
+                    }
+                    .named_as(self.account.as_ref());
+                    let same = self
+                        .account
+                        .as_ref()
+                        .is_none_or(|before| before.same(&account));
+                    if !same {
+                        self.forget_account();
+                        *self.dialog.get_mut() = None;
+                    }
+                    self.auth = Auth::SignedIn {
+                        name: account.name.clone(),
+                        handle: account.handle.clone(),
+                        photo: account.photo.clone(),
                     };
-                    self.pages.clear();
-                    self.visited.clear();
-                    self.load(Route::Home);
-                    self.load(Route::Library);
-                    // The page that was open (after signing in again).
-                    self.show_current();
-                    // Where the music was when YTFast was last closed.
-                    self.pick_up();
+                    self.account = Some(account);
+                    // The pages of a start are on their way already.
+                    if self.returning.take().is_none() || !same {
+                        self.pages.clear();
+                        self.visited.clear();
+                        self.new_home = None;
+                        self.last_runs.clear();
+                        self.load(Route::Home);
+                        self.load(Route::Library);
+                        // The page that was open (after signing in again).
+                        self.show_current();
+                        // Where the music was when YTFast was last closed.
+                        self.pick_up();
+                    }
+                    for request in std::mem::take(&mut self.held) {
+                        self.backend.send(request);
+                    }
+                    self.keep_seen();
                 }
                 Event::SignInFailed(message) => {
-                    let browser = match &self.auth {
-                        Auth::Working { browser, .. } => *browser,
-                        _ => default_browser(),
+                    let working = match &self.auth {
+                        Auth::Working { browser, .. } => Some(*browser),
+                        _ => None,
                     };
+                    let browser = self.returning.take().or(working);
+                    let browser = browser.unwrap_or_else(default_browser);
                     self.auth = Auth::Failed { browser, message };
                 }
                 Event::SignedOut => {
-                    if matches!(self.auth, Auth::SignedIn { .. }) {
+                    // (While a start's sign-in is read, its own answer says
+                    // so.)
+                    if self.returning.is_none() && matches!(self.auth, Auth::SignedIn { .. }) {
                         let browser = self
                             .settings
                             .browser
@@ -2428,6 +2754,7 @@ impl App {
                     if self.page_loads.get(&route) != Some(&load) {
                         continue;
                     }
+                    self.pages_asked.remove(&route);
                     // The top search result is the likeliest song to be
                     // played next.
                     if let (Route::Search(_), Ok(page)) = (&route, &result)
@@ -2447,6 +2774,12 @@ impl App {
                         // (The order it was asked for in was not reached.)
                         Err(_) if matches!(self.pages.get(&route), Some(Loadable::Ready(_))) => {
                             self.order_not_reached(&route);
+                            // The last run's stays, and is asked for again
+                            // as Home is opened anew, as one that failed is.
+                            if route == Route::Home && self.last_runs.contains(&route) {
+                                self.home_new_until = Some(Instant::now());
+                                self.notify("Home did not load: this is the one from last time");
+                            }
                             continue;
                         }
                         Err(message) => Loadable::Failed(message),
@@ -2454,8 +2787,33 @@ impl App {
                     if route == Route::Home && matches!(loaded, Loadable::Ready(_)) {
                         self.home_new_until = Some(Instant::now() + HOME_FRESH);
                     }
-                    if let Some(slot) = self.pages.get_mut(&route) {
-                        *slot = loaded;
+                    let arrived = matches!(loaded, Loadable::Ready(_));
+                    self.last_runs.remove(&route);
+                    match (loaded, self.pages.get_mut(&route)) {
+                        (Loadable::Ready(page), Some(slot)) if route == Route::Home => {
+                            self.home_to_keep = Some(crate::opening::first_shelves(&page));
+                            let differs =
+                                matches!(slot, Loadable::Ready(old) if !looks_same(old, &page));
+                            let waits = self.home_in_use && differs;
+                            self.new_home = None;
+                            if waits {
+                                self.new_home = Some(NewHome {
+                                    page,
+                                    joined: false,
+                                });
+                            } else {
+                                self.home_changed.set(differs);
+                                *slot = Loadable::Ready(page);
+                            }
+                        }
+                        (loaded, Some(slot)) => *slot = loaded,
+                        (_, None) => {}
+                    }
+                    if arrived && matches!(route, Route::Home | Route::Library) {
+                        self.keep_seen();
+                    }
+                    if arrived && route == Route::Home {
+                        self.keep_covers();
                     }
                     self.playlist_page_arrived(&route);
                 }
@@ -2728,8 +3086,14 @@ impl App {
                     if self.page_loads.get(&route) != Some(&load) {
                         continue;
                     }
-                    if let Some(Loadable::Ready(page)) = self.pages.get_mut(&route) {
-                        page.sections.extend(sections);
+                    let new = self.new_home.as_mut().filter(|_| route == Route::Home);
+                    match (self.pages.get_mut(&route), new) {
+                        (Some(Loadable::Ready(page)), Some(new)) => {
+                            join_shelves(page, sections.clone());
+                            new.page.sections.extend(sections);
+                        }
+                        (Some(Loadable::Ready(page)), None) => page.sections.extend(sections),
+                        _ => {}
                     }
                     if done {
                         self.more_results.insert(route, false);
@@ -3152,7 +3516,7 @@ impl App {
         }
         let report = PlayReport::new(&ready.info);
         if let Some(url) = report.started(self.playback.start_at) {
-            self.backend.send(Request::Report(url));
+            self.send_to_account(Request::Report(url));
         }
         self.playback.report = Some(report);
         self.playback.info = Some(ready.info);
@@ -4012,7 +4376,7 @@ impl App {
     /// seconds into it.
     fn finish_report_at(&mut self, at: f64) {
         if let Some(url) = self.listened_report_at(at) {
-            self.backend.send(Request::Report(url));
+            self.send_to_account(Request::Report(url));
         }
     }
 
@@ -4152,7 +4516,7 @@ impl App {
         if let Some(info) = &self.playback.info {
             let report = PlayReport::new(info);
             if let Some(url) = report.started(0.0) {
-                self.backend.send(Request::Report(url));
+                self.send_to_account(Request::Report(url));
             }
             self.playback.report = Some(report);
         }
@@ -4727,6 +5091,7 @@ impl App {
         }
         self.loads += 1;
         self.page_loads.insert(route.clone(), self.loads);
+        self.pages_asked.insert(route.clone());
         // A fresh loading has its own next results.
         self.more_results.remove(&route);
         // A Library tab in the order chosen for it.
@@ -5357,13 +5722,26 @@ impl App {
             }
             Action::Hide { key, token, said } => {
                 let route = self.route.clone();
-                if let Some(Loadable::Ready(page)) = self.pages.get_mut(&route) {
+                let shown = match self.pages.get_mut(&route) {
+                    Some(Loadable::Ready(page)) => Some(page),
+                    _ => None,
+                };
+                // From the Home that waits, too.
+                let waiting = self.new_home.as_mut().map(|new| &mut new.page);
+                // And from the one a start shows.
+                let kept = self.home_to_keep.as_mut();
+                let waiting = waiting.into_iter().chain(kept);
+                let waiting = waiting.filter(|_| route == Route::Home);
+                for page in shown.into_iter().chain(waiting) {
                     for section in &mut page.sections {
                         section
                             .items
                             .retain(|item| item_key(item).as_deref() != Some(&key));
                     }
                     page.sections.retain(|section| !section.items.is_empty());
+                }
+                if route == Route::Home {
+                    self.keep_seen();
                 }
                 self.notify(said);
                 self.send_edit(Edit::Feedback {
@@ -5416,8 +5794,14 @@ impl App {
                 }
             }
             Action::MoreResults(route) => {
-                // One request at a time, and none once all have come.
-                if !self.more_results.contains_key(&route)
+                // One request at a time, and none once all have come. Nor
+                // while the page is an older loading's: where the next part
+                // comes from arrives with the new one.
+                let older = self.pages_asked.contains(&route)
+                    || (route == Route::Home
+                        && self.new_home.as_ref().is_some_and(|new| !new.joined));
+                if !older
+                    && !self.more_results.contains_key(&route)
                     && let Some(load) = self.page_loads.get(&route).copied()
                 {
                     let pages = &self.pages;
@@ -5695,27 +6079,8 @@ impl App {
                 self.audio.send(Command::Stop);
                 self.queue.clear();
                 self.playback = Playback::default();
-                self.pages.clear();
-                self.visited.clear();
-                // Radar was made from this account's YouTube: the next
-                // account's is its own (one being made is dropped).
-                self.radar = None;
-                self.radar_build += 1;
-                self.radar_making = false;
-                if let Some(files) = &self.radar_files {
-                    files.save_radar(None);
-                }
-                // The next account's are its own.
-                self.likes.clear();
-                self.saved.clear();
-                self.subscribed.clear();
-                self.pinned.clear();
-                self.songs_saved.clear();
-                self.song_menus.clear();
-                self.edits_in_flight.clear();
-                self.like_before.clear();
-                self.together = sharing::Together::default();
-                self.settings.joined.clear();
+                self.forget_account();
+                self.returning = None;
                 self.settings.browser = None;
                 // The next start waits at the sign-in screen: signing in
                 // again by itself would undo this.
@@ -6161,6 +6526,8 @@ impl App {
         self.window_open = false;
         self.hide_intent = false;
         self.wants_show = false;
+        self.home_in_use = false;
+        self.put_new_home();
         *self.images.get_mut() = Images::default();
         *self.page_cover.get_mut() = None;
         *self.listening_wash.get_mut() = None;
@@ -6327,6 +6694,10 @@ impl App {
             self.backend.report_before_closing(url);
         }
         self.save_listening(true);
+        let pictures = self.opening_pictures();
+        if !pictures.is_empty() && !self.demo {
+            self.backend.keep_covers_before_closing(pictures);
+        }
         self.backend.forget_sign_in();
         if let Some(updates) = &self.updates {
             updates.closing();
@@ -6510,6 +6881,41 @@ fn words(event: &Event) -> Vec<&str> {
     words
 }
 
+/// Puts those of `shelves` that `page` does not have after its own.
+fn join_shelves(page: &mut Page, shelves: Vec<Section>) {
+    for shelf in shelves {
+        let here = |s: &Section| s.title == shelf.title && s.strapline == shelf.strapline;
+        if !page.sections.iter().any(here) {
+            page.sections.push(shelf);
+        }
+    }
+}
+
+/// Whether two loadings of a page show the same: the same shelves of the
+/// same names and pictures (what their menus hold does not show).
+fn looks_same(a: &Page, b: &Page) -> bool {
+    fn shown(item: &Item) -> (&str, &str, Option<&str>) {
+        match item {
+            Item::Track(t) => (
+                &t.title,
+                &t.artists,
+                t.thumbnail.as_ref().map(|t| t.url.as_str()),
+            ),
+            Item::Card(c) => (
+                &c.title,
+                &c.subtitle,
+                c.thumbnail.as_ref().map(|t| t.url.as_str()),
+            ),
+        }
+    }
+    a.sections.len() == b.sections.len()
+        && a.sections.iter().zip(&b.sections).all(|(a, b)| {
+            a.title == b.title
+                && a.strapline == b.strapline
+                && a.items.iter().map(shown).eq(b.items.iter().map(shown))
+        })
+}
+
 /// Adds a long list's later songs after its first ones.
 fn add_rows(page: &mut Page, tracks: Vec<Track>) {
     // The list is the untitled section of songs (others have titles).
@@ -6673,6 +7079,8 @@ impl eframe::App for App {
         self.script_fonts.check();
         self.images.get_mut().begin_frame(&ctx);
         self.shortcuts(&ctx);
+        self.show_new_home(&ctx);
+        self.say_still_signing_in(&ctx);
         self.want_song_extras();
         // Dynamic Background (and Glassy Blur) and Apple Music Refine: the
         // song's cover, blurred and slowly moving, behind everything, in
@@ -6971,6 +7379,7 @@ mod tests {
     use crate::backend::{Failure, Ready};
     use ytfast_core::read::SuggestedWords;
 
+    mod opening;
     mod sharing;
 
     struct Harness {
@@ -8481,6 +8890,7 @@ mod tests {
             name: "Listener".into(),
             handle: None,
             photo: None,
+            id: None,
         });
         assert_eq!(h.entry().1, "b");
         assert_eq!(h.app.playback.state, PlayState::LeftOff);
@@ -13909,6 +14319,7 @@ mod tests {
             name: "Listener".into(),
             handle: None,
             photo: None,
+            id: None,
         });
         assert_eq!(h.app.settings.browser.as_deref(), Some("Firefox"));
         assert!(!h.app.settings.signed_out);
@@ -13936,6 +14347,7 @@ mod tests {
             name: "Listener".into(),
             handle: None,
             photo: None,
+            id: None,
         });
         assert!(!h.app.settings.signed_out);
         assert_eq!(h.app.settings.browser.as_deref(), Some("Firefox"));

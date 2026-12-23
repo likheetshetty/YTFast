@@ -338,7 +338,7 @@ impl App {
                     *waiting = true;
                     *problem = None;
                     let (playlist_id, invite) = (playlist_id.clone(), invite.clone());
-                    self.backend.send(Request::Join {
+                    self.send_to_account(Request::Join {
                         playlist_id,
                         invite,
                     });
@@ -449,7 +449,7 @@ impl App {
         sharing.waiting = Some(change);
         sharing.problem = None;
         sharing.asks_stop = false;
-        self.backend.send(Request::Share {
+        self.send_to_account(Request::Share {
             playlist_id,
             change,
         });
@@ -588,7 +588,7 @@ impl App {
             self.notify(format!(
                 "{title} can be shared: its menu has Invite collaborators"
             ));
-            self.backend.send(Request::Share {
+            self.send_to_account(Request::Share {
                 playlist_id,
                 change,
             });

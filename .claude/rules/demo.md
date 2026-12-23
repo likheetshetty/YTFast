@@ -95,6 +95,9 @@ paths:
   `YTFAST_DEMO_SIGNIN` keeps the demo on that screen in one state, on a
   made-up computer: `loading`, `windows`, `windows-no-firefox`,
   `windows-failed`, `mac` or `mac-failed` (`App::sign_in_for_pictures`).
+  `YTFAST_DEMO_OPENING` (seconds) opens the demo as YTFast is opened: the
+  last run's Home and menu at once, the sign-in taking so long, and then
+  Home with its shelves in another order (`demo::seen`).
 - The owner's own YTFast can be looked at without touching it:
   `tools/look/window.ps1` saves a picture of the installed copy's window
   as it is (`PrintWindow`: no press, no key, no focus), in

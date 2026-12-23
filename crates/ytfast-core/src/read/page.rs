@@ -121,7 +121,7 @@ fn video_id_of_still(url: &str) -> Option<&str> {
 }
 
 /// What kind of page a card opens.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum PageKind {
     Album,
     Playlist,
@@ -149,7 +149,7 @@ impl PageKind {
 }
 
 /// Where a card or a header button leads.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Target {
     /// Another page.
     Browse {
@@ -197,7 +197,7 @@ impl Target {
 }
 
 /// An album, playlist, artist, mood or episode, drawn as a tile.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Card {
     pub title: String,
     pub subtitle: String,
@@ -213,14 +213,17 @@ pub struct Card {
     pub podcast: Option<String>,
     /// How it is drawn, beyond a cover and words.
     pub look: CardLook,
-    /// What its menu offers that needs YouTube's own tokens ([`Menu`]).
+    /// What its menu offers that needs YouTube's own tokens ([`Menu`]):
+    /// never saved.
+    #[serde(skip)]
     pub menu: Option<Box<super::Menu>>,
 }
 
 /// How a card is drawn beyond a cover and words: a button's icon and a
 /// mood's coloured stripe (cards without pictures), a wide picture, a
 /// chosen chip.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct CardLook {
     /// YouTube's name for a button's icon (Explore's `MUSIC_NEW_RELEASE`,
     /// `TRENDING_UP`, `STICKER_EMOTICON`).
@@ -304,13 +307,14 @@ impl Card {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Item {
     Track(Track),
     Card(Card),
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct Section {
     pub title: String,
     pub items: Vec<Item>,
@@ -334,7 +338,8 @@ pub struct Section {
 }
 
 /// What a search's top result card shows besides its picture and name.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct TopResult {
     /// The line under the name, as YouTube Music writes it ("Artist •
     /// 332M monthly audience").
@@ -344,7 +349,7 @@ pub struct TopResult {
 }
 
 /// A button on a top result card.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct CardButton {
     pub text: String,
     /// YouTube's name for its icon (`MUSIC_SHUFFLE`, `MIX`, `PLAY_ARROW`).
@@ -355,7 +360,7 @@ pub struct CardButton {
 }
 
 /// How a section is laid out on YouTube Music.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Shape {
     /// One item under another (a playlist's songs, search results).
     #[default]
@@ -380,7 +385,8 @@ impl Section {
 }
 
 /// The top of an album, playlist or artist page.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct Header {
     pub title: String,
     /// "Album • 2017", or an artist's listener count.
@@ -421,6 +427,7 @@ pub struct Header {
     pub buttons: Option<Box<HeaderButtons>>,
     /// The people who make a playlist together; and, on the account's own,
     /// who can see it and vote ([`super::Shared`]).
+    #[serde(skip)]
     pub shared: Option<Box<super::Shared>>,
 }
 
@@ -451,19 +458,26 @@ impl Header {
 
 /// What a header's buttons play ([`Header::buttons`]), and what its ⋮
 /// offers ([`Header::menu`]).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct HeaderButtons {
     pub play: Option<Target>,
     pub shuffle: Option<Target>,
     pub radio: Option<Target>,
+    #[serde(skip)]
     pub menu: Option<Box<super::Menu>>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+/// The last Home and Library are saved between runs (the app's `opening`),
+/// without YouTube's tokens: what is not in what was saved takes its
+/// default.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct Page {
     pub header: Option<Header>,
     pub sections: Vec<Section>,
-    /// Its sort button (the Library's tabs have one).
+    /// Its sort button (the Library's tabs have one): never saved.
+    #[serde(skip)]
     pub sort: Option<super::SortMenu>,
 }
 

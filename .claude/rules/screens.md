@@ -37,8 +37,10 @@ paths:
   theme (recreated, not copied).
 - Before the app shows, the window shows the sign-in (`views/signin.rs`,
   YTFast's own screen: YouTube Music has none; laid out once, the same in
-  every look). While a sign-in is read, which is every start for a
-  moment: the logo, the name, a line with a light moving along it, and
+  every look). A start after one that worked shows the app itself, as the
+  last run left it (from 1.21.0: `.claude/rules/app.md`, "A start shows
+  what the last run saw"). While a first sign-in is read, or a helper has
+  to be downloaded: the logo, the name, a line with a light moving along it, and
   what is being done, in the window's middle; nothing to answer, so no
   form (until 1.15.3 every start showed the whole form, greyed out, with
   a spinner in it). A first start, or after Sign out, says where the

@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc;
 
-use tokio::sync::{Mutex, OnceCell, RwLock, Semaphore};
+use tokio::sync::{Mutex, OnceCell, RwLock, Semaphore, watch};
 use ytfast_core::cookies::CookieJar;
 use ytfast_core::direct::Direct;
 use ytfast_core::helpers::{self, Progress};
@@ -23,6 +23,7 @@ use ytfast_core::solver::{self, Solver};
 use ytfast_core::stream::SongData;
 use ytfast_core::ytdlp::{Browser, YtDlp};
 
+use crate::opening::{self, Opening, Seen};
 use crate::{colors, demo};
 
 /// A page the window can show.
@@ -279,6 +280,15 @@ pub enum Request {
     /// The last History report as the window closes: told on `done` once
     /// it has gone.
     LastReport(String, mpsc::Sender<()>),
+    /// What the window shows, kept for the next start ([`Opening`]).
+    KeepSeen(Box<Seen>),
+    /// The covers of these pictures ([`opening::pictures`]), kept for the
+    /// next start: once they have come (`done` is `None`), or at once, as
+    /// YTFast ends, told on `done`.
+    KeepCovers {
+        pictures: Vec<String>,
+        done: Option<mpsc::Sender<()>>,
+    },
     /// A picture, by address.
     Image(String),
     /// The playing song's cover made into a Better Lyrics look's background
@@ -475,11 +485,16 @@ pub struct Failure {
 pub enum Event {
     /// A line about what signing in is doing.
     Progress(String),
+    /// The same, while signing in waits for a helper program to download:
+    /// it can take a minute.
+    Installing(String),
     SignedIn {
         name: String,
         /// "@handle", and the account's photo's address.
         handle: Option<String>,
         photo: Option<String>,
+        /// Which account it is ([`account_id`]).
+        id: Option<String>,
     },
     SignInFailed(String),
     /// YouTube treated a request as signed out.
@@ -703,6 +718,17 @@ impl Backend {
         let _ = gone.recv_timeout(std::time::Duration::from_secs(2));
     }
 
+    /// Keeps the covers of what the window opens with, and waits until they
+    /// are (a second at most): the backend stops with YTFast.
+    pub fn keep_covers_before_closing(&self, pictures: Vec<String>) {
+        let (done, kept) = mpsc::channel();
+        self.send(Request::KeepCovers {
+            pictures,
+            done: Some(done),
+        });
+        let _ = kept.recv_timeout(std::time::Duration::from_secs(1));
+    }
+
     /// A backend with nothing behind it, for the app's tests: what the app
     /// asks for comes out of the receiver, and events go in by the sender.
     #[cfg(test)]
@@ -759,6 +785,8 @@ struct Folders {
     solver: PathBuf,
     /// Musixmatch's session (an anonymous token it gives the app).
     musixmatch: PathBuf,
+    /// What YTFast opens with.
+    opening: Opening,
 }
 
 impl Folders {
@@ -805,6 +833,7 @@ impl Folders {
             player: cache.join("player"),
             solver: cache.join("solver"),
             musixmatch: cache.join("musixmatch-session.json"),
+            opening: Opening::under(cache),
             session,
         })
     }
@@ -885,6 +914,30 @@ impl PictureFiles {
         Some(Arc::clone(file))
     }
 
+    /// The files of `pictures` ([`opening::picture`]), in every size here,
+    /// in the order `pictures` names them.
+    fn of(&self, pictures: &[String]) -> Vec<(String, Arc<[u8]>)> {
+        let places: HashMap<&str, usize> = pictures
+            .iter()
+            .enumerate()
+            .rev()
+            .map(|(place, picture)| (picture.as_str(), place))
+            .collect();
+        let mut found: Vec<(usize, String, Arc<[u8]>)> = self
+            .files
+            .iter()
+            .filter_map(|(url, (file, _))| {
+                let place = *places.get(opening::picture(url))?;
+                Some((place, url.clone(), Arc::clone(file)))
+            })
+            .collect();
+        found.sort_by(|a, b| (a.0, &a.1).cmp(&(b.0, &b.1)));
+        found
+            .into_iter()
+            .map(|(_, url, file)| (url, file))
+            .collect()
+    }
+
     fn keep(&mut self, url: String, file: Arc<[u8]>) {
         self.uses += 1;
         self.bytes += file.len();
@@ -911,12 +964,21 @@ struct Shared {
     folders: Folders,
     demo: bool,
     signed_in: RwLock<Option<Preparer>>,
+    /// The sign-in under way, by its number ([`Shared::sign_ins`]): what
+    /// needs the account waits for it ([`Shared::preparer`]), as the window
+    /// shows the last run's Home meanwhile and its songs can be pressed.
+    settling: watch::Sender<Option<u64>>,
     prepared: Mutex<(HashMap<String, PreparedCell>, VecDeque<String>)>,
     /// Covers waiting to be downloaded, the newest first ([`PictureLine`]).
     pictures: PictureLine,
     /// Covers as YouTube sent them, so one the window let go of comes back
     /// from memory ([`PictureFiles`]).
     picture_files: std::sync::Mutex<PictureFiles>,
+    /// The covers the last run kept are in `picture_files`
+    /// ([`Shared::covers_kept`]).
+    covers_read: OnceCell<()>,
+    /// Held while what YTFast opens with is written or deleted.
+    opening: std::sync::Mutex<()>,
     /// Covers decoded from memory: a few at a time, so a fast scroll back
     /// over many does not take every core.
     decodes: Semaphore,
@@ -932,8 +994,10 @@ struct Shared {
     /// Where the next results of the last few searches of one kind come
     /// from, by page and loading ([`Request::MoreResults`]).
     more_results: std::sync::Mutex<VecDeque<(Route, u64, Continuation)>>,
-    /// Counts sign-ins and sign-outs: a session's renewer reads the
-    /// browser again only while its sign-in is the current one.
+    /// Counts sign-ins and sign-outs, each taking the next number: a
+    /// session's renewer reads the browser again only while its sign-in is
+    /// the current one, and a sign-in that a sign-out overtook changes
+    /// nothing.
     sign_ins: Arc<std::sync::atomic::AtomicU64>,
     /// Lyrics timed word by word, people's translations, and songs'
     /// genres (none in the demo, or when the client cannot be made).
@@ -946,17 +1010,139 @@ struct Shared {
 }
 
 impl Shared {
+    fn new(
+        events: mpsc::Sender<Event>,
+        wake: Arc<dyn Fn() + Send + Sync>,
+        folders: Folders,
+        demo: bool,
+    ) -> Self {
+        let musixmatch = if demo {
+            None
+        } else {
+            ytfast_core::musixmatch::Musixmatch::new(folders.musixmatch.clone())
+                .inspect_err(|e| log::warn!("Musixmatch's lyrics are off: {e}"))
+                .ok()
+        };
+        Self {
+            events,
+            wake,
+            folders,
+            demo,
+            signed_in: RwLock::new(None),
+            settling: watch::Sender::new(None),
+            prepared: Mutex::new((HashMap::new(), VecDeque::new())),
+            pictures: PictureLine::default(),
+            picture_files: std::sync::Mutex::new(PictureFiles::default()),
+            covers_read: OnceCell::new(),
+            opening: std::sync::Mutex::new(()),
+            decodes: Semaphore::new(4),
+            download: net::download_client(),
+            details: Mutex::new(HashMap::new()),
+            songs_first: std::sync::atomic::AtomicBool::new(true),
+            loads: std::sync::Mutex::new(HashMap::new()),
+            more_results: std::sync::Mutex::new(VecDeque::new()),
+            sign_ins: Arc::new(std::sync::atomic::AtomicU64::new(0)),
+            musixmatch,
+            deezer: (!demo).then(|| ytfast_core::deezer::Deezer::new(net::api_client())),
+            translator: std::sync::OnceLock::new(),
+        }
+    }
+
     fn send(&self, event: Event) {
         let _ = self.events.send(event);
         (self.wake)();
     }
 
+    /// The sign-in, once the one under way has settled. `None` when signed
+    /// out, or when it failed.
     async fn preparer(&self) -> Option<Preparer> {
+        self.settled().await;
         self.signed_in.read().await.clone()
+    }
+
+    /// The YouTube cookies, as a file for yt-dlp.
+    fn cookies_file(&self) -> PathBuf {
+        self.folders.session.join("youtube-cookies.txt")
+    }
+
+    /// Waits while a sign-in is under way.
+    async fn settled(&self) {
+        let _ = self
+            .settling
+            .subscribe()
+            .wait_for(|going| going.is_none())
+            .await;
+    }
+
+    /// Whether the sign-in `number` is still the latest word: nobody signed
+    /// in or out since.
+    fn is_current(&self, number: u64) -> bool {
+        self.sign_ins.load(std::sync::atomic::Ordering::Acquire) == number
+    }
+
+    /// Puts the covers the last run kept among those in memory, once.
+    async fn covers_kept(&self) {
+        self.covers_read
+            .get_or_init(|| async {
+                if self.demo {
+                    return;
+                }
+                let opening = self.folders.opening.clone();
+                let covers = tokio::task::spawn_blocking(move || opening.covers())
+                    .await
+                    .unwrap_or_default();
+                if let Ok(mut files) = self.picture_files.lock() {
+                    for (url, file) in covers {
+                        files.keep(url, file);
+                    }
+                }
+            })
+            .await;
+    }
+
+    /// Writes what YTFast opens with, unless the account it is of signed
+    /// out meanwhile.
+    fn keep(&self, sign_in: u64, write: impl FnOnce(&Opening)) {
+        if let Ok(_alone) = self.opening.lock()
+            && !self.demo
+            && self.is_current(sign_in)
+        {
+            write(&self.folders.opening);
+        }
     }
 
     fn songs_first(&self) -> bool {
         self.songs_first.load(std::sync::atomic::Ordering::Acquire)
+    }
+}
+
+/// A sign-in under way: dropped once its outcome is known, however it ends
+/// (a panic too), so nothing waits for it for ever.
+struct Settling {
+    shared: Arc<Shared>,
+    number: u64,
+}
+
+impl Settling {
+    fn begin(shared: &Arc<Shared>, number: u64) -> Self {
+        shared.settling.send_replace(Some(number));
+        Self {
+            shared: Arc::clone(shared),
+            number,
+        }
+    }
+}
+
+impl Drop for Settling {
+    fn drop(&mut self) {
+        // (Not a later one's.)
+        self.shared.settling.send_if_modified(|going| {
+            let mine = *going == Some(self.number);
+            if mine {
+                *going = None;
+            }
+            mine
+        });
     }
 }
 
@@ -967,33 +1153,12 @@ async fn serve(
     folders: Folders,
     demo: bool,
 ) {
-    let musixmatch = if demo {
-        None
-    } else {
-        ytfast_core::musixmatch::Musixmatch::new(folders.musixmatch.clone())
-            .inspect_err(|e| log::warn!("Musixmatch's lyrics are off: {e}"))
-            .ok()
-    };
-    let shared = Arc::new(Shared {
-        events,
-        wake,
-        folders,
-        demo,
-        signed_in: RwLock::new(None),
-        prepared: Mutex::new((HashMap::new(), VecDeque::new())),
-        pictures: PictureLine::default(),
-        picture_files: std::sync::Mutex::new(PictureFiles::default()),
-        decodes: Semaphore::new(4),
-        download: net::download_client(),
-        details: Mutex::new(HashMap::new()),
-        songs_first: std::sync::atomic::AtomicBool::new(true),
-        loads: std::sync::Mutex::new(HashMap::new()),
-        more_results: std::sync::Mutex::new(VecDeque::new()),
-        sign_ins: Arc::new(std::sync::atomic::AtomicU64::new(0)),
-        musixmatch,
-        deezer: (!demo).then(|| ytfast_core::deezer::Deezer::new(net::api_client())),
-        translator: std::sync::OnceLock::new(),
-    });
+    let shared = Arc::new(Shared::new(events, wake, folders, demo));
+    // The covers of what the window opens with, before it asks for them.
+    {
+        let shared = Arc::clone(&shared);
+        tokio::spawn(async move { shared.covers_kept().await });
+    }
     // Rest the solver when YtFast is not being used.
     {
         let shared = Arc::clone(&shared);
@@ -1050,6 +1215,29 @@ async fn serve(
                 .store(on, std::sync::atomic::Ordering::Release);
             continue;
         }
+        // Counted here, in the order they were asked for: what is asked for
+        // after a sign-in waits for it.
+        let counted = |by: u64| {
+            shared
+                .sign_ins
+                .fetch_add(by, std::sync::atomic::Ordering::AcqRel)
+                + by
+        };
+        let (sign_in_number, settling) = match &request {
+            Request::SignIn(_) => {
+                let number = counted(1);
+                (number, Some(Settling::begin(&shared, number)))
+            }
+            Request::SignOut { .. } => {
+                let number = counted(1);
+                shared.settling.send_replace(None);
+                // At once, and whatever comes after: what the account had
+                // under way is written no more (`Shared::keep`).
+                shared.keep(number, Opening::forget);
+                (number, None)
+            }
+            _ => (counted(0), None),
+        };
         // Should the work stop part way (a panic), the window is still
         // told, so no screen waits for ever.
         let on_failure = failure_for(&request);
@@ -1057,21 +1245,26 @@ async fn serve(
         let shared = Arc::clone(&shared);
         let work = tokio::spawn(async move {
             match request {
-                Request::SignIn(browser) => sign_in(&shared, browser).await,
+                Request::SignIn(browser) => {
+                    sign_in(&shared, browser, sign_in_number, settling).await;
+                }
                 Request::SignOut { last_report } => {
                     // The last song's listening time goes with the old
                     // sign-in, before it is let go.
                     if let Some(url) = last_report {
                         report(&shared, url).await;
                     }
-                    // The old session must not read the browser again
-                    // (and write its sign-in back) from work still going.
-                    shared
-                        .sign_ins
-                        .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
-                    *shared.signed_in.write().await = None;
-                    let _ =
-                        std::fs::remove_file(shared.folders.session.join("youtube-cookies.txt"));
+                    // (Its number, counted above, keeps the old session from
+                    // reading the browser again, and writing its sign-in
+                    // back, from work still going.)
+                    {
+                        let mut signed_in = shared.signed_in.write().await;
+                        // Signed in again meanwhile: that one stays.
+                        if shared.is_current(sign_in_number) {
+                            *signed_in = None;
+                            let _ = std::fs::remove_file(shared.cookies_file());
+                        }
+                    }
                     {
                         let mut guard = shared.prepared.lock().await;
                         guard.0.clear();
@@ -1104,6 +1297,15 @@ async fn serve(
                     ticket,
                 } => playlist_queue(&shared, playlist_id, mode, ticket).await,
                 Request::Suggest(text) => suggest(&shared, text).await,
+                Request::KeepSeen(seen) => {
+                    let _ = tokio::task::spawn_blocking(move || {
+                        shared.keep(sign_in_number, |opening| opening.save_seen(&seen));
+                    })
+                    .await;
+                }
+                Request::KeepCovers { pictures, done } => {
+                    keep_covers(shared, sign_in_number, pictures, done).await;
+                }
                 Request::MoreResults { route, load } => more_results(&shared, route, load).await,
                 Request::Warm(video_id) => {
                     if !shared.demo
@@ -1417,30 +1619,218 @@ async fn more_shelves(shared: &Shared, route: Route, load: u64, from: Option<Con
     }
 }
 
-async fn sign_in(shared: &Shared, browser: Browser) {
+async fn sign_in(shared: &Arc<Shared>, browser: Browser, number: u64, settling: Option<Settling>) {
     if shared.demo {
-        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        let takes = std::env::var(opening::DEMO_OPENING)
+            .ok()
+            .and_then(|seconds| seconds.parse().ok())
+            .unwrap_or(0.3_f64);
+        tokio::time::sleep(std::time::Duration::from_secs_f64(takes.clamp(0.0, 600.0))).await;
+        drop(settling);
         shared.send(Event::SignedIn {
             name: "Demo listener".into(),
             handle: Some("@demolistener".into()),
             photo: None,
+            id: None,
         });
         return;
     }
-    match try_sign_in(shared, browser).await {
-        Ok(account) => shared.send(Event::SignedIn {
+    let result = try_sign_in(shared, browser, number, settling).await;
+    // Signed out meanwhile, or signing in anew: nobody waits for this one.
+    if !shared.is_current(number) {
+        return;
+    }
+    match result {
+        Ok((account, id)) => shared.send(Event::SignedIn {
             name: account.name,
             handle: account.handle,
             photo: account.photo.map(|p| p.url),
+            id,
         }),
         Err(message) => shared.send(Event::SignInFailed(message)),
     }
 }
 
+/// Reads the browser's sign-in and opens YouTube Music with it. What waits
+/// for the account ([`Shared::preparer`]) goes on (`settling` dropped) as
+/// soon as YouTube's page says it is signed in, beside the question whose
+/// account it is: Home so comes a request sooner.
 async fn try_sign_in(
-    shared: &Shared,
+    shared: &Arc<Shared>,
     browser: Browser,
-) -> Result<ytfast_core::read::Account, String> {
+    number: u64,
+    settling: Option<Settling>,
+) -> Result<(ytfast_core::read::Account, Option<String>), String> {
+    // The helpers on the computer, without asking for newer ones first
+    // ([`newer_yt_dlp`] does, after): a GitHub slow to answer held every
+    // start up, and a new yt-dlp's download did for its length.
+    let there = helpers::installed(&shared.folders.helpers);
+    let mut helpers = match &there {
+        Some(helpers) => helpers.clone(),
+        None => newest_helpers(shared).await?,
+    };
+    shared.send(Event::Progress(format!(
+        "Reading your sign-in from {}...",
+        browser.label()
+    )));
+    let read = |helpers: &helpers::Helpers| {
+        let yt_dlp = YtDlp::new(helpers, shared.folders.yt_dlp_cache.clone());
+        async move {
+            yt_dlp
+                .read_browser_sign_in(browser, None, &shared.folders.session)
+                .await
+        }
+    };
+    let mut jar = read(&helpers).await;
+    // A newer yt-dlp may read what this one could not, or not whole.
+    let signed_in = jar.as_ref().is_ok_and(CookieJar::looks_signed_in);
+    if !signed_in
+        && there.is_some()
+        && let Ok(newest) = newest_helpers(shared).await
+        && newest.yt_dlp != helpers.yt_dlp
+    {
+        helpers = newest;
+        jar = read(&helpers).await;
+    }
+    let jar: CookieJar =
+        jar.map_err(|e| sign_in_problem(&e, browser, ytfast_core::cookies::full_disk_access()))?;
+    if !jar.looks_signed_in() {
+        return Err(format!(
+            "{} has YouTube data but is not signed in. Open music.youtube.com there, sign in, then try again.",
+            browser.label()
+        ));
+    }
+    shared.send(Event::Progress("Opening YouTube Music...".into()));
+    let session = Arc::new(
+        Session::start(net::api_client(), &jar)
+            .await
+            .map_err(|e| e.to_string())?,
+    );
+    let yt_dlp = YtDlp::new(&helpers, shared.folders.yt_dlp_cache.clone());
+    let cookies_file = shared.cookies_file();
+    let open = Opened {
+        shared,
+        number,
+        cookies: jar.to_netscape(),
+        preparer: Preparer {
+            session: Arc::clone(&session),
+            yt_dlp: yt_dlp.clone(),
+            download: shared.download.clone(),
+            cookies_file: cookies_file.clone(),
+            direct: None,
+        },
+        renewal: Renewal {
+            yt_dlp,
+            browser,
+            scratch: shared.folders.session.clone(),
+            cookies_file,
+            account: session.config().user_session_id.clone(),
+            sign_ins: Arc::clone(&shared.sign_ins),
+            sign_in: number,
+        },
+        helpers: &helpers,
+    };
+    let known = session.config().logged_in == Some(true);
+    let mut settling = settling;
+    if known {
+        open.let_in().await?;
+        settling = None;
+    }
+    let account = match session.account().await {
+        Ok((_, flags)) if flags.logged_in == Some(false) => Err(ApiError::SignedOut),
+        Ok((account, _)) => Ok(account),
+        Err(e) => Err(e),
+    };
+    let account = match account {
+        Ok(account) => account.unwrap_or_else(|| ytfast_core::read::Account {
+            name: opening::UNNAMED.into(),
+            handle: None,
+            photo: None,
+        }),
+        Err(e) => {
+            if known {
+                open.let_out().await;
+            }
+            // Should the cookies have been read wrong: the newest yt-dlp is
+            // there for the next try.
+            if there.is_some() && matches!(e, ApiError::SignedOut) {
+                let shared = Arc::clone(shared);
+                tokio::spawn(async move {
+                    helpers::ensure(&shared.download, &shared.folders.helpers, &|_| {}).await
+                });
+            }
+            return Err(match e {
+                ApiError::SignedOut => "YouTube Music treated the sign-in as signed out. Sign in \
+                                        again in your browser."
+                    .into(),
+                e => e.to_string(),
+            });
+        }
+    };
+    if !known {
+        open.let_in().await?;
+    }
+    drop(settling);
+    if there.is_some() {
+        tokio::spawn(newer_yt_dlp(Arc::clone(shared), helpers, number));
+    }
+    Ok((account, account_id(session.config())))
+}
+
+/// Which account and channel a session is of, as a fingerprint of YouTube's
+/// own IDs: enough to tell one from another at the next start.
+fn account_id(config: &ytfast_core::ytcfg::WebConfig) -> Option<String> {
+    use sha2::{Digest, Sha256};
+    let user = config.user_session_id.as_deref()?;
+    let channel = config.delegated_session_id.as_deref().unwrap_or_default();
+    let digest = Sha256::digest(format!("{channel}||{user}"));
+    Some(digest.iter().map(|b| format!("{b:02x}")).collect())
+}
+
+/// A session opened, not yet the one in use.
+struct Opened<'a> {
+    shared: &'a Arc<Shared>,
+    number: u64,
+    /// The cookies, for yt-dlp.
+    cookies: String,
+    preparer: Preparer,
+    renewal: Renewal,
+    helpers: &'a helpers::Helpers,
+}
+
+impl Opened<'_> {
+    /// Makes it the session in use, unless somebody signed out (or in)
+    /// since. yt-dlp's copy of the cookies is kept only now that the
+    /// sign-in is known to work: a failed one leaves none behind.
+    async fn let_in(&self) -> Result<(), String> {
+        let mut signed_in = self.shared.signed_in.write().await;
+        if !self.shared.is_current(self.number) {
+            return Err("Signed out meanwhile.".into());
+        }
+        write_private(&self.preparer.cookies_file, &self.cookies)
+            .map_err(|e| format!("Could not keep the sign-in: {e}"))?;
+        let session = &self.preparer.session;
+        session.renew_with(renewer(self.renewal.clone()));
+        *signed_in = Some(Preparer {
+            direct: fast_way(self.shared, self.helpers, session),
+            ..self.preparer.clone()
+        });
+        Ok(())
+    }
+
+    /// The account was refused after all.
+    async fn let_out(&self) {
+        let mut signed_in = self.shared.signed_in.write().await;
+        if self.shared.is_current(self.number) {
+            *signed_in = None;
+            let _ = std::fs::remove_file(&self.preparer.cookies_file);
+        }
+    }
+}
+
+/// yt-dlp's latest release and Deno, downloaded when they are not here,
+/// saying how far that is.
+async fn newest_helpers(shared: &Shared) -> Result<helpers::Helpers, String> {
     let progress = |p: Progress| {
         let line = match p {
             // Every start finds them there: the words under the light only
@@ -1456,75 +1846,91 @@ async fn try_sign_in(
             },
             Progress::Unpacking(what) => format!("Unpacking {what}..."),
         };
-        shared.send(Event::Progress(line));
+        shared.send(Event::Installing(line));
     };
-    let helpers = helpers::ensure(&shared.download, &shared.folders.helpers, &progress)
+    helpers::ensure(&shared.download, &shared.folders.helpers, &progress)
         .await
         .map_err(|e| {
             format!(
                 "Could not get the helper programs: {}",
                 ytfast_core::redact::urls(&format!("{e:#}"))
             )
-        })?;
-    let yt_dlp = YtDlp::new(&helpers, shared.folders.yt_dlp_cache.clone());
+        })
+}
 
-    shared.send(Event::Progress(format!(
-        "Reading your sign-in from {}...",
-        browser.label()
-    )));
-    let jar: CookieJar = yt_dlp
-        .read_browser_sign_in(browser, None, &shared.folders.session)
-        .await
-        .map_err(|e| sign_in_problem(&e, browser, ytfast_core::cookies::full_disk_access()))?;
-    if !jar.looks_signed_in() {
-        return Err(format!(
-            "{} has YouTube data but is not signed in. Open music.youtube.com there, sign in, then try again.",
-            browser.label()
-        ));
-    }
-    shared.send(Event::Progress("Opening YouTube Music...".into()));
-    let session = Session::start(net::api_client(), &jar)
-        .await
-        .map_err(|e| e.to_string())?;
-    let signed_out =
-        || "YouTube Music treated the sign-in as signed out. Sign in again in your browser.";
-    let (account, flags) = match session.account().await {
-        Ok(found) => found,
-        Err(ApiError::SignedOut) => return Err(signed_out().into()),
-        Err(e) => return Err(e.to_string()),
+/// Looks for a newer yt-dlp once YTFast is open (one request to GitHub),
+/// and puts it in the place of the one in `used`, for the songs from here
+/// on: YouTube changes, and its newest release follows. The one in place
+/// stays on the disk until the next (`helpers::ensure` keeps the one before
+/// the newest), as the sign-in is still read again with it.
+async fn newer_yt_dlp(shared: Arc<Shared>, used: helpers::Helpers, number: u64) {
+    let found = helpers::ensure(&shared.download, &shared.folders.helpers, &|_| {}).await;
+    let newest = match found {
+        Ok(newest) => newest,
+        Err(e) => {
+            log::warn!(
+                "a newer yt-dlp could not be looked for: {}",
+                ytfast_core::redact::urls(&format!("{e:#}"))
+            );
+            return;
+        }
     };
-    if flags.logged_in == Some(false) {
-        return Err(signed_out().into());
+    if newest.yt_dlp == used.yt_dlp {
+        return;
     }
-    let account = account.unwrap_or_else(|| ytfast_core::read::Account {
-        name: "your account".into(),
-        handle: None,
-        photo: None,
-    });
-    // yt-dlp's copy, kept only once the sign-in is known to work (a failed
-    // sign-in leaves none behind).
-    let cookies_file = shared.folders.session.join("youtube-cookies.txt");
-    write_private(&cookies_file, &jar.to_netscape())
-        .map_err(|e| format!("Could not keep the sign-in: {e}"))?;
-    let session = Arc::new(session);
-    session.renew_with(renewer(Renewal {
-        yt_dlp: yt_dlp.clone(),
-        browser,
-        scratch: shared.folders.session.clone(),
-        cookies_file: cookies_file.clone(),
-        account: session.config().user_session_id.clone(),
-        sign_ins: Arc::clone(&shared.sign_ins),
-        sign_in: shared.sign_ins.load(std::sync::atomic::Ordering::Acquire),
-    }));
-    let direct = fast_way(shared, &helpers, &session);
-    *shared.signed_in.write().await = Some(Preparer {
-        session,
-        yt_dlp,
-        download: shared.download.clone(),
-        cookies_file,
-        direct,
-    });
-    Ok(account)
+    let Some(session) = shared.preparer().await.map(|p| p.session) else {
+        return;
+    };
+    // Its fast way is got ready beside the one in use, which stays should
+    // the new one not work.
+    let direct = match new_fast_way(&shared, &newest, &session) {
+        Some(direct) => warm_up(&direct).await.then_some(direct),
+        None => None,
+    };
+    let mut signed_in = shared.signed_in.write().await;
+    if !shared.is_current(number) {
+        return;
+    }
+    if let Some(preparer) = signed_in.as_mut() {
+        preparer.yt_dlp = YtDlp::new(&newest, shared.folders.yt_dlp_cache.clone());
+        if direct.is_some() {
+            preparer.direct = direct;
+        }
+        log::warn!(
+            "yt-dlp {} takes the place of {}",
+            newest.yt_dlp_version,
+            used.yt_dlp_version
+        );
+    }
+}
+
+/// How long the covers of a page that has just come are waited for before
+/// those that came are kept.
+const COVERS_COME: std::time::Duration = std::time::Duration::from_secs(20);
+
+/// Keeps the covers of `pictures` that are in memory for the next start,
+/// in the sizes they were shown in.
+async fn keep_covers(
+    shared: Arc<Shared>,
+    sign_in: u64,
+    pictures: Vec<String>,
+    done: Option<mpsc::Sender<()>>,
+) {
+    if done.is_none() {
+        tokio::time::sleep(COVERS_COME).await;
+    }
+    let covers = shared
+        .picture_files
+        .lock()
+        .map(|files| files.of(&pictures))
+        .unwrap_or_default();
+    let _ = tokio::task::spawn_blocking(move || {
+        shared.keep(sign_in, |opening| opening.renew_covers(&pictures, covers));
+    })
+    .await;
+    if let Some(done) = done {
+        let _ = done.send(());
+    }
 }
 
 /// Why a browser's sign-in could not be read, in words for the sign-in
@@ -1640,34 +2046,66 @@ fn fast_way(
     helpers: &helpers::Helpers,
     session: &Arc<Session>,
 ) -> Option<Arc<Direct>> {
+    let direct = new_fast_way(shared, helpers, session)?;
+    // Scripts of yt-dlps no longer in use.
+    for old in std::fs::read_dir(&shared.folders.solver)
+        .into_iter()
+        .flatten()
+        .flatten()
+    {
+        if old.file_name() != helpers.yt_dlp_version.as_str() {
+            let _ = std::fs::remove_dir_all(old.path());
+            let _ = std::fs::remove_file(old.path());
+        }
+    }
+    let warming = Arc::clone(&direct);
+    tokio::spawn(async move { warm_up(&warming).await });
+    Some(direct)
+}
+
+/// Gets the fast way ready; false when it could not.
+async fn warm_up(direct: &Direct) -> bool {
+    let started = std::time::Instant::now();
+    match direct.warm_up().await {
+        Ok(()) => {
+            log::info!(
+                "the fast way is ready ({:.1} s)",
+                started.elapsed().as_secs_f64()
+            );
+            true
+        }
+        Err(e) => {
+            log::warn!("the fast way could not get ready: {e}");
+            false
+        }
+    }
+}
+
+/// The fast way with `helpers`' solver, not ready yet.
+fn new_fast_way(
+    shared: &Shared,
+    helpers: &helpers::Helpers,
+    session: &Arc<Session>,
+) -> Option<Arc<Direct>> {
     let Some(ejs) = solver::find_ejs(&helpers.yt_dlp) else {
         log::warn!("yt-dlp's solver scripts were not found; songs will start more slowly");
         return None;
     };
-    let solver = match Solver::new(helpers.deno.clone(), &ejs, &shared.folders.solver) {
+    // A folder for each yt-dlp's scripts: the solver in use starts again
+    // from its own.
+    let folder = shared.folders.solver.join(&helpers.yt_dlp_version);
+    let solver = match Solver::new(helpers.deno.clone(), &ejs, &folder) {
         Ok(solver) => solver,
         Err(e) => {
             log::warn!("the solver could not be set up: {e}");
             return None;
         }
     };
-    let direct = Arc::new(Direct::new(
+    Some(Arc::new(Direct::new(
         Arc::clone(session),
         solver,
         shared.folders.player.clone(),
-    ));
-    let warming = Arc::clone(&direct);
-    tokio::spawn(async move {
-        let started = std::time::Instant::now();
-        match warming.warm_up().await {
-            Ok(()) => log::info!(
-                "the fast way is ready ({:.1} s)",
-                started.elapsed().as_secs_f64()
-            ),
-            Err(e) => log::warn!("the fast way could not get ready: {e}"),
-        }
-    });
-    Some(direct)
+    )))
 }
 
 /// How long the solver may sit unused before it is stopped to free its
@@ -1699,6 +2137,7 @@ async fn page(shared: &Shared, route: Route, load: u64, order: Option<String>) {
         loads.insert(route.clone(), load);
     }
     if shared.demo {
+        shared.settled().await;
         tokio::time::sleep(std::time::Duration::from_millis(150)).await;
         let page = demo::page(&route, order.as_deref());
         // A search of one kind, and Home, have one more batch of made-up
@@ -2910,7 +3349,9 @@ async fn image(shared: &Shared, url: String) {
         ));
         return;
     }
-    // Downloaded before: decoded again from memory, at once.
+    // Downloaded before: decoded again from memory, at once. (Those the
+    // last run kept are read first.)
+    shared.covers_kept().await;
     let kept = shared
         .picture_files
         .lock()
@@ -3192,6 +3633,149 @@ mod tests {
         files.keep("e".into(), file(6));
         assert_eq!(files.get("e").map(|f| f[0]), Some(6));
         assert_eq!(files.bytes, PICTURE_FILES);
+    }
+
+    fn shared(folder: &Path) -> (Arc<Shared>, mpsc::Receiver<Event>) {
+        let folders = Folders::under(&folder.join("cache"), &folder.join("data"), false).unwrap();
+        let (events, received) = mpsc::channel();
+        let shared = Shared::new(events, Arc::new(|| {}), folders, false);
+        (Arc::new(shared), received)
+    }
+
+    /// What needs the account waits while a sign-in is under way, and goes
+    /// on however it ends; the end of an older one lets nothing go on.
+    #[tokio::test]
+    async fn what_needs_the_account_waits_for_the_sign_in() {
+        let folder = tempfile::tempdir().unwrap();
+        let (shared, _events) = shared(folder.path());
+        // Nobody signing in: answered at once.
+        assert!(shared.preparer().await.is_none());
+        let first = Settling::begin(&shared, 1);
+        let waiting = {
+            let shared = Arc::clone(&shared);
+            tokio::spawn(async move { shared.preparer().await.is_none() })
+        };
+        tokio::task::yield_now().await;
+        let second = Settling::begin(&shared, 2);
+        drop(first);
+        tokio::task::yield_now().await;
+        assert!(!waiting.is_finished(), "the second is under way");
+        drop(second);
+        assert!(waiting.await.unwrap());
+    }
+
+    /// Asked for right after a sign-in, a page comes after it.
+    #[test]
+    fn a_page_asked_for_while_signing_in_comes_after() {
+        let folder = tempfile::tempdir().unwrap();
+        let folders = Folders::under(&folder.path().join("c"), &folder.path().join("d"), true);
+        let (events, received) = mpsc::channel();
+        let (requests, receiver) = tokio::sync::mpsc::unbounded_channel();
+        let _ = requests.send(Request::SignIn(Browser::Firefox));
+        let _ = requests.send(Request::Page {
+            route: Route::Library,
+            load: 1,
+            order: None,
+        });
+        std::thread::spawn(move || {
+            tokio::runtime::Runtime::new().unwrap().block_on(serve(
+                receiver,
+                events,
+                Arc::new(|| {}),
+                folders.unwrap(),
+                true,
+            ));
+        });
+        let next = || received.recv_timeout(std::time::Duration::from_secs(20));
+        assert!(matches!(next(), Ok(Event::SignedIn { .. })));
+        assert!(matches!(next(), Ok(Event::Page(Route::Library, 1, Ok(_)))));
+        drop(requests);
+    }
+
+    /// A real start (`YTFAST_TEST_SIGN_IN` set, on the owner's laptop and
+    /// with their word): the browser's sign-in read, Home and the playlists
+    /// asked for with it. Says how long each took, and nothing of what they
+    /// hold.
+    #[test]
+    fn a_real_start() {
+        if std::env::var_os("YTFAST_TEST_SIGN_IN").is_none() {
+            return;
+        }
+        let folder = tempfile::tempdir().unwrap();
+        let mut folders =
+            Folders::under(&folder.path().join("c"), &folder.path().join("d"), false).unwrap();
+        // The helpers on this computer, which the start uses as they are.
+        let own = directories::ProjectDirs::from("", "", "YtFast").unwrap();
+        folders.helpers = own.data_local_dir().join("helpers");
+        assert!(helpers::installed(&folders.helpers).is_some());
+        let started = std::time::Instant::now();
+        let (events, received) = mpsc::channel();
+        let (requests, receiver) = tokio::sync::mpsc::unbounded_channel();
+        let _ = requests.send(Request::SignIn(crate::app::default_browser()));
+        for (load, route) in [(1, Route::Home), (2, Route::Library)] {
+            let _ = requests.send(Request::Page {
+                route,
+                load,
+                order: None,
+            });
+        }
+        std::thread::spawn(move || {
+            let runtime = tokio::runtime::Runtime::new().unwrap();
+            runtime.block_on(serve(receiver, events, Arc::new(|| {}), folders, false));
+        });
+        let mut left = 3;
+        while left > 0 {
+            let event = received
+                .recv_timeout(std::time::Duration::from_secs(50))
+                .expect("an answer");
+            let what = match event {
+                Event::SignedIn { .. } => "signed in".to_string(),
+                Event::Page(route, _, Ok(page)) => {
+                    assert!(!page.sections.is_empty());
+                    format!("{route:?}")
+                }
+                Event::SignInFailed(_) | Event::SignedOut | Event::Page(_, _, Err(_)) => {
+                    panic!("the start failed")
+                }
+                _ => continue,
+            };
+            eprintln!("{what}: {:.2} s", started.elapsed().as_secs_f64());
+            left -= 1;
+        }
+        drop(requests);
+    }
+
+    /// Nothing of an account is written for the next start once it signed
+    /// out.
+    #[tokio::test]
+    async fn nothing_is_kept_after_sign_out() {
+        let folder = tempfile::tempdir().unwrap();
+        let (shared, _events) = shared(folder.path());
+        let seen = Seen::default();
+        shared.keep(0, |opening| opening.save_seen(&seen));
+        assert_eq!(shared.folders.opening.seen(), Some(Seen::default()));
+        shared
+            .sign_ins
+            .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+        shared.keep(1, Opening::forget);
+        shared.keep(0, |opening| opening.save_seen(&seen));
+        assert_eq!(shared.folders.opening.seen(), None);
+    }
+
+    /// The covers kept for the next start: the pictures named, in the sizes
+    /// they were shown in, the first named first.
+    #[test]
+    fn the_covers_of_a_page_are_found() {
+        let mut files = PictureFiles::default();
+        for url in ["b=w60", "a=w226", "a=w60", "c=w60"] {
+            files.keep(url.into(), Arc::from(&b"x"[..]));
+        }
+        let found: Vec<String> = files
+            .of(&["a".into(), "b".into(), "a".into()])
+            .into_iter()
+            .map(|(url, _)| url)
+            .collect();
+        assert_eq!(found, ["a=w226", "a=w60", "b=w60"]);
     }
 
     #[test]

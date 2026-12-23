@@ -94,8 +94,9 @@ page inside the app, visible or hidden.
     (`INVITE_TRIES` in `backend.rs`); a vote is one, joining one.
   - Home is loaded again (one request) only as the listener opens it
     anew, from another page or as a window opens on it, and only when the
-    one kept is half an hour old (`HOME_FRESH` in `app.rs`); never by
-    itself, and not on the way back to it.
+    one kept is half an hour old (`HOME_FRESH` in `app.rs`) or is still
+    the last run's, as the start's did not load; never by itself, and not
+    on the way back to it.
   - When the fast way cannot get a player ready, it rests for 15 minutes
     (`REST_AFTER_FAILURE` in `direct.rs`) and yt-dlp finds songs
     meanwhile, rather than trying again for every song.
@@ -229,7 +230,10 @@ in `video.rs`) runs only when `YTFAST_TEST_VIDEO` names a YouTube H.264
 picture stream (720p, `yt-dlp -f 136`, as YouTube serves it); run it with
 `--release`. Such a file is never committed.
 
-Five tests ask the real services, and only when told to:
+`a_real_start` (`backend.rs`) signs in with the owner's browser and loads
+Home, saying only how long it took: when `YTFAST_TEST_SIGN_IN` is set, on
+the owner's laptop and with their word each time. Five tests ask the real
+services, and only when told to:
 `musixmatch_itself` when `YTFAST_TEST_MUSIXMATCH` names a folder for
 Musixmatch's session, `lrclib_itself`
 when `YTFAST_TEST_LRCLIB` is set, `google_translate_itself` when
@@ -361,6 +365,8 @@ crates/ytfast/        the app: an egui window on fastframe
   src/instance.rs     one YTFast at a time: a second launch shows the
                       first one's window
   src/login.rs        "Start with the computer"
+  src/opening.rs      what a start shows at once: the last run's Home,
+                      playlists and covers
   src/radar_files.rs  Radar's two files: what the listener did, and the
                       day's Radar
   src/discord.rs      the song playing on the user's Discord profile,
@@ -452,10 +458,10 @@ Paolino), as `audio.rs` does.
 
 ## Current state
 
-- The newest release is 1.20.1 (23 December 2026), for Windows and the Mac.
+- The newest release is 1.21.0 (24 December 2026), for Windows and the Mac.
   What each version changed, and what was tested, is in
   [docs/history.md](docs/history.md), newest first.
-- Not yet tested: 1.19.0 to 1.20.1 with the owner's account (real covers, a
+- Not yet tested: 1.19.0 to 1.21.0 with the owner's account (real covers, a
   real music video, songs in the place of videos, playlists shared with
   other people) and on the Mac; a daily check that GitHub starts by itself
   and that is red, with its e-mail; a release without a CI run of its tag.

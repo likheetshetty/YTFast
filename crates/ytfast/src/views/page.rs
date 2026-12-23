@@ -135,6 +135,10 @@ pub fn show(app: &App, ui: &mut egui::Ui) {
                 crate::motion::put(ui.ctx(), coming.with("shown"), 0.0);
             }
         }
+        // Another Home in the place of the one showing: softer.
+        if app.home_changed.take() && route == Route::Home && last == Some(this) {
+            crate::motion::put(ui.ctx(), coming.with("shown"), 0.3);
+        }
         let shown = crate::motion::spring(
             ui.ctx(),
             coming.with("shown"),

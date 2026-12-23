@@ -23,6 +23,7 @@ mod login;
 mod lyrics;
 mod menus;
 mod motion;
+mod opening;
 mod queue;
 mod radar_files;
 mod store;

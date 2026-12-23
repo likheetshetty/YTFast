@@ -48,9 +48,28 @@ paths:
   row alone (`Track::explicit`): any answer that marked the song, by its
   ID, or its paired video, counts. Never mark by title, nor an album's
   songs from its header: a clean edition has the same names.
+- **A start shows what the last run saw** (`opening.rs`, from 1.21.0): Home's
+  first shelves, the menu's playlists, the account, the queue paused where it
+  was, and their covers, while the browser's sign-in is read
+  (`App::open_as_last_seen`; `App::returning` holds the browser meanwhile and
+  `auth` is the last account). What needs the account waits in the backend
+  until the sign-in has settled (`Shared::preparer`, `Settling`): never read
+  `signed_in` past it. What changes the account goes through
+  `App::send_to_account`, which holds it until YouTube has said that it is
+  the same account; with another one, nothing of the first stays
+  (`App::forget_account`, Sign out's too). Each sign-in and sign-out has a
+  number (`Shared::sign_ins`): one that was overtaken changes nothing and
+  writes nothing.
+- **Home does not change under a pointer about to press it**
+  (`App::show_new_home`): a new Home waits while the pointer moves over the
+  one showing, a menu is open or the page is scrolled down; scrolled, its
+  new shelves come after those there.
 - **Every page loading is numbered** (`Request::Page { load }`). An
   answer or `Event::MoreRows` for an older loading is dropped, and the
-  backend stops following an older loading's batches.
+  backend stops following an older loading's batches. A page's next part is
+  not asked for while a new loading of it is on its way
+  (`App::pages_asked`): there is nothing after that one yet, which would
+  count as all there is.
 - **Answers about the queue are tagged.** Up next answers carry the queue's
   generation (`Queue::generation`) and playlist answers a ticket
   (`App::wanted_playlist`); one for a queue since replaced is dropped. Do

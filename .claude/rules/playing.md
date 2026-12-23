@@ -211,6 +211,11 @@ paths:
 ## Helpers
 
 - yt-dlp: the latest release, checked against its published SHA2-256SUMS.
+  A start uses the one on the computer without asking (`helpers::installed`)
+  and looks for a newer one once it is signed in (`backend::newer_yt_dlp`,
+  one request to GitHub), which then takes its place for the songs from
+  there on. Until 1.21.0 every start waited for GitHub, and for the whole
+  download on the day of a release.
 - Deno: pinned in `helpers.rs` (`DENO_VERSION` plus one SHA-256 per
   platform, from Deno's `.sha256sum` files). Update them together.
 - On Windows, helpers start without a console window (`no_console_window`

@@ -4,6 +4,33 @@ Newest first: what changed, at whose word, what was tested and where. No
 chat loads this file: search it when you need to know why something is as
 it is. Put a new entry at the top, in a few sentences.
 
+1.21.0 (24 December 2026), at the owner's word ("Faster opening").
+
+- **A start shows the app at once**: Home, the menu's playlists, the
+  account and their covers as the last run saw them, and the song left
+  paused (`opening.rs`, kept in the cache folder without YouTube's tokens,
+  deleted at Sign out). Until now each start showed the logo and a line for
+  the seconds the sign-in took. What is pressed meanwhile waits for the
+  sign-in; changes to the account go only once YouTube has said that it is
+  the same one. After 8 s a message says that the sign-in goes on. A
+  sign-in that fails shows the sign-in screen, as before.
+- **The new Home does not come under the pointer**: it waits while the
+  pointer moves, a button is held, a menu is open or Home is scrolled down.
+- **The sign-in is shorter**: no question to GitHub first (a newer yt-dlp is
+  looked for after, and takes the old one's place in the same run), and Home
+  is asked for beside the account's name, not after it.
+- Mended on the way: a Home loaded again could stop at its first shelves,
+  as its next part was asked for before the new page had come.
+
+Tested on the owner's Windows laptop: formatting, Clippy, all tests (659,
+21 of them new; the solver's with Deno and yt-dlp's scripts too), the demo
+with a slow sign-in in Dynamic Background at 1707 by 1019, and, with the
+owner's leave, one real sign-in without a window (`a_real_start`): signed in
+after 4.2 s, the playlists after 4.5 s, Home after 4.6 s. Two reviews by
+others who had not made it found 14 faults, all mended. Not tested: the
+installed app opened with their account, a new yt-dlp taking the old one's
+place on a real release, and the Mac.
+
 1.20.1 (23 December 2026), at the owner's word, after a day of 1.20.0.
 
 - **One swipe goes back once** ("it sometimes doubles/triples"). Windows

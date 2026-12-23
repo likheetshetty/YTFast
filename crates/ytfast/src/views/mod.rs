@@ -25,7 +25,7 @@ mod window_frame;
 
 use egui::{Frame, Margin};
 
-use crate::app::{App, Auth};
+use crate::app::{App, Auth, PlayState};
 use crate::theme::{self, PALETTE};
 
 /// The search box's ID, to focus it from a shortcut.
@@ -70,7 +70,8 @@ pub fn show(app: &App, ui: &mut egui::Ui) {
                 });
         }
         // Signed out by YouTube while a song plays: it can still be paused.
-        if app.playback.entry.is_some() {
+        // (Not the last run's song, taken up before a sign-in that failed.)
+        if app.playback.entry.is_some() && app.playback.state != PlayState::LeftOff {
             player_bar::show(app, ui);
         }
         egui::CentralPanel::default()
