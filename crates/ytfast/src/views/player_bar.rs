@@ -718,7 +718,8 @@ fn art_width(thumb: Option<&ytfast_core::read::Thumb>, height: f32) -> f32 {
 }
 
 /// The byline's parts: the artists (a link to the artist) and the album
-/// (a link to it), as each is known.
+/// (a link to it), as each is known. For a song of Radar's station, why it
+/// plays in the album's place.
 struct Byline {
     parts: Vec<(String, Option<Route>)>,
     badge: f32,
@@ -730,7 +731,9 @@ fn byline_parts(app: &App, track: &ytfast_core::read::Track) -> Byline {
         let to = track.artist_id.clone().map(|id| Route::browse(id, None));
         parts.push((track.artists.clone(), to));
     }
-    if let Some(album) = track.album.as_ref().filter(|a| !a.is_empty()) {
+    if let Some(why) = app.radar_why(track) {
+        parts.push((why.to_string(), None));
+    } else if let Some(album) = track.album.as_ref().filter(|a| !a.is_empty()) {
         let to = track.album_id.clone().map(|id| Route::browse(id, None));
         parts.push((album.clone(), to));
     }

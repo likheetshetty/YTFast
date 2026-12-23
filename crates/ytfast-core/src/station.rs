@@ -1,24 +1,32 @@
-//! Radar's station: the Radar page's one button plays new songs, chosen
-//! one at a time from Radar's pool ([`Radar::pool`]), and what the
-//! listener does with each steers what comes next.
+//! Radar's station: the Radar page's one button plays new songs and ones
+//! that come back, chosen one at a time, and what the listener does with
+//! each steers what comes next.
 //!
-//! Each pick is first a genre: the one furthest behind its share of the
-//! listener's genres ([`crate::radar::eased`]), each share leaned by the
-//! session (a like raises a genre, a dislike lowers it). Then the song of
+//! Each pick is first a kind ([`Kind`]). A session begins with a song the
+//! listener surely likes, then a new one, then one they loved long ago;
+//! from there each kind keeps its share ([`Listening::mix`]), and never do
+//! two known songs follow each other while there are new ones. Old songs
+//! and finds come from [`crate::comeback`], new ones from Radar's pool
+//! ([`Radar::pool`]): first a genre, the one furthest behind its share of
+//! the listener's genres ([`crate::radar::eased`]), each share leaned by the
+//! session (a like raises a genre, a dislike lowers it), then the song of
 //! that genre that suits best now: its score in the pool, times the
 //! session's leanings toward its artist and the songs whose radios
-//! suggested it. An artist just played waits a few songs. Every fourth
-//! pick is a surprise, of any genre, drawn from further down the ranking,
-//! so the station keeps finding what the listener did not know they
-//! liked, and learns from it.
+//! suggested it. An artist just played waits. A bold pick, of any genre, is
+//! drawn from further down the ranking, so the station keeps finding what
+//! the listener did not know they liked, and learns from it; it comes only
+//! after two songs that went well, as a new song costs more patience after
+//! one that did not (Pandora's engineers, RecSys 2017).
 //!
 //! A song liked in the station brings its own radio (one request, asked
-//! by the app), whose songs count as much as a favourite's; when few songs
-//! are left, the radio of a song liked or heard to its end in the station
-//! refills it, at most once every few songs.
+//! by the app), whose songs count as much as a favourite's; when few new
+//! songs are left, the radio of a song liked or heard to its end in the
+//! station refills it, at most once every few songs.
 
 use std::collections::{HashMap, HashSet};
 
+use crate::comeback::{Back, Kind, Likes, Mix};
+use crate::names;
 use crate::radar::{Listening, Pick, Radar, Random, eased, knows_song, track_keys};
 use crate::read::{Rating, Track, TrackKind};
 
@@ -33,14 +41,17 @@ pub enum Reaction {
     Finished,
 }
 
-/// Every this many picks, one is a surprise...
-const SURPRISE_EVERY: u32 = 4;
-/// ...drawn from these places of the ranking, each as likely as the
-/// square root of its score.
-const SURPRISE_FROM: usize = 5;
-const SURPRISE_TO: usize = 40;
-/// An artist waits this many picks after one of theirs.
-const ARTIST_GAP: usize = 3;
+/// A bold pick is drawn from these places of the ranking, each as likely
+/// as the square root of its score...
+const BOLD_FROM: usize = 5;
+const BOLD_TO: usize = 40;
+/// ...and comes after so many songs in a row that went well.
+const WELL_BEFORE_BOLD: u32 = 2;
+/// An artist waits this many picks after one of theirs; one the session
+/// leans to this far (a like), only so many.
+const ARTIST_GAP: usize = 9;
+const LEANED: f64 = 1.5;
+const LEANED_GAP: usize = 3;
 /// With fewer songs than this left, the station asks for a radio...
 const LOW: usize = 30;
 /// ...and not again before this many more picks.
@@ -69,12 +80,29 @@ pub struct Station {
     /// Songs the station has queued (or played), and songs the listener
     /// knew from YouTube when Radar was made.
     used: HashSet<String>,
+    /// Their names ([`names::song_key`]): no version of one plays too.
+    used_names: HashSet<String>,
     known: HashSet<String>,
+    /// Songs the listener liked at any time, and My Supermix's: by their
+    /// names too, so another version of one is no new song.
+    familiar: HashSet<String>,
+    familiar_names: HashSet<String>,
     /// The listener's genres, eased, and how many picks each has had
     /// (the others under "").
     targets: Vec<(String, f64)>,
     picked: HashMap<String, u32>,
-    count: u32,
+    new_picked: u32,
+    /// The songs that may come back, each kind in the order it is taken.
+    favourite: Option<Back>,
+    finds: Vec<Back>,
+    olds: Vec<Back>,
+    mix: Mix,
+    /// The picks so far (without those given back), in order, and why each
+    /// song plays.
+    order: Vec<(String, Kind)>,
+    why: HashMap<String, (Kind, String)>,
+    /// Songs in a row that went well, as the listener took them.
+    well: u32,
     /// The session's leanings: by artist key, by genre, by seed song.
     artists: HashMap<String, f64>,
     genres: HashMap<String, f64>,
@@ -92,24 +120,42 @@ pub struct Station {
 
 impl Station {
     /// A station of `radar`'s pool, mixed as the listener's genres are now
-    /// (`now`, seconds since 1970). `seed` makes its surprises: another
-    /// each time.
-    pub fn new(radar: &Radar, listening: &Listening, now: u64, seed: u64) -> Self {
+    /// (`now`, seconds since 1970), with the songs that come back (`likes`:
+    /// Liked Music as last read). `seed` makes its draws: another each time.
+    pub fn new(radar: &Radar, listening: &Listening, likes: &Likes, now: u64, seed: u64) -> Self {
+        let mut random = Random::new(seed);
+        let (familiar, familiar_names): (HashSet<String>, HashSet<String>) = likes
+            .names()
+            .map(|(id, name)| (id.to_string(), name))
+            .chain(radar.old.iter().map(|t| (t.video_id.clone(), name_of(t))))
+            .unzip();
+        let new =
+            |pick: &&Pick| !knows_song(&pick.track, |id| familiar.contains(id), &familiar_names);
         Self {
-            pool: radar.pool.clone(),
+            favourite: listening.favourite(now, &mut random),
+            finds: listening.finds_due(now),
+            olds: listening.old_loves(radar, likes, now, &mut random),
+            mix: listening.mix(now),
+            order: Vec::new(),
+            why: HashMap::new(),
+            well: 0,
+            pool: radar.pool.iter().filter(new).cloned().collect(),
             used: HashSet::new(),
+            used_names: HashSet::new(),
             known: radar.known.iter().cloned().collect(),
+            familiar,
+            familiar_names,
             targets: listening
                 .tastes(now)
                 .map(|t| eased(&t.genres))
                 .unwrap_or_default(),
             picked: HashMap::new(),
-            count: 0,
+            new_picked: 0,
             artists: HashMap::new(),
             genres: HashMap::new(),
             seeds: HashMap::new(),
             recent: Vec::new(),
-            random: Random::new(seed),
+            random,
             asked: HashSet::new(),
             liked: Vec::new(),
             finished: Vec::new(),
@@ -123,11 +169,21 @@ impl Station {
     fn open(&self, pick: &Pick, listening: &Listening) -> bool {
         let id = &pick.track.video_id;
         pick.track.playable
-            && !self.used.contains(id)
+            && !self.is_used(&pick.track)
             && !self.known.contains(id)
             && !listening.knows(id)
             && !listening.unwanted(&pick.track)
             && self.leaning(&track_keys(&pick.track)) >= SHUT_OUT
+    }
+
+    /// Whether the song, or a version of it, was played or queued here.
+    fn is_used(&self, track: &Track) -> bool {
+        self.used.contains(&track.video_id) || self.used_names.contains(&name_of(track))
+    }
+
+    fn uses(&mut self, track: &Track) {
+        self.used.insert(track.video_id.clone());
+        self.used_names.insert(name_of(track));
     }
 
     /// The session's leaning toward an artist (by its keys): 1 until a
@@ -146,7 +202,15 @@ impl Station {
 
     /// Whether the song came from the station.
     pub fn owns(&self, video_id: &str) -> bool {
-        self.pool.iter().any(|p| p.track.video_id == video_id)
+        self.why.contains_key(video_id)
+    }
+
+    /// Why the station plays a song it queued: its kind, and the line that
+    /// says so ("One of your older likes").
+    pub fn why(&self, video_id: &str) -> Option<(Kind, &str)> {
+        self.why
+            .get(video_id)
+            .map(|(kind, words)| (*kind, words.as_str()))
     }
 
     /// The genre a song is counted under: its own when the listener plays
@@ -185,7 +249,7 @@ impl Station {
         if sum <= 0.0 {
             return None;
         }
-        let picks = f64::from(self.count + 1);
+        let picks = f64::from(self.new_picked + 1);
         shares
             .into_iter()
             .map(|(bucket, share)| {
@@ -217,20 +281,74 @@ impl Station {
             .map(|s| self.seeds.get(s).copied().unwrap_or(1.0))
             .reduce(f64::max)
             .unwrap_or(1.0);
-        let waits = self
-            .recent
-            .iter()
-            .rev()
-            .take(ARTIST_GAP)
-            .any(|played| played.iter().any(|k| keys.contains(k)));
-        let gap = if waits { 0.2 } else { 1.0 };
+        let gap = if self.waits(&keys) { 0.05 } else { 1.0 };
         pick.score * artist * genre * seed * gap
     }
 
-    /// The next song's place in the pool: the best of the genre whose
-    /// turn it is, or, every [`SURPRISE_EVERY`] picks, a surprise of any
-    /// genre from further down.
-    fn choose(&mut self, listening: &Listening) -> Option<usize> {
+    /// Whether an artist played too lately to play again.
+    fn waits(&self, keys: &[String]) -> bool {
+        let gap = if self.leaning(keys) >= LEANED {
+            LEANED_GAP
+        } else {
+            ARTIST_GAP
+        };
+        self.recent
+            .iter()
+            .rev()
+            .take(gap)
+            .any(|played| played.iter().any(|k| keys.contains(k)))
+    }
+
+    /// The first of `backs` that may play now: not played or queued here,
+    /// not unwanted since, its artist not turned away from, nor just played
+    /// (unless `any`).
+    fn back<'a>(&self, backs: &'a [Back], listening: &Listening, any: bool) -> Option<&'a Back> {
+        let open = |back: &&Back| {
+            !self.is_used(&back.track)
+                && !listening.unwanted(&back.track)
+                && self.leaning(&track_keys(&back.track)) >= SHUT_OUT
+        };
+        backs
+            .iter()
+            .filter(open)
+            .find(|back| any || !self.waits(&track_keys(&back.track)))
+    }
+
+    /// The kinds to try for the next pick, the best first.
+    fn kinds(&self) -> Vec<Kind> {
+        match self.order.len() {
+            0 => return vec![Kind::Favourite, Kind::Old, Kind::New, Kind::Find],
+            1 => return vec![Kind::New, Kind::Old, Kind::Find],
+            2 => return vec![Kind::Old, Kind::Find, Kind::New],
+            _ => {}
+        }
+        let last = self.order.last().map(|(_, kind)| *kind);
+        let had = |kind: Kind| {
+            self.order
+                .iter()
+                .filter(|(_, k)| *k == kind || (kind == Kind::Old && *k == Kind::Favourite))
+                .count() as f64
+        };
+        let picks = self.order.len() as f64 + 1.0;
+        let behind = |kind: Kind| self.mix.share(kind) / Mix::OF * picks - had(kind);
+        let mut kinds: Vec<Kind> = [Kind::New, Kind::Old, Kind::Find, Kind::Bold]
+            .into_iter()
+            .filter(|kind| {
+                *kind != Kind::Bold || (self.well >= WELL_BEFORE_BOLD && last != Some(Kind::Bold))
+            })
+            .collect();
+        // (New first among equals.) Two known songs never follow each other
+        // while there is a new one.
+        kinds.sort_by(|a, b| behind(*b).total_cmp(&behind(*a)));
+        if last.is_some_and(Kind::is_known) {
+            kinds.sort_by_key(|kind| kind.is_known());
+        }
+        kinds
+    }
+
+    /// The next new song's place in the pool: the best of the genre whose
+    /// turn it is, or, `bold`, one of any genre from further down.
+    fn choose(&mut self, listening: &Listening, bold: bool) -> Option<usize> {
         let mut open: Vec<(usize, f64, Option<&str>)> = self
             .pool
             .iter()
@@ -239,20 +357,17 @@ impl Station {
             .map(|(i, p)| (i, self.score(p), p.genre.as_deref()))
             .collect();
         open.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
-        let surprise = self.count % SURPRISE_EVERY == SURPRISE_EVERY - 1;
-        if surprise && open.len() > SURPRISE_FROM {
-            let range = &open[SURPRISE_FROM..open.len().min(SURPRISE_TO)];
+        if bold {
+            let range = open.get(BOLD_FROM..open.len().min(BOLD_TO))?;
             let total: f64 = range.iter().map(|(_, s, _)| s.max(0.0).sqrt()).sum();
-            if total > 0.0 {
-                let mut at = self.random.unit() * total;
-                for (i, score, _) in range {
-                    at -= score.max(0.0).sqrt();
-                    if at <= 0.0 {
-                        return Some(*i);
-                    }
+            let mut at = self.random.unit() * total;
+            for (i, score, _) in range {
+                at -= score.max(0.0).sqrt();
+                if at <= 0.0 {
+                    return Some(*i);
                 }
-                return range.last().map(|(i, _, _)| *i);
             }
+            return range.last().map(|(i, _, _)| *i);
         }
         let turn = self.turn(&open);
         open.iter()
@@ -260,45 +375,104 @@ impl Station {
             .map(|(i, _, _)| *i)
     }
 
-    /// The next `count` songs to play (fewer when the pool runs out).
+    /// The next song of `kind`, and the line that says why it plays; `any`,
+    /// a known one though its artist was just played.
+    fn next_of(&mut self, kind: Kind, listening: &Listening, any: bool) -> Option<Back> {
+        match kind {
+            Kind::New | Kind::Bold => {
+                let i = self.choose(listening, kind == Kind::Bold)?;
+                let pick = &self.pool[i];
+                let why = if kind == Kind::Bold {
+                    "New: a bolder pick".to_string()
+                } else if pick.like.is_empty() {
+                    "New for you".to_string()
+                } else {
+                    format!("New: like {}", pick.like)
+                };
+                let track = pick.track.clone();
+                let bucket = self.bucket(pick.genre.as_deref()).unwrap_or_default();
+                *self.picked.entry(bucket.to_string()).or_insert(0) += 1;
+                self.new_picked += 1;
+                Some(Back { track, why })
+            }
+            Kind::Favourite => self
+                .favourite
+                .as_ref()
+                .and_then(|back| self.back(std::slice::from_ref(back), listening, any))
+                .cloned(),
+            Kind::Find => self.back(&self.finds, listening, any).cloned(),
+            Kind::Old => self.back(&self.olds, listening, any).cloned(),
+        }
+    }
+
+    /// The next `count` songs to play (fewer when nothing is left).
     pub fn pick(&mut self, listening: &Listening, count: usize) -> Vec<Track> {
         let mut picks = Vec::new();
         for _ in 0..count {
-            let Some(i) = self.choose(listening) else {
+            // An artist just played waits while anything else is left.
+            let kinds = self.kinds();
+            let next = [false, true].into_iter().find_map(|any| {
+                kinds
+                    .iter()
+                    .find_map(|kind| Some((*kind, self.next_of(*kind, listening, any)?)))
+            });
+            let Some((kind, Back { track, why })) = next else {
                 break;
             };
-            let pick = &self.pool[i];
-            self.used.insert(pick.track.video_id.clone());
-            self.count += 1;
+            let id = track.video_id.clone();
+            self.uses(&track);
             self.since_asked += 1;
-            let bucket = self.bucket(pick.genre.as_deref()).unwrap_or_default();
-            *self.picked.entry(bucket.to_string()).or_insert(0) += 1;
-            self.recent.push(track_keys(&pick.track));
-            if self.recent.len() > 8 {
+            self.recent.push(track_keys(&track));
+            if self.recent.len() > 2 * ARTIST_GAP {
                 self.recent.remove(0);
             }
-            picks.push(pick.track.clone());
+            self.order.push((id.clone(), kind));
+            self.why.insert(id, (kind, why));
+            picks.push(track);
         }
         picks
+    }
+
+    /// Takes up a queue the station left as YTFast was closed: its songs,
+    /// each with its kind and its line, in order.
+    pub fn take_up(&mut self, queued: Vec<(Track, Kind, String)>) {
+        for (track, kind, why) in queued {
+            let id = track.video_id.clone();
+            self.uses(&track);
+            self.recent.push(track_keys(&track));
+            self.order.push((id.clone(), kind));
+            self.why.insert(id, (kind, why));
+        }
+        let over = self.recent.len().saturating_sub(2 * ARTIST_GAP);
+        self.recent.drain(..over);
     }
 
     /// Songs the station queued that were taken out of the queue before
     /// they played (to be chosen again after a reaction): they may play
     /// later, and count as never picked.
-    pub fn give_back(&mut self, video_ids: &[String]) {
-        for id in video_ids {
+    pub fn give_back(&mut self, tracks: &[Track]) {
+        for track in tracks {
+            let id = &track.video_id;
             if !self.used.remove(id) {
                 continue;
             }
-            let Some(pick) = self.pool.iter().find(|p| &p.track.video_id == id) else {
-                continue;
-            };
-            self.count = self.count.saturating_sub(1);
-            let bucket = self.bucket(pick.genre.as_deref()).unwrap_or_default();
-            if let Some(had) = self.picked.get_mut(bucket) {
-                *had = had.saturating_sub(1);
+            self.used_names.remove(&name_of(track));
+            self.why.remove(id);
+            let kind = self
+                .order
+                .iter()
+                .rposition(|(picked, _)| picked == id)
+                .map(|at| self.order.remove(at).1);
+            if matches!(kind, Some(Kind::New | Kind::Bold)) {
+                self.new_picked = self.new_picked.saturating_sub(1);
+                let pick = self.pool.iter().find(|p| p.track.video_id == *id);
+                let genre = pick.and_then(|p| p.genre.as_deref());
+                let bucket = self.bucket(genre).unwrap_or_default();
+                if let Some(had) = self.picked.get_mut(bucket) {
+                    *had = had.saturating_sub(1);
+                }
             }
-            let keys = track_keys(&pick.track);
+            let keys = track_keys(track);
             if let Some(at) = self.recent.iter().rposition(|k| *k == keys) {
                 self.recent.remove(at);
             }
@@ -308,8 +482,21 @@ impl Station {
     /// The listener took `track` (a song the station played) this way:
     /// the station leans toward, or away from, its artist, its genre and
     /// the songs whose radios suggested it. For a song liked, the song
-    /// whose radio to ask for now (once per song).
+    /// whose radio to ask for now (once per song). A song the listener knew
+    /// that is skipped is "not now": nothing leans away for it.
     pub fn react(&mut self, track: &Track, reaction: Reaction) -> Option<String> {
+        match reaction {
+            Reaction::Liked => {}
+            Reaction::Finished => self.well += 1,
+            Reaction::Disliked | Reaction::Skipped => self.well = 0,
+        }
+        let known = self
+            .why
+            .get(&track.video_id)
+            .is_some_and(|(kind, _)| kind.is_known());
+        if known && reaction == Reaction::Skipped {
+            return None;
+        }
         let [artist, genre, seed] = match reaction {
             Reaction::Liked => LIKED,
             Reaction::Disliked => DISLIKED,
@@ -376,7 +563,8 @@ impl Station {
                     track,
                     |id| self.known.contains(id) || listening.knows(id),
                     &names,
-                );
+                )
+                && !knows_song(track, |id| self.familiar.contains(id), &self.familiar_names);
             let wanted = track.kind == TrackKind::Song
                 && track.playable
                 && track.like.is_none_or(|r| r == Rating::Indifferent)
@@ -398,6 +586,7 @@ impl Station {
                         score: gain,
                         genre: genre.clone(),
                         seeds: vec![seed.video_id.clone()],
+                        like: seed.title.clone(),
                     });
                     added += 1;
                 }
@@ -406,7 +595,7 @@ impl Station {
         added
     }
 
-    /// When few songs are left: the song whose radio would refill the
+    /// When few new songs are left: the song whose radio would refill the
     /// station (the last liked in it, else the last heard to its end, one
     /// not asked for yet), at most once every [`ASK_EVERY`] picks.
     pub fn wants_radio(&mut self, listening: &Listening) -> Option<String> {
@@ -424,6 +613,12 @@ impl Station {
         self.since_asked = 0;
         Some(next)
     }
+}
+
+/// A song's name and first artist, for telling its versions
+/// ([`names::song_key`]).
+fn name_of(track: &Track) -> String {
+    names::song_key(&track.title, &track.artists)
 }
 
 #[cfg(test)]
@@ -452,6 +647,7 @@ mod tests {
             score,
             genre: (!genre.is_empty()).then(|| genre.to_string()),
             seeds: vec![seed.to_string()],
+            like: seed.to_uppercase(),
         }
     }
 
@@ -500,6 +696,7 @@ mod tests {
                 ])
             },
             &listening,
+            &Likes::default(),
             NOW,
             1,
         );
@@ -520,6 +717,7 @@ mod tests {
                 pick("z1", "Z", 2.0, "", "s"),
             ]),
             &listening,
+            &Likes::default(),
             NOW,
             1,
         );
@@ -536,7 +734,7 @@ mod tests {
             pool.push(pick(&format!("j{n}"), &format!("J{n}"), 1.0, "J-Pop", "s"));
             pool.push(pick(&format!("r{n}"), &format!("R{n}"), 2.0, "Rock", "s"));
         }
-        let mut station = Station::new(&radar(pool), &listening, NOW, 7);
+        let mut station = Station::new(&radar(pool), &listening, &Likes::default(), NOW, 7);
         let picks = station.pick(&listening, 20);
         let jpop = picks.iter().filter(|t| t.video_id.starts_with('j')).count();
         assert!(
@@ -557,7 +755,7 @@ mod tests {
             pick("c1", "C", 2.8, "Rock", "sc"),
             pick("d1", "D", 2.7, "J-Pop", "sa"),
         ];
-        let mut liked = Station::new(&radar(pool.clone()), &listening, NOW, 1);
+        let mut liked = Station::new(&radar(pool.clone()), &listening, &Likes::default(), NOW, 1);
         let first = liked.pick(&listening, 1);
         assert_eq!(ids(&first), ["a1"]);
         // Liked: its radio is asked for, once; songs like it come first.
@@ -572,7 +770,7 @@ mod tests {
             "same genre and seed"
         );
         // Disliked: its artist, genre and seed are left behind.
-        let mut disliked = Station::new(&radar(pool), &listening, NOW, 1);
+        let mut disliked = Station::new(&radar(pool), &listening, &Likes::default(), NOW, 1);
         let first = disliked.pick(&listening, 1);
         assert_eq!(disliked.react(&first[0], Reaction::Disliked), None);
         let next = disliked.pick(&listening, 3);
@@ -587,6 +785,7 @@ mod tests {
                 pick("x2", "X", 4.0, "", "s"),
             ]),
             &listening,
+            &Likes::default(),
             NOW,
             1,
         );
@@ -602,6 +801,7 @@ mod tests {
                 pick("w1", "W", 1.0, "", "s"),
             ]),
             &listening,
+            &Likes::default(),
             NOW,
             1,
         );
@@ -621,6 +821,7 @@ mod tests {
                 pick("b1", "B", 0.5, "Rock", "sb"),
             ]),
             &listening,
+            &Likes::default(),
             NOW,
             1,
         );
@@ -640,35 +841,228 @@ mod tests {
                 pick("b", "B", 2.0, "", "s"),
             ]),
             &listening,
+            &Likes::default(),
             NOW,
             1,
         );
         let queued = station.pick(&listening, 2);
-        station.give_back(&["b".to_string()]);
+        station.give_back(&queued[1..]);
         assert_eq!(ids(&station.pick(&listening, 2)), ["b"]);
         assert_eq!(ids(&queued), ["a", "b"]);
     }
 
+    /// Thirty new songs, best first, each of its own artist.
+    fn new_songs() -> Radar {
+        radar(
+            (0..30)
+                .map(|n| {
+                    let score = 100.0 - f64::from(n);
+                    pick(&format!("s{n:02}"), &format!("A{n}"), score, "", "s")
+                })
+                .collect(),
+        )
+    }
+
     #[test]
-    fn every_fourth_pick_is_a_surprise() {
+    fn a_bold_pick_comes_after_two_songs_that_went_well() {
         let listening = Listening::default();
-        let pool: Vec<Pick> = (0..30)
-            .map(|n| {
-                pick(
-                    &format!("s{n:02}"),
-                    &format!("A{n}"),
-                    100.0 - n as f64,
-                    "",
-                    "s",
-                )
+        let kinds = |station: &Station| -> Vec<Kind> {
+            station.order.iter().map(|(_, kind)| *kind).collect()
+        };
+        let mut station = Station::new(&new_songs(), &listening, &Likes::default(), NOW, 3);
+        // Nothing heard yet, or skipped: none.
+        let picks = station.pick(&listening, 12);
+        assert!(!kinds(&station).contains(&Kind::Bold));
+        station.react(&picks[0], Reaction::Finished);
+        station.react(&picks[1], Reaction::Skipped);
+        station.pick(&listening, 1);
+        assert!(!kinds(&station).contains(&Kind::Bold));
+        station.react(&picks[2], Reaction::Finished);
+        station.react(&picks[3], Reaction::Finished);
+        let bold = station.pick(&listening, 1);
+        assert_eq!(station.order.last().unwrap().1, Kind::Bold);
+        // Not the next best: from further down.
+        let place: usize = bold[0].video_id[1..].parse().unwrap();
+        assert!(place >= 13 + BOLD_FROM, "{place}");
+        assert_eq!(
+            station.why(&bold[0].video_id),
+            Some((Kind::Bold, "New: a bolder pick"))
+        );
+        // Never two in a row.
+        station.pick(&listening, 1);
+        assert_ne!(station.order.last().unwrap().1, Kind::Bold);
+    }
+
+    /// My Supermix's songs, liked long ago.
+    fn with_old(mut radar: Radar, count: usize) -> Radar {
+        radar.old = (0..count)
+            .map(|n| Track {
+                like: Some(Rating::Like),
+                ..song(&format!("old{n}"), &format!("O{n}"))
             })
             .collect();
-        let mut station = Station::new(&radar(pool), &listening, NOW, 3);
-        let picks = station.pick(&listening, 4);
-        assert_eq!(ids(&picks[..3]), ["s00", "s01", "s02"]);
-        // Not the next best: from further down.
-        let place: usize = picks[3].video_id[1..].parse().unwrap();
-        assert!(place >= 3 + SURPRISE_FROM, "{}", picks[3].video_id);
+        radar
+    }
+
+    #[test]
+    fn a_session_begins_with_a_favourite_a_new_song_and_an_old_love() {
+        let mut listening = Listening::default();
+        let favourite = Track {
+            thumbnail: Some(crate::read::Thumb {
+                url: "https://x/".into(),
+                width: 1,
+                height: 1,
+            }),
+            ..song("fav", "F")
+        };
+        for day in 2..6 {
+            let at = NOW - day * 86_400;
+            listening.played(&favourite, 200.0, 200.0, Ending::Finished, at);
+        }
+        let radar = with_old(new_songs(), 20);
+        let mut station = Station::new(&radar, &listening, &Likes::default(), NOW, 1);
+        let picks = station.pick(&listening, 21);
+        assert_eq!(picks[0].video_id, "fav");
+        assert_eq!(
+            station.why("fav"),
+            Some((Kind::Favourite, "One you play a lot"))
+        );
+        assert_eq!(
+            station.why(&picks[1].video_id),
+            Some((Kind::New, "New: like S"))
+        );
+        assert_eq!(
+            station.why(&picks[2].video_id),
+            Some((Kind::Old, "One of your older likes"))
+        );
+        let kinds: Vec<Kind> = station.order.iter().map(|(_, kind)| *kind).collect();
+        assert!(
+            !kinds
+                .windows(2)
+                .any(|pair| pair[0].is_known() && pair[1].is_known()),
+            "never two known songs in a row: {kinds:?}"
+        );
+        let known = kinds.iter().filter(|kind| kind.is_known()).count();
+        // A quarter, and more as there are no finds yet.
+        assert!((5..=8).contains(&known), "{known} of 21");
+        // Another session has others.
+        let mut other = Station::new(&radar, &listening, &Likes::default(), NOW, 2);
+        assert_ne!(ids(&other.pick(&listening, 21)), ids(&picks));
+    }
+
+    #[test]
+    fn without_new_songs_the_known_ones_play_on() {
+        let listening = Listening::default();
+        let radar = with_old(radar(Vec::new()), 4);
+        let mut station = Station::new(&radar, &listening, &Likes::default(), NOW, 1);
+        assert_eq!(station.pick(&listening, 9).len(), 4);
+    }
+
+    #[test]
+    fn a_skip_of_an_old_song_turns_nothing_away() {
+        let listening = Listening::default();
+        let mut radar = with_old(new_songs(), 1);
+        radar.pool.push(pick("same", "O0", 500.0, "", "s"));
+        let mut station = Station::new(&radar, &listening, &Likes::default(), NOW, 1);
+        let old = station.pick(&listening, 1);
+        assert_eq!(old[0].video_id, "old0");
+        for _ in 0..4 {
+            station.react(&old[0], Reaction::Skipped);
+        }
+        assert_eq!(station.leaning(&track_keys(&old[0])), 1.0);
+        // Disliked, its artist goes, as any.
+        station.react(&old[0], Reaction::Disliked);
+        assert!(station.leaning(&track_keys(&old[0])) < SHUT_OUT);
+    }
+
+    /// Another version of a song liked long ago is not new, from the pool or
+    /// a radio.
+    #[test]
+    fn versions_of_songs_liked_long_ago_are_not_new() {
+        let listening = Listening::default();
+        let mut likes = Likes::default();
+        likes.read(&[song("single", "X")]);
+        let version = |id: &str| Track {
+            title: "Single (Album Version)".into(),
+            ..song(id, "X")
+        };
+        let mut radar = radar(vec![
+            pick("a", "A", 5.0, "", "s"),
+            pick("v", "X", 9.0, "", "s"),
+        ]);
+        radar.pool[1].track = version("v");
+        let mut station = Station::new(&radar, &listening, &likes, NOW, 1);
+        let first = station.pick(&listening, 5);
+        assert_eq!(ids(&first), ["a"]);
+        assert_eq!(station.add_radio(&first[0], &[version("w")], &listening), 0);
+        // Nor of one played in this session: only one of the two.
+        let twice = |id: &str| Pick {
+            track: Track {
+                title: "Twice".into(),
+                ..song(id, "Y")
+            },
+            ..pick(id, "Y", 1.0, "", "s")
+        };
+        let radar = Radar {
+            pool: vec![twice("y1"), twice("y2")],
+            ..Radar::default()
+        };
+        let mut station = Station::new(&radar, &listening, &likes, NOW, 1);
+        assert_eq!(station.pick(&listening, 5).len(), 1);
+    }
+
+    /// The only find is by the artist just played: something else first.
+    #[test]
+    fn a_find_waits_for_its_artist_too() {
+        let mut listening = Listening::default();
+        for n in 0..3 {
+            let find = song(&format!("f{n}"), "X");
+            let at = NOW - 6 * 86_400;
+            listening.played_by_radar(&find, Kind::New, 200., 200., Ending::Finished, at);
+            listening.rated(&find, Rating::Like, at);
+        }
+        let mut station = Station::new(&new_songs(), &listening, &Likes::default(), NOW, 1);
+        let picks = station.pick(&listening, 20);
+        let places: Vec<usize> = (0..20)
+            .filter(|n| picks[*n].video_id.starts_with('f'))
+            .collect();
+        assert!(places.len() >= 2 && places.windows(2).all(|w| w[1] - w[0] > ARTIST_GAP));
+    }
+
+    #[test]
+    fn a_station_goes_on_from_where_it_was_left() {
+        let listening = Listening::default();
+        let radar = with_old(new_songs(), 10);
+        let mut station = Station::new(&radar, &listening, &Likes::default(), NOW, 1);
+        let queued = station.pick(&listening, 4);
+        let left = queued.iter().map(|t| {
+            let (kind, why) = station.why(&t.video_id).unwrap();
+            (t.clone(), kind, why.to_string())
+        });
+        let mut next = Station::new(&radar, &listening, &Likes::default(), NOW, 2);
+        next.take_up(left.collect());
+        assert_eq!(next.order, station.order);
+        assert_eq!(
+            next.why(&queued[1].video_id),
+            station.why(&queued[1].video_id)
+        );
+        let more = next.pick(&listening, 6);
+        assert!(
+            more.iter()
+                .all(|t| !ids(&queued).contains(&t.video_id.as_str()))
+        );
+    }
+
+    #[test]
+    fn songs_given_back_keep_their_kinds_shares() {
+        let listening = Listening::default();
+        let radar = with_old(new_songs(), 10);
+        let mut station = Station::new(&radar, &listening, &Likes::default(), NOW, 1);
+        let first = station.pick(&listening, 4);
+        station.give_back(&first[1..]);
+        assert_eq!(station.order.len(), 1);
+        assert!(station.why(&first[2].video_id).is_none() && !station.owns(&first[2].video_id));
+        assert_eq!(ids(&station.pick(&listening, 3)), ids(&first[1..]));
     }
 
     #[test]
@@ -677,7 +1071,7 @@ mod tests {
         let pool: Vec<Pick> = (0..10)
             .map(|n| pick(&format!("s{n}"), &format!("A{n}"), 10.0 - n as f64, "", "s"))
             .collect();
-        let mut station = Station::new(&radar(pool), &listening, NOW, 1);
+        let mut station = Station::new(&radar(pool), &listening, &Likes::default(), NOW, 1);
         let first = station.pick(&listening, 1);
         // Nothing liked or finished yet: nothing to ask.
         assert_eq!(station.wants_radio(&listening), None);

@@ -81,6 +81,8 @@ pub struct Stats {
     /// Plays heard to the end, and plays skipped in their first seconds.
     pub finished: u32,
     pub skips: u32,
+    /// How the new songs of Radar's station did.
+    pub radar: crate::comeback::Score,
     /// Songs liked, and disliked, in YTFast.
     pub likes: u32,
     pub dislikes: u32,
@@ -110,7 +112,13 @@ struct Tally {
 /// The listener's numbers over `period`, at `now` (seconds since 1970).
 pub fn stats(listening: &Listening, period: Period, now: u64) -> Stats {
     let mut tallies: HashMap<String, Tally> = HashMap::new();
-    let mut stats = Stats::default();
+    let since = period
+        .days()
+        .map_or(0, |days| now.saturating_sub(days * 86_400));
+    let mut stats = Stats {
+        radar: listening.score(since, now),
+        ..Stats::default()
+    };
     match period.days() {
         Some(days) => {
             let since = now.saturating_sub(days * 86_400);

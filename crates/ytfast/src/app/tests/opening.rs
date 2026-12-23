@@ -274,6 +274,31 @@ fn a_hidden_card_is_not_kept() {
     assert_eq!(kept, Some(home(&["d"])));
 }
 
+/// Radar's station left by one account does not go on for another.
+#[test]
+fn a_station_is_its_accounts_own() {
+    for (name, goes_on) in [("me", true), ("another", false)] {
+        let mut h = Harness::new();
+        h.app.auth = Auth::Working {
+            browser: Browser::Firefox,
+            progress: String::new(),
+        };
+        h.app.left_off = Some(LeftOff {
+            tracks: vec![song("left")],
+            radar: vec![("left".into(), RadarKind::New, "New for you".into())],
+            ..LeftOff::default()
+        });
+        h.app.open_as_last_seen(Seen {
+            account: account("me"),
+            home: home(&["a"]),
+            library: home(&["lists"]),
+        });
+        assert!(h.app.station_playing().is_some());
+        h.answer(signed_in(name));
+        assert_eq!(h.app.station_playing().is_some(), goes_on, "{name}");
+    }
+}
+
 /// A sign-in that takes long is said for as long as it does.
 #[test]
 fn a_slow_sign_in_is_said() {

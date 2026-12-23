@@ -1,15 +1,18 @@
-//! Radar's two files, in YtFast's own data folder, readable by this user
+//! Radar's three files, in YtFast's own data folder, readable by this user
 //! only: what the listener did (`listening.json`, kept on the computer and
-//! never sent anywhere) and the day's Radar (`radar.json`), so the page
-//! shows at once and YouTube is asked again only after a day. A file that
+//! never sent anywhere), Liked Music as last read (`likes.json`) and the
+//! day's Radar (`radar.json`), so the page shows at once and YouTube is
+//! asked again only after a day. A file that
 //! cannot be read (none yet, or damaged) starts empty. Not in the demo.
 
 use std::path::PathBuf;
 
+use ytfast_core::comeback::Likes;
 use ytfast_core::radar::{Listening, Radar};
 
 const LISTENING: &str = "listening.json";
 const RADAR: &str = "radar.json";
+const LIKES: &str = "likes.json";
 
 pub struct RadarFiles {
     folder: PathBuf,
@@ -29,6 +32,10 @@ impl RadarFiles {
 
     pub fn listening(&self) -> Listening {
         self.read(LISTENING).unwrap_or_default()
+    }
+
+    pub fn likes(&self) -> Likes {
+        self.read(LIKES).unwrap_or_default()
     }
 
     pub fn radar(&self) -> Option<Radar> {
@@ -54,6 +61,15 @@ impl RadarFiles {
             None => {
                 let _ = std::fs::remove_file(self.folder.join(RADAR));
             }
+        }
+    }
+
+    /// Liked Music, or, with none, its file gone (the account's own).
+    pub fn save_likes(&self, likes: &Likes) {
+        if likes.is_empty() {
+            let _ = std::fs::remove_file(self.folder.join(LIKES));
+        } else {
+            self.write(LIKES, likes);
         }
     }
 
@@ -100,6 +116,13 @@ mod tests {
         files.save_radar(Some(&radar));
         assert_eq!(files.listening(), listening);
         assert_eq!(files.radar(), Some(radar));
+        let mut likes = Likes::default();
+        assert!(files.likes().is_empty());
+        likes.read(std::slice::from_ref(&track));
+        files.save_likes(&likes);
+        assert_eq!(files.likes(), likes);
+        files.save_likes(&Likes::default());
+        assert!(files.likes().is_empty() && !folder.join(LIKES).exists());
         // A damaged file starts afresh.
         std::fs::write(folder.join(LISTENING), "{not json").unwrap();
         assert!(files.listening().is_empty());

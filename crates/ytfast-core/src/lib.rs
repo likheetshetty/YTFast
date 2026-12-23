@@ -14,9 +14,9 @@
 //! - [`musixmatch`]: lyrics timed word by word, people's translations, and
 //!   each song's genre ([`genre`] names its family).
 //! - [`translate`]: lyrics in another language and in Latin letters.
-//! - [`radar`], [`station`] and [`deezer`]: Radar, YTFast's own
-//!   recommendations, its station, and Deezer's listeners as a second
-//!   opinion; [`stats`], the listener's own numbers.
+//! - [`radar`], [`station`] and [`comeback`]: Radar, YTFast's own
+//!   recommendations, its station, and the songs that come back in it;
+//!   [`stats`], the listener's own numbers.
 //! - [`playreport`]: telling YouTube what was played (History, mixes).
 //! - [`direct`] and [`solver`]: finding a song's audio the website's way
 //!   (the fast way), with yt-dlp's challenge solver kept running in Deno.
@@ -32,8 +32,8 @@
 
 pub mod audio;
 pub mod auth;
+pub mod comeback;
 pub mod cookies;
-pub mod deezer;
 pub mod direct;
 pub mod eq;
 pub mod genre;
@@ -44,6 +44,7 @@ pub mod library;
 pub mod lrclib;
 pub mod lyrics;
 pub mod musixmatch;
+pub mod names;
 pub mod net;
 pub mod playreport;
 pub mod prepare;

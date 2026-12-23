@@ -117,11 +117,10 @@ page inside the app, visible or hidden.
     (`REST` in `musixmatch.rs`).
   - Radar is made at most once a day, and only when its page is opened:
     at most ten requests (History, Liked Music's first page, Home's first
-    shelves, four radios, three artists' pages), one at a time, 0.3 s
-    apart (`radar::gather`). Nothing of a song's audio is fetched for it.
-    Deezer is asked about the same three artists then: at most three
-    requests each (a search, kept by ID for the next day, their related
-    artists and their radio), 0.3 s apart.
+    shelves, My Supermix's first songs, three radios, three artists'
+    pages), one at a time, 0.3 s apart (`radar::gather`). Nothing of a
+    song's audio is fetched for it. The rest of Liked Music is noted only
+    as its page loads (`App::read_likes`), never asked for.
   - Radar's station asks YouTube for a song's radio only for a song
     liked in it (once per song), and when it runs low (under 30 songs
     left: the last song liked or heard to its end in it, at most once
@@ -231,15 +230,15 @@ picture stream (720p, `yt-dlp -f 136`, as YouTube serves it); run it with
 `--release`. Such a file is never committed.
 
 `a_real_start` (`backend.rs`) signs in with the owner's browser and loads
-Home, saying only how long it took: when `YTFAST_TEST_SIGN_IN` is set, on
-the owner's laptop and with their word each time. Five tests ask the real
+Home, saying only how long it took, when `YTFAST_TEST_SIGN_IN` is set;
+`a_real_radar` makes a Radar and says only numbers, when
+`YTFAST_TEST_RADAR` is: on the owner's laptop and with their word each
+time. Four tests ask the real
 services, and only when told to:
 `musixmatch_itself` when `YTFAST_TEST_MUSIXMATCH` names a folder for
 Musixmatch's session, `lrclib_itself`
 when `YTFAST_TEST_LRCLIB` is set, `google_translate_itself` when
-`YTFAST_TEST_TRANSLATE` is set, `deezer_itself` (YOASOBI's related
-artists and radio) when `YTFAST_TEST_DEEZER` is set, and
-`discord_itself` (the Discord app on the computer says hello and takes
+`YTFAST_TEST_TRANSLATE` is set, and `discord_itself` (the Discord app on the computer says hello and takes
 the status away: nothing shows) when `YTFAST_TEST_DISCORD` is set. None
 sends anything of the owner's.
 
@@ -323,10 +322,13 @@ crates/ytfast-core/   the engine (no user interface)
                       device, kept on the computer with dates and
                       genres; YouTube's radios and pages gathered; and
                       the choice
-  src/station.rs      Radar's station: one button, new songs chosen one
-                      at a time, steered by likes, dislikes and skips
+  src/station.rs      Radar's station: one button, new songs mixed with
+                      ones that come back, chosen one at a time, steered
+                      by likes, dislikes and skips
+  src/comeback.rs     the songs that come back in the station: its finds
+                      and old loves; and how its songs did
   src/genre.rs        a song's genre in plain words, from Musixmatch's
-  src/deezer.rs       Deezer's listeners, Radar's second opinion
+  src/names.rs        names compared between services and versions
   src/stats.rs        the listener's own numbers ("Your stats"), from
                       Radar's record
   src/helpers.rs      downloading yt-dlp and Deno, checked by SHA-256
@@ -367,8 +369,8 @@ crates/ytfast/        the app: an egui window on fastframe
   src/login.rs        "Start with the computer"
   src/opening.rs      what a start shows at once: the last run's Home,
                       playlists and covers
-  src/radar_files.rs  Radar's two files: what the listener did, and the
-                      day's Radar
+  src/radar_files.rs  Radar's three files: what the listener did, Liked
+                      Music as last read, and the day's Radar
   src/discord.rs      the song playing on the user's Discord profile,
                       through Discord's local connection
   src/update.rs       updates from the GitHub releases (fastframe-update)
@@ -458,17 +460,17 @@ Paolino), as `audio.rs` does.
 
 ## Current state
 
-- The newest release is 1.21.0 (24 December 2026), for Windows and the Mac.
+- The newest release is 1.22.0 (24 December 2026), for Windows and the Mac.
   What each version changed, and what was tested, is in
   [docs/history.md](docs/history.md), newest first.
-- Not yet tested: 1.19.0 to 1.21.0 with the owner's account (real covers, a
+- Not yet tested: 1.19.0 to 1.22.0 with the owner's account (real covers, a
   real music video, songs in the place of videos, playlists shared with
   other people) and on the Mac; a daily check that GitHub starts by itself
   and that is red, with its e-mail; a release without a CI run of its tag.
 - Known and not mended (from the review of 13 November 2026; look in the
   code first): uninstalling removes the whole
-  install folder. Radar: every song comes from YouTube's own radios (Deezer
-  only votes), its leanings end with each station, and nothing measures how
-  its picks do.
-- A question for the owner: whether Radar's station may play songs they know
-  between the new ones.
+  install folder. Radar: every new song comes from YouTube's own radios, and its
+  leanings end with each station.
+- Next for Radar (docs/plan.md, "Radar, the plan of December 2026"): step
+  two, a memory between days, "not now" and "Your finds"; step three, a
+  short taste test. The owner has seen the plan and asked for step one.

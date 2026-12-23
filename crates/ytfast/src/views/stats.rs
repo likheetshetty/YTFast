@@ -13,6 +13,21 @@ use crate::app::{Action, App};
 use crate::backend::Route;
 use crate::theme::{self, PALETTE};
 
+/// "Radar played 20 new songs: you finished 14 and kept 3." (Kept: liked,
+/// or played again since.) Its songs are counted for half a year.
+fn radar_words(score: ytfast_core::comeback::Score, period: Period) -> String {
+    let songs = if score.new == 1 { "song" } else { "songs" };
+    let when = if period == Period::All {
+        "In the last six months, Radar"
+    } else {
+        "Radar"
+    };
+    format!(
+        "{when} played {} new {songs}: you finished {} and kept {} (liked or played again).",
+        score.new, score.finished, score.kept
+    )
+}
+
 /// What the page is, under its title.
 pub const STATS_WORDS: &str = "From what you play in YTFast and on your other devices.";
 /// Under the chips, for all time.
@@ -90,6 +105,15 @@ fn contents(app: &App, ui: &mut egui::Ui) {
         theme::label(
             ui,
             &elsewhere_words(stats.elsewhere),
+            theme::regular(13.0),
+            PALETTE.secondary,
+        );
+    }
+    if stats.radar.new > 0 {
+        ui.add_space(10.0);
+        theme::label(
+            ui,
+            &radar_words(stats.radar, app.stats_period),
             theme::regular(13.0),
             PALETTE.secondary,
         );

@@ -300,19 +300,21 @@ much as it boosts, so it never distorts.
 **Radar** (in the menu on the left, under Library): new music chosen
 for you by YTFast, from what you play. Its top says which genres you
 play ("This week you played mostly J-Pop, Rock and Hip-Hop"). Its
-**Play** button starts Radar's station: new songs, one after another,
-mixed as your genres are, with a surprise now and then. Like a song, and
+**Play** button starts Radar's station: new songs, mixed as your genres
+are, songs you liked long ago and have not heard for months, and good
+songs you found in Radar before. A few words after each artist say why a
+song plays ("New: like Lemon", "One of your older likes"). Like a song, and
 more like it come next; dislike it, or skip it in its first seconds, and
 the station turns away from it (an artist you dislike does not come back
 that time). **Artists to try** mixes new artists from your genres; **New
 from your artists** has one new album or single from each artist you
 play. Radar changes every day. It learns from your phone and other
 devices too: each day it reads your YouTube history, your newest liked
-songs and Home's "Listen again" from your account. What you play,
+songs, Home's "Listen again" and My Supermix from your account. Opening
+your Liked Music now and then shows it your older likes, too. What you play,
 finish, skip, like and dislike stays on your computer. To learn genres,
 each new song's name
-goes to Musixmatch once; your favourite artists' names go to Deezer,
-whose listeners give a second opinion. Don't want an artist or a
+goes to Musixmatch once. Don't want an artist or a
 release? Its menu (the three dots) on Radar has **Not interested**.
 **Settings**, **Radar**, **Forget** starts it again.
 

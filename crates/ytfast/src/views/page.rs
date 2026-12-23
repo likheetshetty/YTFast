@@ -1046,12 +1046,11 @@ fn title(ui: &mut egui::Ui, text: &str) {
 /// What Radar is, under its title, until it can tell the listener's
 /// genres.
 pub const RADAR_WORDS: &str =
-    "New music chosen by YTFast from what you play. It changes every day.";
+    "New music and old favourites, chosen by YTFast from what you play. It changes every day.";
 /// What it says while it has nothing to suggest yet.
 pub const RADAR_EMPTY: &str = "Play a few songs you like, and Radar fills up with music like them.";
 /// What its button does, beside it.
-pub const RADAR_PLAY_WORDS: &str =
-    "Play new songs picked for you. Like, dislike or skip them, and the next ones change.";
+pub const RADAR_PLAY_WORDS: &str = "Play new songs picked for you, mixed with ones you loved long ago. Like, dislike or skip them, and the next ones change.";
 
 /// Radar's top: its title, as History's; a line telling the listener's
 /// genres ("This week you played mostly ...", in the page's words' size,

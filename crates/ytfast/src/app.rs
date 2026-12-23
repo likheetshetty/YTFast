@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 
 use fastframe_now_playing as now_playing;
 use serde::{Deserialize, Serialize};
+use ytfast_core::comeback::{Kind as RadarKind, Likes};
 use ytfast_core::library::Privacy;
 use ytfast_core::playreport::PlayReport;
 use ytfast_core::radar;
@@ -293,6 +294,8 @@ pub struct LeftOff {
     /// What Up next says it plays from, and where more songs come from.
     pub title: Option<String>,
     pub source: Option<String>,
+    /// When it was Radar's station: why each of its songs plays, by ID.
+    pub radar: Vec<(String, RadarKind, String)>,
 }
 
 /// The key the queue is saved under, beside the settings' "ytfast".
@@ -335,6 +338,13 @@ pub struct Playback {
     /// How it stops, as Radar notes it ([`App::note_play`]): set just
     /// before (its end, Next pressed); else it was stopped.
     pub ending: radar::Ending,
+    /// Why Radar's station plays it, when it does ([`App::play_radar`]).
+    pub radar: Option<RadarKind>,
+    /// This hearing of it was noted ([`App::note_play`]); and it goes on
+    /// from one noted (after a restart, or as its video): the same hearing,
+    /// for Radar.
+    pub noted: bool,
+    pub goes_on: bool,
 }
 
 /// The song after the one playing, made ready ahead and given to the
@@ -408,6 +418,9 @@ impl Default for Playback {
             length: 0.0,
             ahead: None,
             ending: radar::Ending::Stopped,
+            radar: None,
+            noted: false,
+            goes_on: false,
         }
     }
 }
@@ -955,6 +968,12 @@ pub struct App {
     /// Where Radar's files are kept (none in the demo and the tests), and
     /// whether `listening` changed since they were written, and when.
     radar_files: Option<crate::radar_files::RadarFiles>,
+    /// Liked Music as its page last loaded, for Radar's old songs; what of
+    /// it the loading under way brought so far; and whether it changed
+    /// since it was written.
+    liked_music: Likes,
+    liked_reading: Option<Vec<Track>>,
+    liked_changed: bool,
     listening_changed: bool,
     listening_written: Option<Instant>,
     /// What Radar's page says of the listener's genres ("This week you
@@ -1373,6 +1392,7 @@ impl App {
                 .and_then(|s| s.get::<Option<LeftOff>>(LEFT_OFF_KEY))
                 .flatten();
             if let Some(files) = crate::radar_files::RadarFiles::open() {
+                app.liked_music = files.likes();
                 app.listening = files.listening();
                 app.radar = files.radar();
                 app.radar_files = Some(files);
@@ -1613,8 +1633,18 @@ impl App {
         self.radar = None;
         self.radar_build += 1;
         self.radar_making = false;
+        // (What still loads for it is dropped as it comes.)
+        self.page_loads.clear();
+        self.pages_asked.clear();
+        self.liked_music = Likes::default();
+        self.liked_reading = None;
+        self.liked_changed = false;
+        // Its queue plays on, as any.
+        self.station = None;
+        self.station_wanted = None;
         if let Some(files) = &self.radar_files {
             files.save_radar(None);
+            files.save_likes(&self.liked_music);
         }
         self.likes.clear();
         self.saved.clear();
@@ -1915,6 +1945,9 @@ impl App {
             radar_making: false,
             radar_files: None,
             listening_changed: false,
+            liked_music: Likes::default(),
+            liked_reading: None,
+            liked_changed: false,
             listening_written: None,
             radar_line: None,
             stats_period: ytfast_core::stats::Period::default(),
@@ -2459,6 +2492,16 @@ impl App {
             at: at.max(0.0),
             title: self.queue.title.clone(),
             source: self.queue.source.clone(),
+            radar: self.station_playing().map_or_else(Vec::new, |run| {
+                entries[from..to]
+                    .iter()
+                    .filter_map(|entry| {
+                        let id = &entry.track.video_id;
+                        let (kind, why) = run.station.why(id)?;
+                        Some((id.clone(), kind, why.to_string()))
+                    })
+                    .collect()
+            }),
         })
     }
 
@@ -2474,6 +2517,14 @@ impl App {
             return;
         }
         let current = left.current.min(left.tracks.len() - 1);
+        let queued: Vec<(Track, RadarKind, String)> = left
+            .radar
+            .into_iter()
+            .filter_map(|(id, kind, why)| {
+                let track = left.tracks.iter().find(|t| t.video_id == id)?;
+                Some((track.clone(), kind, why))
+            })
+            .collect();
         let Some(entry) = self
             .queue
             .replace(left.tracks, current, left.source)
@@ -2482,6 +2533,14 @@ impl App {
             return;
         };
         self.queue.title = left.title;
+        // Radar's station goes on where it was.
+        if !queued.is_empty() {
+            let now = radar::now();
+            let made = self.radar.clone().unwrap_or_default();
+            let mut station = Station::new(&made, &self.listening, &self.liked_music, now, now);
+            station.take_up(queued);
+            self.run_station(station);
+        }
         let at = left.at.max(0.0);
         // A Mac's media keys reach only an app that has played since it
         // started: this one claims them for the song kept (nothing
@@ -2494,8 +2553,11 @@ impl App {
             state: PlayState::LeftOff,
             start_at: at,
             listening_from: at,
+            // (As much of it as is noted was heard before.)
+            goes_on: at > 2.0,
             ..Playback::default()
         };
+        self.playback.radar = self.radar_kind();
     }
 
     /// The cover texture for a picture address, when it has arrived.
@@ -2764,6 +2826,10 @@ impl App {
                     }
                     let loaded = match result {
                         Ok(mut page) => {
+                            if route == Route::Liked {
+                                self.liked_reading = Some(Vec::new());
+                                self.read_likes(page.tracks());
+                            }
                             // In the order chosen for it.
                             if let Some(order) = self.playlist_sort.get(&route) {
                                 order.apply(&mut page);
@@ -3109,6 +3175,9 @@ impl App {
                     if self.page_loads.get(&route) != Some(&load) {
                         continue;
                     }
+                    if route == Route::Liked {
+                        self.read_likes(tracks.clone());
+                    }
                     // A long list playing from its first songs gets the
                     // rest as they arrive: at its end, or, played in a
                     // random order (its Shuffle button, or shuffle on in
@@ -3218,11 +3287,11 @@ impl App {
         let Some(made) = made else {
             self.station_wanted = Some((self.queue.generation(), self.queue.lined_up()));
             self.make_radar();
-            self.notify("Radar is finding new songs for you\u{2026}");
+            self.notify("Radar is finding songs for you\u{2026}");
             return;
         };
         let now = radar::now();
-        let mut station = Station::new(made, &self.listening, now, now);
+        let mut station = Station::new(made, &self.listening, &self.liked_music, now, now);
         let first = station.pick(&self.listening, STATION_AHEAD + 1);
         if first.is_empty() {
             self.notify(RADAR_NOTHING_NEW);
@@ -3230,12 +3299,33 @@ impl App {
         }
         self.play_tracks(first, 0, None);
         self.queue.title = Some("Radar".into());
+        self.run_station(station);
+        self.playback.radar = self.radar_kind();
+    }
+
+    /// `station` fills the queue as it now is, until another takes its
+    /// place.
+    fn run_station(&mut self, station: Station) {
         self.stations += 1;
         self.station = Some(StationRun {
             station,
             generation: self.queue.generation(),
             number: self.stations,
         });
+    }
+
+    /// Why Radar's station plays the song playing, when it does.
+    fn radar_kind(&self) -> Option<RadarKind> {
+        let entry = self.playback.entry.as_ref()?;
+        let run = self.station_playing()?;
+        run.station.why(&entry.track.video_id).map(|(kind, _)| kind)
+    }
+
+    /// The line that says why Radar's station plays `track` ("One of your
+    /// older likes"), while its queue is the one playing.
+    pub fn radar_why(&self, track: &Track) -> Option<&str> {
+        let run = self.station_playing()?;
+        run.station.why(&track.video_id).map(|(_, words)| words)
     }
 
     /// The listener's numbers for "Your stats", over the period chosen:
@@ -3346,8 +3436,7 @@ impl App {
         let taken = self
             .queue
             .take_coming(|track| run.station.owns(&track.video_id));
-        let ids: Vec<String> = taken.into_iter().map(|t| t.video_id).collect();
-        run.station.give_back(&ids);
+        run.station.give_back(&taken);
         let picks = run.station.pick(&self.listening, STATION_AHEAD);
         self.queue.append(picks);
         self.queue_grew();
@@ -3374,6 +3463,19 @@ impl App {
         };
         if run.station.add_radio(&seed, &tracks, &self.listening) > 0 {
             self.choose_again();
+        }
+    }
+
+    /// More of Liked Music arrived for its page: noted for Radar, whose old
+    /// songs come from it too. Only as YouTube orders it (newest first).
+    fn read_likes(&mut self, more: Vec<Track>) {
+        if self.demo || self.order_of(&Route::Liked).is_some() {
+            return;
+        }
+        // (`None`: let go of since the loading began.)
+        if let Some(reading) = &mut self.liked_reading {
+            reading.extend(more);
+            self.liked_changed |= self.liked_music.read(reading);
         }
     }
 
@@ -3683,6 +3785,7 @@ impl App {
             version: Some(ahead.version),
             ..Playback::default()
         };
+        self.playback.radar = self.radar_kind();
         self.began(current, ahead.ready, false);
     }
 
@@ -4039,6 +4142,17 @@ impl App {
     /// place (Settings, "Songs instead of music videos").
     fn start_from(&mut self, entry: Entry, from: f64) {
         self.finish_report();
+        // (A queue's last song begun again is another hearing.)
+        let goes_on = (self.playback.noted || self.playback.goes_on)
+            && !matches!(
+                self.playback.state,
+                PlayState::Idle | PlayState::WaitingForMore
+            )
+            && self
+                .playback
+                .entry
+                .as_ref()
+                .is_some_and(|e| e.id == entry.id);
         self.audio.send(Command::Stop);
         let (entry, from) = self.in_its_songs_place(entry, from);
         let version = self.version_of(&entry.track);
@@ -4061,8 +4175,10 @@ impl App {
             version,
             start_at: from,
             listening_from: from,
+            goes_on,
             ..Playback::default()
         };
+        self.playback.radar = self.radar_kind();
     }
 
     /// The video `track` shows in the video mode: itself for a video, else
@@ -4435,9 +4551,16 @@ impl App {
             .map(|(from, to)| (to - from).max(0.0))
             .sum();
         let track = entry.track.clone();
-        let outcome =
-            self.listening
-                .played(&track, heard, self.playback.length, ending, radar::now());
+        let (length, now) = (self.playback.length, radar::now());
+        let listening = &mut self.listening;
+        let outcome = match self.playback.radar {
+            _ if self.playback.goes_on && listening.met().contains_key(&track.video_id) => {
+                listening.played_on(&track, heard, length, ending, now)
+            }
+            Some(kind) => listening.played_by_radar(&track, kind, heard, length, ending, now),
+            None => listening.played(&track, heard, length, ending, now),
+        };
+        self.playback.noted |= outcome.is_some();
         self.listening_changed = true;
         if outcome == Some(radar::Outcome::Finished) || heard >= GENRE_AFTER {
             self.want_genre(&track);
@@ -4455,13 +4578,19 @@ impl App {
         let recent = self
             .listening_written
             .is_some_and(|at| at.elapsed() < HEADLESS_SAVE);
-        if !self.listening_changed || (recent && !now) {
+        if !(self.listening_changed || self.liked_changed) || (recent && !now) {
             return;
         }
         if let Some(files) = &self.radar_files {
-            files.save_listening(&self.listening);
+            if self.listening_changed {
+                files.save_listening(&self.listening);
+            }
+            if self.liked_changed {
+                files.save_likes(&self.liked_music);
+            }
         }
         self.listening_changed = false;
+        self.liked_changed = false;
         self.listening_written = Some(Instant::now());
     }
 
@@ -4511,6 +4640,8 @@ impl App {
     /// Plays the current song again from the start, as a new play.
     fn play_again(&mut self) {
         self.finish_report();
+        self.playback.noted = false;
+        self.playback.goes_on = false;
         self.playback.listened.clear();
         self.playback.listening_from = 0.0;
         if let Some(info) = &self.playback.info {
@@ -5204,15 +5335,9 @@ impl App {
         }
         self.radar_making = true;
         self.radar_build += 1;
-        let deezer_ids = self
-            .radar
-            .as_ref()
-            .map(|r| r.deezer_ids.clone())
-            .unwrap_or_default();
         self.backend.send(Request::Radar {
             build: self.radar_build,
             listening: Box::new(self.listening.clone()),
-            deezer_ids,
         });
     }
 
@@ -5231,6 +5356,10 @@ impl App {
                 let account = std::mem::take(&mut made.account);
                 self.listening.take_account(&account, radar::now());
                 self.listening_changed = true;
+                self.liked_changed |= self.liked_music.read_newest(&account.liked);
+                if let Some(before) = &self.radar {
+                    made.keep_old_of(before);
+                }
                 if let Some(files) = &self.radar_files {
                     files.save_radar(Some(&made));
                 }
@@ -5537,6 +5666,9 @@ impl App {
             Action::ForgetListening => {
                 self.listening.forget();
                 self.listening_changed = true;
+                self.liked_music = Likes::default();
+                self.liked_reading = None;
+                self.liked_changed = true;
                 self.radar = None;
                 if let Some(files) = &self.radar_files {
                     files.save_radar(None);
@@ -5655,6 +5787,7 @@ impl App {
                 let track = self.track_named(&video_id);
                 self.listening.rated(&track, rating, radar::now());
                 self.listening_changed = true;
+                self.liked_changed |= self.liked_music.rated(&track, rating);
                 // A song of Radar's station: what comes next changes.
                 match like {
                     LikeState::Liked => self.steer_station(&track, Reaction::Liked),
@@ -7381,6 +7514,7 @@ mod tests {
 
     mod opening;
     mod sharing;
+    mod station;
 
     struct Harness {
         app: App,
@@ -9744,7 +9878,7 @@ mod tests {
         ]));
         h.act(Action::PlayRadar);
         assert_eq!(h.entry().1, "n1");
-        // The best first; the fourth a surprise from further down.
+        // The best first.
         let first = coming(&h);
         assert_eq!(first[..2], ["n2", "n3"]);
         assert_eq!(first.len(), 3);
@@ -11438,6 +11572,7 @@ mod tests {
                 at: 100.0,
                 title: None,
                 source: Some("PL1".into()),
+                radar: Vec::new(),
             });
             h.app.pick_up();
             assert!(h.requests().is_empty(), "nothing until Play");

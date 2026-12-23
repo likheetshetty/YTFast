@@ -4,6 +4,35 @@ Newest first: what changed, at whose word, what was tested and where. No
 chat loads this file: search it when you need to know why something is as
 it is. Put a new entry at the top, in a few sentences.
 
+1.22.0 (24 December 2026), at the owner's word: "help people discover new
+songs, re listen to really old songs they haven't listened to in a while",
+after research they asked for (docs/plan.md, "Radar, the plan of December
+2026"); they chose step one.
+
+- **Radar mixes new songs with ones that come back**: of 20, about 12 new
+  (2 of them bolder), 3 good finds of Radar's own and 5 old loves, a sure
+  favourite first (`comeback.rs`, `station.rs`). A song liked in Radar
+  returns after 5, 16 and 40 days: until now it never played there again.
+  Old loves come from My Supermix, the older part of Liked Music and the
+  record, none heard for about five months.
+- **Each song says why it plays**, after its artist, where the album stood.
+- **An early skip of a song they know is "not now"**: nothing leans away.
+- **What Radar plays is counted**: a line in Your stats.
+- **Radar goes on after a restart**; until now a YouTube radio followed.
+- **Deezer is gone**: its new terms want an approval YTFast does not have,
+  and its access without a key may end in January 2027.
+
+Tested on the owner's Windows laptop: formatting, Clippy, all tests (684,
+the new ones on every rule above), a listener made up for 70 days (half new
+songs; nothing back within 5 days), the demo in four looks, and with the
+owner's leave two runs on their account that said only numbers: My
+Supermix held none of History's songs, and most of its songs were liked; a
+real Radar was made in 8 s, and sessions of 20 songs had old loves in their
+places and 17 or 18 artists.
+Two reviews by others who had not made it found 17 faults, all mended, the
+worst that a like during a song's first play was not noted for it. Not
+tested: weeks of real use, the numbers of the mix (guesses), and the Mac.
+
 1.21.0 (24 December 2026), at the owner's word ("Faster opening").
 
 - **A start shows the app at once**: Home, the menu's playlists, the

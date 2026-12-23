@@ -634,6 +634,22 @@ impl Session {
         Ok(read::radio_songs(&reply))
     }
 
+    /// The first songs of the account's My Supermix (about fifty, others
+    /// from day to day): YouTube Music puts songs in it that the listener
+    /// played often and has not for months. One request, songs only. The mix
+    /// is each account's own under the same ID (read on the owner's account,
+    /// 24 December 2026: most of its songs liked, none in History).
+    pub async fn supermix_songs(&self) -> Result<Vec<Track>, ApiError> {
+        const SUPERMIX: &str = "RDTMAK5uy_kset8DisdE7LSD4TNjEVvrKRTmG7a56sY";
+        let body = json!({
+            "enablePersistentPlaylistPanel": true,
+            "isAudioOnly": true,
+            "tunerSettingValue": "AUTOMIX_SETTING_NORMAL",
+            "playlistId": SUPERMIX,
+        });
+        Ok(read::radio_songs(&self.call("next", body).await?))
+    }
+
     /// The songs of a playlist or album to play, by its playlist ID
     /// (`OLAK5uy_...`, `PL...`, `RDCLAK...`). YouTube sends a long one in
     /// batches; up to `MAX_QUEUE_BATCHES` more are asked for, as

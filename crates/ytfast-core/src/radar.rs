@@ -2,43 +2,44 @@
 //! its station ([`crate::station`]).
 //!
 //! YouTube finds the songs: a song's radio (what its Up next plays), the
-//! artists an artist's page calls similar ("Fans might also like"), and an
-//! artist's new albums and singles. Deezer's listeners give a second
-//! opinion ([`crate::deezer`]). YTFast chooses among them by what the
+//! artists an artist's page calls similar ("Fans might also like"), an
+//! artist's new albums and singles, and My Supermix, where songs loved long
+//! ago stand ([`crate::comeback`]). YTFast chooses among them by what the
 //! listener does, on every device: what YouTube's account says of it
 //! (History, Liked Music and Home's "Listen again", [`AccountPlays`]: the
 //! listener's phone too) and what YTFast notes itself, on the computer
-//! only ([`Listening`]): a song
-//! finished, played again or liked counts for it and its artist; one
-//! skipped in its first seconds, or disliked, counts against. Each song's
-//! genre (Musixmatch's, [`crate::genre`]) says which genres the listener
-//! plays, this week and this month ([`Listening::tastes`]), and Radar
-//! mixes what it suggests in the same proportions, eased so that a
-//! smaller genre keeps some room ([`eased`]). Only songs and artists new
-//! to the listener are suggested, never anything marked "Not interested";
-//! and a song that the radios of several favourites (or Deezer's too)
+//! only ([`Listening`]): a song finished, played again or liked counts for
+//! it and its artist; one skipped in its first seconds, or disliked, counts
+//! against. Each song's genre (Musixmatch's, [`crate::genre`]) says which
+//! genres the listener plays, this week and this month
+//! ([`Listening::tastes`]), and Radar mixes what it suggests in the same
+//! proportions, eased so that a smaller genre keeps some room ([`eased`]).
+//! Its new songs and artists are new to the listener, never anything marked
+//! "Not interested"; and a song that the radios of several favourites
 //! suggest ranks above one that only one suggests.
 //!
 //! [`gather`] asks YouTube (at most ten requests, one at a time, once a
 //! day: as a listener opening a few radios and artists); [`rank`] chooses,
-//! on the computer: the station's pool of new songs, "Artists to try" and
-//! "New from your artists"; [`Radar::page`] lays the rows out as Home's.
+//! on the computer: the station's pool of new songs, its old ones, "Artists
+//! to try" and "New from your artists"; [`Radar::page`] lays the rows out
+//! as Home's.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-use crate::deezer::{self, Opinion};
+use crate::comeback::{Met, Picked};
 use crate::innertube::{ApiError, Session};
+use crate::names;
 use crate::read::{
     Card, CardLook, Item, Page, PageKind, Rating, Section, Shape, Target, Thumb, Track, TrackKind,
 };
 
 /// Songs whose radios are asked for.
-const SEEDS: usize = 4;
-/// Artists whose pages are asked for: with History, Liked Music, Home and
-/// the radios, ten requests at most.
+const SEEDS: usize = 3;
+/// Artists whose pages are asked for: with History, Liked Music, Home, My
+/// Supermix and the radios, ten requests at most.
 const ARTISTS: usize = 3;
 /// Seeds and artists are drawn from this many of the best, so that Radar
 /// changes from day to day.
@@ -91,7 +92,7 @@ const KNOWN_ENOUGH: usize = 6;
 /// Genres the page names, and the mixes follow, at most.
 const TOP_GENRES: usize = 4;
 /// What [`Radar`] is made by: one made by an older YTFast is made again.
-pub const RADAR_VERSION: u32 = 5;
+pub const RADAR_VERSION: u32 = 6;
 /// Songs of one artist disliked or marked Not interested that leave the
 /// artist out too.
 const ARTIST_AFTER: usize = 3;
@@ -145,13 +146,21 @@ pub struct Heard {
     /// When YouTube's Home last listed it under "Listen again" (a song the
     /// listener plays often, on any device).
     pub often: Option<u64>,
+    /// Its picture, length and kind, to play it again ([`Heard::track`]):
+    /// noted since 1.22.0, as it is next played or read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub thumb: Option<Thumb>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub length: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kind: Option<TrackKind>,
 }
 
 impl Heard {
     /// How much the listener seems to like the song now: finished plays,
     /// other plays a little, a like a lot, early skips against; fading by
     /// half in [`HALF_LIFE_DAYS`]. Nothing for a song disliked.
-    fn weight(&self, now: u64) -> f64 {
+    pub(crate) fn weight(&self, now: u64) -> f64 {
         if self.rating == Some(Rating::Dislike) {
             return 0.0;
         }
@@ -173,6 +182,36 @@ impl Heard {
             0.5f64.powf(days / HALF_LIFE_DAYS)
         };
         base.max(0.0) * fade(self.last) + self.often.map_or(0.0, |at| OFTEN * fade(at))
+    }
+
+    /// The song, to play it again.
+    pub(crate) fn track(&self, id: &str) -> Track {
+        Track {
+            video_id: id.to_string(),
+            title: self.title.clone(),
+            artists: self.artists.clone(),
+            artist_id: self.artist_id.clone(),
+            album_id: self.album_id.clone(),
+            thumbnail: self.thumb.clone(),
+            duration_seconds: self.length,
+            kind: self.kind.clone().unwrap_or_default(),
+            playable: true,
+            like: self.rating,
+            ..Track::default()
+        }
+    }
+
+    /// Notes what `track`'s row says beyond its names.
+    fn looks_like(&mut self, track: &Track) {
+        if track.thumbnail.is_some() {
+            self.thumb.clone_from(&track.thumbnail);
+        }
+        if track.duration_seconds.is_some() {
+            self.length = track.duration_seconds;
+        }
+        if track.kind != TrackKind::Unknown {
+            self.kind = Some(track.kind.clone());
+        }
     }
 }
 
@@ -370,6 +409,10 @@ pub struct Listening {
     /// When YouTube's Liked Music was last read
     /// ([`Listening::take_account`]): a like found there since is new.
     likes_read: Option<u64>,
+    /// The songs Radar's station played, for their next time, and what
+    /// became of each of its picks ([`crate::comeback`]).
+    pub(crate) met: BTreeMap<String, Met>,
+    pub(crate) picks: Vec<Picked>,
 }
 
 /// The keys an artist is known by: its page (`id:UC...`), and its name
@@ -416,7 +459,11 @@ impl Listening {
         if !skipped && !finished && heard < BRIEF {
             return None;
         }
+        // Liked (or disliked) as it played for the first time, before there
+        // was anything here to say it of.
+        let rating = self.rated_lately(&track.video_id);
         let song = self.songs.entry(track.video_id.clone()).or_default();
+        song.rating = song.rating.or(rating);
         if !track.title.is_empty() {
             song.title.clone_from(&track.title);
         }
@@ -429,7 +476,11 @@ impl Listening {
         if track.album_id.is_some() {
             song.album_id.clone_from(&track.album_id);
         }
+        song.looks_like(track);
         song.plays += 1;
+        if let Some(met) = self.met.get_mut(&track.video_id) {
+            met.own += 1;
+        }
         let outcome = if finished {
             song.finished += 1;
             Outcome::Finished
@@ -545,6 +596,11 @@ impl Listening {
                 song.plays += 1;
                 song.elsewhere += 1;
                 song.last = song.last.max(at);
+                if let Some(met) = self.met.get_mut(&track.video_id)
+                    && at > met.first
+                {
+                    met.own += 1;
+                }
                 self.log.push(Play {
                     at,
                     id: track.video_id.clone(),
@@ -592,6 +648,7 @@ impl Listening {
         if song.album_id.is_none() {
             song.album_id.clone_from(&track.album_id);
         }
+        song.looks_like(track);
         song
     }
 
@@ -666,11 +723,19 @@ impl Listening {
             && self.unwanted_releases.is_empty()
             && self.log.is_empty()
             && self.ratings.is_empty()
+            && self.picks.is_empty()
     }
 
     /// The plays of the last [`LOG_DAYS`] days, oldest first.
     pub fn log(&self) -> &[Play] {
         &self.log
+    }
+
+    /// What the account last thought of a song, of the likes and dislikes
+    /// kept with their dates.
+    pub(crate) fn rated_lately(&self, video_id: &str) -> Option<Rating> {
+        let rated = self.ratings.iter().rfind(|rated| rated.id == video_id)?;
+        Some(rated.rating)
     }
 
     /// The likes and dislikes chosen in YTFast in the last [`LOG_DAYS`]
@@ -863,12 +928,12 @@ impl Listening {
     }
 
     /// Every song the record holds, by its name and first artist
-    /// ([`deezer::song_key`]): another version of one is no new song.
+    /// ([`names::song_key`]): another version of one is no new song.
     pub fn song_keys(&self) -> HashSet<String> {
         self.songs
             .values()
             .filter(|song| !song.title.is_empty())
-            .map(|song| deezer::song_key(&song.title, &song.artists))
+            .map(|song| names::song_key(&song.title, &song.artists))
             .collect()
     }
 
@@ -1266,15 +1331,14 @@ pub struct Found {
     pub radios: Vec<(Seed, Vec<Track>)>,
     /// The artists whose pages were asked for, each with its page.
     pub artists: Vec<(ArtistSeed, Page)>,
-    /// What Deezer's listeners say about those artists (nothing when it
-    /// did not answer).
-    pub opinion: Opinion,
+    /// My Supermix's first songs: some the listener played often, long ago.
+    pub supermix: Vec<Track>,
 }
 
 /// Asks YouTube for what Radar chooses from: the account's History, Liked
 /// Music and Home (what the listener plays on every device, taken into
-/// `listening` first, [`Listening::take_account`]), then the radios of a
-/// few favourite songs and the pages of a few favourite artists. At most
+/// `listening` first, [`Listening::take_account`]), My Supermix, then the
+/// radios of a few favourite songs and the pages of a few favourite artists. At most
 /// ten requests, one at a time. A part that does not load is left out;
 /// only when nothing does is it an error.
 pub async fn gather(
@@ -1307,6 +1371,13 @@ pub async fn gather(
             .home()
             .await
             .map(|page| found.account.often = AccountPlays::often_of(&page)),
+    );
+    tokio::time::sleep(PAUSE).await;
+    note(
+        session
+            .supermix_songs()
+            .await
+            .map(|songs| found.supermix = songs),
     );
     // What the listener plays on every device, before choosing from it.
     listening.take_account(&found.account, now);
@@ -1364,8 +1435,10 @@ pub struct Pick {
     /// The genre it is played for: that of the favourite whose radio
     /// suggested it most.
     pub genre: Option<String>,
-    /// The songs whose radios suggested it (their video IDs).
+    /// The songs whose radios suggested it (their video IDs), and the name
+    /// of the one that did most.
     pub seeds: Vec<String>,
+    pub like: String,
 }
 
 /// An album or single in "New from your artists".
@@ -1401,15 +1474,15 @@ pub struct Radar {
     /// The songs the listener knew from YouTube (History, Liked Music)
     /// when it was made: the station leaves them out of new radios too.
     pub known: Vec<String>,
+    /// My Supermix's songs that were neither played nor liked lately: those
+    /// the listener liked come back ([`crate::comeback`]).
+    pub old: Vec<Track>,
     /// "Artists to try", mixed by the genres the listener plays.
     pub artists: Vec<ArtistPick>,
     /// The artists they are like (for its line).
     pub like: Vec<String>,
     /// "New from your artists", newest first.
     pub releases: Vec<ReleasePick>,
-    /// Deezer's IDs of favourite artists (by [`deezer::name_key`]), kept
-    /// for the next Radar.
-    pub deezer_ids: BTreeMap<String, u64>,
     /// What the account said of the listener's playing on every device
     /// when it was made, for the window's own record (not kept).
     #[serde(skip)]
@@ -1436,7 +1509,7 @@ impl Known {
         for track in found.history.iter().chain(&found.liked) {
             songs.insert(track.video_id.clone());
             if !track.title.is_empty() {
-                names.insert(deezer::song_key(&track.title, &track.artists));
+                names.insert(names::song_key(&track.title, &track.artists));
             }
             artists.extend(track_keys(track));
         }
@@ -1471,16 +1544,13 @@ pub(crate) fn knows_song(
     ids(&track.video_id)
         || track.video().is_some_and(&ids)
         || (!track.title.is_empty()
-            && names.contains(&deezer::song_key(&track.title, &track.artists)))
+            && names.contains(&names::song_key(&track.title, &track.artists)))
 }
 
-/// How much more a song counts when Deezer's listeners agree: the song
-/// in a favourite's Deezer radio, its artist related to one.
-const DEEZER_SONG: f64 = 1.6;
-const DEEZER_ARTIST: f64 = 1.25;
+/// The most old songs kept from one Radar to the next.
+const OLD_KEPT: usize = 200;
 
-/// Chooses what Radar suggests from what YouTube (and Deezer) said
-/// ([`gather`]), at `now` (seconds since 1970).
+/// Chooses what Radar suggests from what YouTube said ([`gather`]), at `now` (seconds since 1970).
 pub fn rank(listening: &Listening, found: &Found, now: u64) -> Radar {
     let known = Known::of(listening, found);
     let tastes = listening.tastes(now);
@@ -1496,24 +1566,31 @@ pub fn rank(listening: &Listening, found: &Found, now: u64) -> Radar {
         .collect();
     known_songs.sort();
     known_songs.dedup();
+    let old = found
+        .supermix
+        .iter()
+        .filter(|t| t.kind == TrackKind::Song)
+        .filter(|t| known_songs.binary_search(&t.video_id).is_err())
+        .cloned()
+        .collect();
     Radar {
         made: now,
         version: RADAR_VERSION,
         pool,
         known: known_songs,
+        old,
         artists,
         like,
         releases,
-        deezer_ids: found.opinion.ids.clone(),
         account: found.account.clone(),
     }
 }
 
 /// The station's pool: the songs the seeds' radios suggest (songs only:
 /// no music videos or fans' uploads), new to the listener, each scored by
-/// its seed's weight and how near the radio's start it stands; a song several radios suggest gains half again for
-/// each more, and more again when Deezer's listeners agree. Each is
-/// played for the genre of the seed that suggested it most.
+/// its seed's weight and how near the radio's start it stands; a song
+/// several radios suggest gains half again for each more. Each is played
+/// for the genre of the seed that suggested it most.
 fn new_songs(listening: &Listening, found: &Found, known: &Known) -> Vec<Pick> {
     struct Candidate {
         track: Track,
@@ -1554,13 +1631,6 @@ fn new_songs(listening: &Listening, found: &Found, known: &Known) -> Vec<Pick> {
         .into_values()
         .map(|mut c| {
             c.score *= 1.0 + 0.5 * (c.seeds.len() as f64 - 1.0);
-            let (artist, song) = found.opinion.agrees(&c.track.title, &c.track.artists);
-            if song {
-                c.score *= DEEZER_SONG;
-            }
-            if artist {
-                c.score *= DEEZER_ARTIST;
-            }
             c
         })
         .collect();
@@ -1579,6 +1649,7 @@ fn new_songs(listening: &Listening, found: &Found, known: &Known) -> Vec<Pick> {
                 .map(|(i, _)| *i);
             Pick {
                 genre: most.and_then(|i| found.radios[i].0.genre.clone()),
+                like: most.map_or_else(String::new, |i| found.radios[i].0.title.clone()),
                 seeds: c
                     .seeds
                     .iter()
@@ -1661,8 +1732,7 @@ fn similar_artists(page: &Page) -> Vec<&Card> {
 /// "Artists to try": artists the favourite artists' pages call similar,
 /// new to the listener, scored by the favourite's weight and how early its
 /// page lists them; one several pages list gains half again for each
-/// more, and half again for each favourite Deezer's listeners relate it
-/// to. One row, mixed as the listener's genres are ([`eased`], [`split`]):
+/// more. One row, mixed as the listener's genres are ([`eased`], [`split`]):
 /// each artist counts for the genre of the favourite it is most like.
 fn artists_to_try(
     listening: &Listening,
@@ -1713,7 +1783,6 @@ fn artists_to_try(
         .into_values()
         .map(|mut c| {
             c.score *= 1.0 + 0.5 * (c.from.len() as f64 - 1.0);
-            c.score *= 1.0 + 0.5 * f64::from(found.opinion.names(&c.pick.name));
             let most = c
                 .from
                 .iter()
@@ -1873,7 +1942,7 @@ fn new_releases(listening: &Listening, found: &Found, now: u64) -> Vec<ReleasePi
             .then_with(|| a.id.cmp(&b.id))
     });
     let mut titles: HashSet<String> = HashSet::new();
-    ranked.retain(|(_, pick)| titles.insert(deezer::song_key(&pick.title, &pick.artist)));
+    ranked.retain(|(_, pick)| titles.insert(names::song_key(&pick.title, &pick.artist)));
     few_per_artist(ranked, CARDS_KEPT, RELEASES_PER_ARTIST, |(_, pick)| {
         artist_keys(None, &pick.artist)
     })
@@ -1907,6 +1976,12 @@ fn year_in(subtitle: &str) -> Option<i32> {
 
 /// The year (by the calendar, UTC) of a moment in seconds since 1970.
 pub fn year_of(seconds: u64) -> i32 {
+    year_and_month(seconds).0
+}
+
+/// The year and the month (1 to 12, by the calendar, UTC) of a moment in
+/// seconds since 1970.
+pub(crate) fn year_and_month(seconds: u64) -> (i32, u32) {
     // Howard Hinnant's days-to-civil.
     let days = (seconds / 86_400) as i64 + 719_468;
     let era = days.div_euclid(146_097);
@@ -1916,7 +1991,13 @@ pub fn year_of(seconds: u64) -> i32 {
     let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
     let month_index = (5 * day_of_year + 2) / 153;
     let year = year_of_era + era * 400;
-    (if month_index >= 10 { year + 1 } else { year }) as i32
+    let month = if month_index >= 10 {
+        month_index - 9
+    } else {
+        month_index + 3
+    };
+    let year = if month_index >= 10 { year + 1 } else { year };
+    (year as i32, month as u32)
 }
 
 /// "A", "A and B", "A, B and C".
@@ -2035,6 +2116,19 @@ impl Radar {
             header: None,
             sections,
             sort: None,
+        }
+    }
+
+    /// Takes over the old songs of the Radar `before` it that it does not
+    /// have: My Supermix shows others from day to day.
+    pub fn keep_old_of(&mut self, before: &Self) {
+        for track in &before.old {
+            if self.old.len() >= OLD_KEPT {
+                break;
+            }
+            if !self.old.iter().any(|t| t.video_id == track.video_id) {
+                self.old.push(track.clone());
+            }
         }
     }
 
@@ -2225,7 +2319,7 @@ mod tests {
             "{ids:?}"
         );
         assert!(
-            ids.contains("b1") && ids.contains("h2") && ids.contains("h3"),
+            ids.contains("b1") && ids.contains("h2") && !ids.contains("h3"),
             "{ids:?}"
         );
         assert!(!ids.contains("h1"), "A has a seed already");
@@ -2351,31 +2445,6 @@ mod tests {
         assert_eq!(radar.known, ["history"]);
         assert_eq!(radar.version, RADAR_VERSION);
         assert_eq!(radar.songs_left(&listening), ids.len());
-    }
-
-    #[test]
-    fn deezers_listeners_agreeing_count() {
-        let listening = Listening::default();
-        let radio = vec![song("plain", "P"), song("artist", "Q"), song("both", "R")];
-        let opinion = Opinion {
-            artists: HashMap::from([(deezer::name_key("Q"), 1), (deezer::name_key("R"), 1)]),
-            songs: HashSet::from([deezer::song_key("BOTH", "R")]),
-            ids: BTreeMap::from([("s".to_string(), 7)]),
-        };
-        let found = Found {
-            radios: vec![(seed("s", "S", 1.0), radio)],
-            opinion,
-            ..Found::default()
-        };
-        let radar = rank(&listening, &found, NOW);
-        let ids: Vec<&str> = radar
-            .pool
-            .iter()
-            .map(|p| p.track.video_id.as_str())
-            .collect();
-        // Later in YouTube's radio, but Deezer's listeners agree.
-        assert_eq!(ids, ["both", "artist", "plain"]);
-        assert_eq!(radar.deezer_ids.get("s"), Some(&7));
     }
 
     #[test]
@@ -2814,8 +2883,8 @@ mod tests {
 
     #[test]
     fn seeds_and_artists_follow_the_genres() {
-        // Mostly J-Pop, some Rock (eased: 61% and 39%): of four seeds, two
-        // of each, the larger remainder rounded up.
+        // Mostly J-Pop, some Rock (eased: 61% and 39%): of three seeds, two
+        // and one.
         let listening = listener(&[("J-Pop", 10), ("Rock", 4)]);
         let seeds = listening.seeds(&[], &[], NOW);
         let genre_count = |genre: &str| {
@@ -2824,7 +2893,7 @@ mod tests {
                 .filter(|s| s.genre.as_deref() == Some(genre))
                 .count()
         };
-        assert_eq!((genre_count("J-Pop"), genre_count("Rock")), (2, 2));
+        assert_eq!((genre_count("J-Pop"), genre_count("Rock")), (2, 1));
         let artists = listening.top_artists(&[], &[], NOW);
         let rock = artists
             .iter()

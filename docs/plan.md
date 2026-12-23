@@ -118,10 +118,10 @@ also like", similar artists, new releases); YTFast chooses among them by
 what the user does:
 
 - A song finished, repeated or liked counts for it; one skipped in its
-  first seconds, or disliked, counts against it. Kept in a small file
-  on the computer only (under 1 MB, at most a few thousand songs), never
-  sent anywhere; a button in Settings forgets it.
-- Only songs new to the user; at most two of one artist in a row of the
+  first seconds, or disliked, counts against it. Kept in small files on
+  the computer only (some MB, at most a few thousand songs), never sent
+  anywhere; a button in Settings forgets it.
+- Its rows hold only what is new to the user; at most two of one artist in a row of the
   page; never a song skipped early or disliked, nor, after a few
   dislikes, its artist; official songs before fans' uploads and covers.
 - A song suggested by the radios of several favourites ranks above one
@@ -144,7 +144,7 @@ date and each song's genre (Musixmatch's); the page says "This week you
 played mostly ..." and has one Play button; "New to you" became the
 station's pool; "Artists to try" is one row mixed by genre; "New from
 your artists" has one release per artist (the owner had found
-duplicates). Deezer's listeners give a second opinion, with no key (the
+duplicates). Deezer's listeners gave a second opinion until 1.21.0, with no key (the
 owner wanted only sources that need nothing from them: no API keys, no
 accounts; Last.fm and ListenBrainz's radios need one, Spotify's are
 closed). How the station chooses is in `.claude/rules/radar.md`.
@@ -161,9 +161,42 @@ song finished in YTFast, and skips stay YTFast's own. YouTube's Replay
 Mix would say more, but it comes only in Home's fourth batch of shelves,
 three requests more each day; left out for now.
 
-**Later:** an endless Radar station (new songs, a familiar one now and
-then), Deep cuts (album songs the user has not heard from artists they
-play), Rediscover (songs once finished often, not played for months).
+**Later:** Deep cuts (album songs the user has not heard from artists they
+play).
+
+### Radar, the plan of December 2026
+
+The owner asked for research into what makes discovering songs, and
+meeting old ones again, a great experience (24 December 2026: X, forums,
+papers, engineers' articles). What stood after checking:
+
+- People ask for forgotten favourites more openly than for anything else
+  (x.com/folkloreemind/status/2077819645088690393: 206,000 likes), and
+  complain most of the same songs again and again.
+- Known songs please and new ones cost patience: Spotify's satisfaction
+  fell as discoveries passed about 10% of a session
+  (gwern.net/doc/reinforcement-learning/exploration/2021-mehrotra.pdf).
+- A liked new song is played again more by who hears it again days later
+  (19 people, archives.ismir.net/ismir2020/paper/000013.pdf).
+- A quarter of plays stop within 5 s; a skip is weak evidence
+  (musicmachinery.com/2014/05/02/the-skip).
+- 5 to 15 s of a song tell well whether one likes it (643 people,
+  online.ucpress.edu/mp/article/40/3/220/195231), but a longer quiz at the
+  start showed no benefit (nature.com/articles/s41598-025-09708-2).
+- Nobody has numbers for one listener over months: the mix is a guess, to
+  be changed by what is counted.
+
+1. The mix of new songs, returning finds and old loves, no quick repeats,
+   a true line for each song, and its picks counted. **Built** (1.22.0).
+2. A memory of artists and genres between days, which fades; "not now"
+   (two early skips in a row: known songs for a while); "Your finds", a
+   shelf of the songs first met in Radar and kept; seeds from an old love,
+   a smaller genre and a recent find.
+3. "Tune it", when the listener wants: a few old likes (still love it, not
+   now, no longer me) and a few new clips, two minutes at most.
+
+Not to build: a talking DJ, sliders, a compulsory quiz, "N years ago
+today" lines, songs analysed by their sound.
 
 **Limits:** built once a day from about ten requests, one at a time (as
 a listener opening ten radios); never in a loop, never a song's audio
@@ -179,9 +212,10 @@ made-up rows. AGENTS.md's list of request limits gets Radar's.
    tried in the demo: released as 1.5.0. **Built** (20 October 2026),
    with Settings' Forget; how it chooses is in
    `.claude/rules/radar.md`.
-3. The station. **Built** (1.6.0). Deep cuts and Rediscover: not yet.
+3. The station. **Built** (1.6.0). Old songs in it: 1.22.0. Deep cuts: not
+   yet.
 4. Measured on the owner's laptop (Radar's songs finished against
-   skipped), and tuned.
+   skipped; counted since 1.22.0), and tuned.
 5. Later, the owner's ideas: one record for both laptops (a folder both
    sync, as OneDrive; since 1.8.0 each laptop takes in the account's
    History, so both learn every device's plays, but each keeps its own

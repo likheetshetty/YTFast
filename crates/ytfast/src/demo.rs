@@ -985,6 +985,51 @@ const NEW_SONGS: [(&str, &str); 16] = [
     ("Slow Burn Summer", "Sunset Index"),
 ];
 
+/// Songs its listener liked long ago, in the demo's My Supermix.
+const OLD_SONGS: [(&str, &str); 8] = [
+    ("Summer of Tin", "The Paper Moons"),
+    ("Dial Tone Love", "Cassette Coast"),
+    ("Northbound", "Fir & Ember"),
+    ("Kitchen Radio", "Marlow Lane"),
+    ("Glass Elevator", "Tin Parade"),
+    ("Half a Moon", "Juniper Sway"),
+    ("Old Harbour Lights", "The Lowlands"),
+    ("Yellow Raincoat", "Pilot Season"),
+];
+
+/// One of [`OLD_SONGS`], as a row gives it.
+fn old_song(i: usize) -> Track {
+    let (title, artist) = OLD_SONGS[i % OLD_SONGS.len()];
+    let video_id = format!("demoold{:04}", i % OLD_SONGS.len());
+    Track {
+        duration_seconds: Some(length(&video_id) as u32),
+        video_id,
+        title: title.into(),
+        artists: artist.into(),
+        kind: TrackKind::Song,
+        thumbnail: thumb(title),
+        artist_id: Some(id_for(artist, PageKind::Artist)),
+        playable: true,
+        like: Some(Rating::Like),
+        ..Track::default()
+    }
+}
+
+/// A song the demo's listener found in Radar some days ago.
+fn found_song() -> Track {
+    Track {
+        video_id: "demofound01".into(),
+        title: "Lanterns at Low Water".into(),
+        artists: "Harbour Choir".into(),
+        kind: TrackKind::Song,
+        duration_seconds: Some(214),
+        thumbnail: thumb("Lanterns at Low Water"),
+        artist_id: Some(id_for("Harbour Choir", PageKind::Artist)),
+        playable: true,
+        ..Track::default()
+    }
+}
+
 /// Their artists, the demo's Radar's "Artists to try".
 const NEW_ARTISTS: [&str; 6] = [
     "Lumen Drift",
@@ -1044,6 +1089,19 @@ pub fn listening(now: u64) -> ytfast_core::radar::Listening {
         }
         listening.set_genre(&track.video_id, genre);
     }
+    // One Radar found six days ago, and a few more new ones it played.
+    use ytfast_core::comeback::Kind;
+    let found = now.saturating_sub(6 * 86_400);
+    let length = 214.0;
+    listening.played_by_radar(
+        &found_song(),
+        Kind::New,
+        length,
+        length,
+        Ending::Finished,
+        found,
+    );
+    listening.rated(&found_song(), Rating::Like, found);
     // A few liked this week (songs of its Liked Music), one disliked.
     for (i, rating) in [
         (2, Rating::Like),
@@ -1176,22 +1234,13 @@ pub fn radar_found(
             .collect(),
         often: (0..5).map(song).collect(),
     };
-    // Deezer's made-up listeners agree on a song and an artist.
-    use ytfast_core::deezer::{name_key, song_key};
-    let opinion = ytfast_core::deezer::Opinion {
-        artists: [(name_key(NEW_ARTISTS[2]), 2)].into_iter().collect(),
-        songs: [song_key(NEW_SONGS[4].0, NEW_SONGS[4].1)]
-            .into_iter()
-            .collect(),
-        ids: Default::default(),
-    };
     ytfast_core::radar::Found {
         history,
         liked: Vec::new(),
         account,
         radios,
         artists,
-        opinion,
+        supermix: (0..OLD_SONGS.len()).map(old_song).collect(),
     }
 }
 

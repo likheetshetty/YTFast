@@ -1,6 +1,6 @@
 ---
 paths:
-  - "crates/ytfast-core/src/{radar,station,genre,deezer,stats}.rs"
+  - "crates/ytfast-core/src/{radar,station,comeback,names,genre,stats}.rs"
   - "crates/ytfast/src/radar_files.rs"
   - "crates/ytfast/src/views/stats.rs"
 ---
@@ -10,8 +10,8 @@ paths:
 - Radar (the left menu's fourth entry, under Library; G then R): YTFast's
   own recommendations, apart from YouTube's, which stay as they are (the
   owner's choice, 20 October 2026; `docs/plan.md`). YouTube finds the
-  songs, Deezer's listeners give a second opinion, YTFast chooses
-  (`ytfast-core/src/radar.rs`, `station.rs`). Each play is noted as it
+  songs, YTFast chooses (`ytfast-core/src/radar.rs`, `station.rs`,
+  `comeback.rs`). Each play is noted as it
   ends, where its listening report is finished
   (`App::listened_report_at`): finished (heard to 80%, or to its end),
   skipped (Next pressed in its first 30 s, or first half), or neither
@@ -49,48 +49,87 @@ paths:
   plays do. The backend takes the account into its copy of the record
   before choosing, and the window into its own when the Radar arrives
   (`Radar::account`, never saved), so taking it in twice must add
-  nothing. Then the radios of 4 favourite songs and the pages of 3
-  favourite artists, each genre its share of them (`radar::eased`: the
-  shares' square roots, so 62%, 21% and 9% become about 51%, 30% and
-  19%), drawn each day from each genre's best, one song per artist,
-  filled from History when the record is thin; one request at a time,
-  0.3 s apart; then Deezer about the 3 artists (`deezer::Deezer::opinion`:
-  their related artists and their Deezer radios). `radar::rank` then
-  makes the station's pool (up to 200 songs new to the listener: not
-  noted, not in History or Liked, not liked on YouTube, nor another
-  version of one (its music video or song by YouTube's pair, or the same
-  title and first artist, `radar::knows_song`); songs only, never a
-  video: a radio's music video whose song exists is taken as its song,
-  and videos with no song, fans' uploads among them, are left out
-  (`read::radio_songs`, the owner's word, 31 October 2026); scored by the
-  seed's weight and how early in its radio, half again for each more
-  radio suggesting it, 1.6 times when the song is in a Deezer radio and
-  1.25 when Deezer relates its artist to a favourite; each played for its
-  strongest seed's genre; at most 4 of one artist), "Artists to try" ("Fans might also like" on the
-  favourites' pages, new to the listener, half again for each favourite
-  Deezer relates them to; one row mixed by genre, taken in turn) and
-  "New from your artists" (one album, EP or single of each artist, of
-  this year or last, not played from; an album over an EP or single of
-  the same name). The page's Play button (named "Play Radar") plays the
-  station (`App::play_radar`, `station::Station`): each pick is first the
-  genre furthest behind its share, then that genre's best song, times
-  the session's leanings toward its artist and the songs whose radios
-  suggested it; an artist just played waits three songs; every fourth
-  pick is a surprise of any genre from further down. A like (1.6 times
-  its artist, 1.25 its genre, 1.3 its seeds) brings its song's radio
-  (`Request::StationRadio`), whose songs count as a favourite's; a
-  dislike (0.15, 0.75, 0.6) or an early skip (0.6, 0.9, 0.85) turns away,
-  and an artist leaned under 0.3 is left out; each of these chooses the
-  songs to come again (`App::steer_station`, `Queue::take_coming`), a
-  song heard to its end only leans (1.15, 1.05, 1.1). The station keeps
-  three songs coming in place of YouTube's Up next, "Playing from Radar";
-  another queue ends it. `Radar::page` draws the rows as Home's shelves,
-  leaving out what has since been marked "Not interested" (a card's menu
-  on Radar; three songs of one artist disliked or unwanted leave out the
-  artist). The last Radar is kept in `radar.json` and shown at once; a
-  day old (or made by an older YTFast, `RADAR_VERSION`), it shows while
-  the next is made. Signing out lets it go (it was the account's).
-  Radar's "Your stats" button opens the listener's own numbers
+  nothing. Then My Supermix's first songs (`Session::supermix_songs`), the
+  radios of 3 favourite songs and the pages of 3 favourite artists, each
+  genre its share of them (`radar::eased`: the shares' square roots, so
+  62%, 21% and 9% become about 51%, 30% and 19%), drawn each day from each
+  genre's best, one song per artist, filled from History when the record
+  is thin; one request at a time, 0.3 s apart. `radar::rank` then makes
+  the station's pool (up to 200 songs new to the listener: not noted, not
+  in History or Liked, not liked on YouTube, nor another version of one
+  (its music video or song by YouTube's pair, or the same title and first
+  artist, `radar::knows_song`); songs only, never a video: a radio's music
+  video whose song exists is taken as its song, and videos with no song,
+  fans' uploads among them, are left out (`read::radio_songs`, the owner's
+  word, 31 October 2026); scored by the seed's weight and how early in its
+  radio, half again for each more radio suggesting it; each played for its
+  strongest seed's genre; at most 4 of one artist), "Artists to try" ("Fans
+  might also like" on the favourites' pages, new to the listener; one row
+  mixed by genre, taken in turn) and "New from your artists" (one album,
+  EP or single of each artist, of this year or last, not played from; an
+  album over an EP or single of the same name). `Radar::page` draws the
+  rows as Home's shelves, leaving out what has since been marked "Not
+  interested" (a card's menu on Radar; three songs of one artist disliked
+  or unwanted leave out the artist). The last Radar is kept in `radar.json`
+  and shown at once; a day old (or made by an older YTFast,
+  `RADAR_VERSION`), it shows while the next is made. Signing out lets it
+  go (it was the account's). Deezer's second opinion (1.6.0 to 1.21.0) is
+  gone: its terms of 27 October 2026 want an approval YTFast does not have,
+  and a moderator of its forum said on 19 December that access without a
+  key ends in January 2027.
+- **The station mixes new songs with ones that come back** (from 1.22.0,
+  the owner's word of 24 December 2026; the page's Play button, named "Play
+  Radar", `App::play_radar`, `station::Station`). Of 20 songs, 10 are new,
+  2 bold, 3 finds and 5 old loves (`comeback::Mix`; guesses, no study has
+  numbers for one listener). It begins with a favourite (played or liked,
+  not heard for a day and a half, no opener twice in two weeks), a new
+  song, an old love; then the kind furthest behind its share, never two
+  known songs in a row while there are new ones. After 50 new songs in 60
+  days, the mix moves by two songs towards new or old, as they are finished
+  more than 65% or less than 35%.
+  - New: first the genre furthest behind its share, then that genre's best
+    song, times the session's leanings toward its artist and the songs
+    whose radios suggested it. Bold: any genre, from further down, only
+    after two songs heard to their end.
+  - Finds: songs first heard in the station (`Listening::met`). Liked, they
+    return 5, 16 and 40 days after they were last heard anywhere; heard to
+    the end without a word, once, after 14 days; skipped, never.
+  - Old loves: songs of My Supermix that the listener liked, songs the
+    record saw finished twice or more, and the older three quarters of
+    Liked Music (`comeback::Likes`, `likes.json`, noted whenever that page
+    loads; however many, half as likely together as the mix's), all not
+    heard for 150 days as far as the
+    record and History know, no version of one that was. My Supermix is
+    where they mostly come from: on the owner's account (24 December 2026)
+    it held none of History's songs, and most of its songs were liked.
+  - An artist waits nine songs, three when the session leans to them. No
+    version of a song ever liked, or of My Supermix, is new
+    (`Station::familiar`).
+  - A like (1.6 times its artist, 1.25 its genre, 1.3 its seeds) brings its
+    song's radio (`Request::StationRadio`), whose songs count as a
+    favourite's; a dislike (0.15, 0.75, 0.6) or an early skip (0.6, 0.9,
+    0.85) turns away, and an artist leaned under 0.3 is left out; each of
+    these chooses the songs to come again (`App::steer_station`,
+    `Queue::take_coming`); a song heard to its end only leans (1.15, 1.05,
+    1.1). An early skip of a song that came back is "not now": it leans
+    nothing away, and a second one in a row lets the song rest for a year.
+  - Three songs are kept coming in place of YouTube's Up next, "Playing
+    from Radar"; another queue ends it. Closed and opened again, YTFast
+    goes on with the station (`LeftOff::radar`, `Station::take_up`).
+- **Each song of the station says why it plays**, after its artist in Up
+  next and in the album's place in the player bar (`App::radar_why`: "New:
+  like Lemon", "One of your older likes", "Found in Radar 5 days ago"). Only
+  what the record knows is said: YouTube gives no date for a like, so never
+  "liked in 2022", and "not played here since" only of plays noted here.
+- **What the station plays is counted** (`Listening::played_by_radar`,
+  `picks`, kept 180 days): `Playback::radar` says why a song plays, set as
+  it starts, as the queue may be another's by the time its play is noted.
+  A play the listener began themselves, on any device (also Previous,
+  Repeat or a click on its row the same day), is `Met::own`; a song that
+  goes on after a restart or as its video is the same hearing
+  (`Playback::goes_on`, `Listening::played_on`). "Your stats" says how the new ones did (finished; kept: liked
+  or played again).
+- Radar's "Your stats" button opens the listener's own numbers
   (`Route::Stats`, drawn as Settings is, by `views/stats.rs`, from
   `stats::stats`): this week's, this month's (the plays kept with their
   dates; likes and dislikes are kept with theirs too, `Listening::rated`)

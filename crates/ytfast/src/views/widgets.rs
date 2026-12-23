@@ -1078,7 +1078,17 @@ pub fn track_row_in(
             line_at(ui, x, single, text, line.clone(), line_color, each);
         }
     } else {
-        let under = described(track, style.under);
+        let mut under = described(track, style.under);
+        // Up next's rows of Radar's station say why each song plays.
+        if style.under == Under::Artists
+            && matches!(place, Place::Queue(_) | Place::Playing)
+            && let Some(why) = app.radar_why(track)
+        {
+            if !under.is_empty() {
+                under.push_str(" \u{2022} ");
+            }
+            under.push_str(why);
+        }
         if under.is_empty() {
             let badge = if app.explicit(track) && space >= 20.0 {
                 explicit_badge(ui, pos2(text_left, rect.center().y - 8.0));

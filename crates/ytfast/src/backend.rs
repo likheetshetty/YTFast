@@ -2,7 +2,7 @@
 //! runtime of its own, so the window never waits. The window sends
 //! [`Request`]s and reads [`Event`]s each frame.
 
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc;
@@ -162,14 +162,12 @@ pub enum Request {
         play: bool,
     },
     /// Make Radar: ask YouTube for what it chooses from (at most ten
-    /// requests, one at a time), and Deezer for its listeners' opinion of
-    /// the favourite artists (at most three requests each, `deezer_ids`
-    /// saving the searches), and choose, by `listening`. `build` is given
-    /// back with the answer ([`Event::Radar`]), so a late one is known.
+    /// requests, one at a time), and choose, by `listening`. `build` is
+    /// given back with the answer ([`Event::Radar`]), so a late one is
+    /// known.
     Radar {
         build: u64,
         listening: Box<ytfast_core::radar::Listening>,
-        deezer_ids: BTreeMap<String, u64>,
     },
     /// A song's genre, from Musixmatch (one request), for Radar
     /// ([`Event::Genre`]).
@@ -1002,8 +1000,6 @@ struct Shared {
     /// Lyrics timed word by word, people's translations, and songs'
     /// genres (none in the demo, or when the client cannot be made).
     musixmatch: Option<ytfast_core::musixmatch::Musixmatch>,
-    /// Deezer's listeners, Radar's second opinion (none in the demo).
-    deezer: Option<ytfast_core::deezer::Deezer>,
     /// Google Translate's client, made the first time lyrics are
     /// translated (`translate::client`).
     translator: std::sync::OnceLock<reqwest::Client>,
@@ -1043,7 +1039,6 @@ impl Shared {
             more_results: std::sync::Mutex::new(VecDeque::new()),
             sign_ins: Arc::new(std::sync::atomic::AtomicU64::new(0)),
             musixmatch,
-            deezer: (!demo).then(|| ytfast_core::deezer::Deezer::new(net::api_client())),
             translator: std::sync::OnceLock::new(),
         }
     }
@@ -1327,11 +1322,7 @@ async fn serve(
                     musixmatch,
                 } => translate(&shared, video_id, lines, musixmatch).await,
                 Request::Related(video_id) => related(&shared, video_id).await,
-                Request::Radar {
-                    build,
-                    listening,
-                    deezer_ids,
-                } => radar(&shared, build, *listening, deezer_ids).await,
+                Request::Radar { build, listening } => radar(&shared, build, *listening).await,
                 Request::Genre(track) => genre(&shared, track).await,
                 Request::Genres(tracks) => {
                     for track in tracks {
@@ -3148,12 +3139,7 @@ async fn related(shared: &Shared, video_id: String) {
 /// Makes Radar: YouTube asked what it chooses from (at most ten requests,
 /// one at a time), then chosen by what the listener did. The demo chooses
 /// from made-up radios and artists.
-async fn radar(
-    shared: &Shared,
-    build: u64,
-    mut listening: ytfast_core::radar::Listening,
-    deezer_ids: BTreeMap<String, u64>,
-) {
+async fn radar(shared: &Shared, build: u64, mut listening: ytfast_core::radar::Listening) {
     use ytfast_core::radar;
     let now = radar::now();
     let result = if shared.demo {
@@ -3163,17 +3149,7 @@ async fn radar(
         Ok(radar::rank(&listening, &found, now))
     } else if let Some(p) = shared.preparer().await {
         match radar::gather(&p.session, &mut listening, now).await {
-            Ok(mut found) => {
-                // Deezer's listeners on the same favourite artists: a
-                // second opinion, when it answers.
-                if let Some(deezer) = &shared.deezer {
-                    let names: Vec<String> =
-                        found.artists.iter().map(|(a, _)| a.name.clone()).collect();
-                    found.opinion = deezer.opinion(&names, &deezer_ids).await;
-                    found.opinion.ids.extend(deezer_ids);
-                }
-                Ok(radar::rank(&listening, &found, now))
-            }
+            Ok(found) => Ok(radar::rank(&listening, &found, now)),
             Err(e) => Err(api_error(shared, e)),
         }
     } else {
@@ -3743,6 +3719,78 @@ mod tests {
             left -= 1;
         }
         drop(requests);
+    }
+
+    /// A real Radar (`YTFAST_TEST_RADAR` set, on the owner's laptop and with
+    /// their word): made as the app makes it, from their record as it is
+    /// (read, never written), and a session of its station chosen. Says
+    /// numbers only.
+    #[tokio::test]
+    async fn a_real_radar() {
+        use ytfast_core::comeback::Kind;
+        use ytfast_core::radar;
+        if std::env::var_os("YTFAST_TEST_RADAR").is_none() {
+            return;
+        }
+        let folder = tempfile::tempdir().unwrap();
+        let (shared, _events) = {
+            let mut folders =
+                Folders::under(&folder.path().join("c"), &folder.path().join("d"), false).unwrap();
+            let own = directories::ProjectDirs::from("", "", "YtFast").unwrap();
+            folders.helpers = own.data_local_dir().join("helpers");
+            let (events, received) = mpsc::channel();
+            let shared = Shared::new(events, Arc::new(|| {}), folders, false);
+            (Arc::new(shared), received)
+        };
+        shared
+            .sign_ins
+            .store(1, std::sync::atomic::Ordering::Release);
+        let browser = crate::app::default_browser();
+        let signed_in = try_sign_in(&shared, browser, 1, None).await;
+        assert!(signed_in.is_ok(), "no sign-in");
+        let session = shared.preparer().await.unwrap().session;
+        let files = crate::radar_files::RadarFiles::open().unwrap();
+        let (mut listening, likes) = (files.listening(), files.likes());
+        let now = radar::now();
+        let started = std::time::Instant::now();
+        let found = radar::gather(&session, &mut listening, now).await.unwrap();
+        eprintln!("made in {:.1} s", started.elapsed().as_secs_f64());
+        let mix = &found.supermix;
+        let liked = |t: &&Track| t.like == Some(Rating::Like);
+        eprintln!(
+            "supermix: {} songs, {} liked",
+            mix.len(),
+            mix.iter().filter(liked).count()
+        );
+        let made = radar::rank(&listening, &found, now);
+        eprintln!(
+            "new songs {}, old {}, artists {}, releases {}, likes noted {}",
+            made.pool.len(),
+            made.old.len(),
+            made.artists.len(),
+            made.releases.len(),
+            likes.len()
+        );
+        for seed in 1..4 {
+            let started = std::time::Instant::now();
+            let mut station =
+                ytfast_core::station::Station::new(&made, &listening, &likes, now, seed);
+            let picks = station.pick(&listening, 20);
+            let took = started.elapsed();
+            let kinds: String = picks
+                .iter()
+                .map(|t| match station.why(&t.video_id).unwrap().0 {
+                    Kind::New => 'n',
+                    Kind::Bold => 'b',
+                    Kind::Find => 'f',
+                    Kind::Old => 'o',
+                    Kind::Favourite => 'F',
+                })
+                .collect();
+            let artists: std::collections::HashSet<&str> =
+                picks.iter().map(|t| t.artists.as_str()).collect();
+            eprintln!("session: {kinds}, {} artists, {took:.0?}", artists.len());
+        }
     }
 
     /// Nothing of an account is written for the next start once it signed
