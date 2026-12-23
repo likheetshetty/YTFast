@@ -82,9 +82,11 @@ paths:
   2026: "an ugly dark shadow which makes everything look horrible"). Only
   YouTube Music's own look darkens a cover under the pointer
   (`theme::darkens_covers`). In every other, Play and ⋮ over a cover, and
-  the mark on a song's row, stand on a white disc with a dark mark
-  (`widgets::on_disc`), which can be read on any cover; no shadow, no
-  gradient, no black disc, and tooltips have none of egui's own shadow.
+  the mark on a song's row, are white on a small see-through black disc
+  (`widgets::on_disc`, 60%), which can be read on any cover; no shadow, no
+  gradient, no black square, and tooltips have none of egui's own shadow.
+  Never white discs with dark marks: 1.20.0 had them for a day ("looks
+  horrible").
   `the_pointer_brings_nothing_dark` (`app.rs`) looks at what is drawn.
 - **What each look keeps of its own.** Dynamic Background: the playing
   song's colours behind everything (`dynamic.rs`), glass, Inter on

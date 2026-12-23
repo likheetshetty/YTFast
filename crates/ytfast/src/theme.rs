@@ -1646,9 +1646,9 @@ pub fn held(ui: &egui::Ui, response: &Response, by: f32) -> f32 {
 }
 
 /// Whether covers are darkened under the pointer, as YouTube Music darkens
-/// them: in its own look only. The others lay nothing dark over a cover and
-/// put their marks on white discs (the owner's word, 23 December 2026: "an
-/// ugly dark shadow which makes everything look horrible").
+/// them: in its own look only. The others leave the cover as it is and put
+/// their marks on small see-through discs (the owner's word, 23 December
+/// 2026: "an ugly dark shadow which makes everything look horrible").
 pub fn darkens_covers() -> bool {
     current() == Theme::YouTubeMusic
 }

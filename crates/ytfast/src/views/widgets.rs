@@ -848,21 +848,21 @@ pub fn track_row_in(
             let radius = drawn_radius(art, radius);
             // YouTube Music's own look: darkened by black at 80%
             // (measured), with the play icon 24. The others keep the cover
-            // as it is, with the mark on a white disc (the owner's word, 23
-            // December 2026); bars while the song sounds.
+            // as it is, with the mark on a small see-through black disc;
+            // bars while the song sounds.
             if !theme::darkens_covers() && (playing || (hovered && playable)) {
                 let across = (art.width() * 0.56).max(22.0);
                 if playing && sounding && !hovered {
-                    let disc = Color32::WHITE.gamma_multiply(DISC);
+                    let disc = Color32::from_black_alpha((255.0 * DISC) as u8);
                     ui.painter().circle_filled(art.center(), across / 2.0, disc);
-                    paint_bars(ui, art.center(), across / 34.0, PALETTE.ink);
+                    paint_bars(ui, art.center(), across / 34.0, Color32::WHITE);
                 } else {
                     let icon = if playing && sounding {
                         Icon::Pause
                     } else {
                         Icon::Play
                     };
-                    on_disc(ui, icon, art.center(), across, across * 0.64, DISC);
+                    on_disc(ui, icon, art.center(), across, across * 0.64, (DISC, 1.0));
                 }
             } else if playing || (hovered && playable) {
                 ui.painter()
@@ -1217,20 +1217,29 @@ fn paint_bars(ui: &egui::Ui, centre: egui::Pos2, scale: f32, color: Color32) {
     }
 }
 
-/// How strong a disc over a cover is while the pointer is not on it.
-const DISC: f32 = 0.92;
+/// How strong the black disc over a cover is while the pointer is not on
+/// it (YouTube Music's play button's).
+const DISC: f32 = 0.6;
 
-/// `icon`, dark, on a white disc `across` wide over a cover, both at
-/// `strength`: it can be read on any cover, a pale one by its dark mark, a
-/// dark one by its disc, so nothing need darken the cover.
-fn on_disc(ui: &egui::Ui, icon: Icon, centre: Pos2, across: f32, size: f32, strength: f32) {
-    if strength <= 0.0 {
+/// `icon`, white, on a see-through black disc `across` wide over a cover, as
+/// YouTube Music's play button: it can be read on any cover, so nothing need
+/// darken the cover itself. `strength`: the disc's, and the icon's. (White
+/// discs with dark marks, in 1.20.0, "looks horrible" to the owner.)
+fn on_disc(
+    ui: &egui::Ui,
+    icon: Icon,
+    centre: Pos2,
+    across: f32,
+    size: f32,
+    (disc, mark): (f32, f32),
+) {
+    if mark <= 0.0 {
         return;
     }
     ui.painter().circle_filled(
         centre,
         across / 2.0,
-        Color32::WHITE.gamma_multiply(strength.min(1.0)),
+        Color32::from_black_alpha((255.0 * disc.min(1.0)) as u8),
     );
     let spot = Rect::from_center_size(centre, Vec2::splat(across));
     theme::paint_icon(
@@ -1238,7 +1247,7 @@ fn on_disc(ui: &egui::Ui, icon: Icon, centre: Pos2, across: f32, size: f32, stre
         icon,
         spot,
         size,
-        PALETTE.ink.gamma_multiply(strength.min(1.0)),
+        Color32::from_white_alpha((255.0 * mark.min(1.0)) as u8),
     );
 }
 
@@ -1847,7 +1856,8 @@ pub fn card_with_text(app: &App, ui: &mut egui::Ui, card: &Card, size: f32, text
                 Color32::from_white_alpha((255.0 * lit) as u8),
             );
         } else {
-            let strength = lit * if more.hovered() { 1.0 } else { DISC };
+            let disc = lit * if more.hovered() { 0.85 } else { DISC };
+            let strength = (disc, lit);
             on_disc(ui, Icon::MoreVertical, dots.center(), 32.0, 20.0, strength);
         }
         pressed |= more.clicked();
@@ -1895,7 +1905,8 @@ pub fn card_with_text(app: &App, ui: &mut egui::Ui, card: &Card, size: f32, text
                     Color32::from_white_alpha(bare as u8),
                 );
             }
-            on_disc(ui, Icon::Play, button.center(), 52.0, 32.0, lit);
+            let disc = lit * if play.hovered() { 0.85 } else { DISC };
+            on_disc(ui, Icon::Play, button.center(), 52.0, 32.0, (disc, lit));
         }
         if play.clicked()
             && let Some(target) = card.play.clone()
@@ -1947,7 +1958,7 @@ pub fn card_with_text(app: &App, ui: &mut egui::Ui, card: &Card, size: f32, text
                 Color32::from_white_alpha((255.0 * shade) as u8),
             );
         } else {
-            let strength = shade * (DISC + (1.0 - DISC) * on);
+            let strength = (shade * (DISC + (1.0 - DISC) * on), shade);
             let across = 40.0 * grown;
             on_disc(ui, icon, button.center(), across, 24.0 * grown, strength);
         }

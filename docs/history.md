@@ -4,6 +4,25 @@ Newest first: what changed, at whose word, what was tested and where. No
 chat loads this file: search it when you need to know why something is as
 it is. Put a new entry at the top, in a few sentences.
 
+1.20.1 (23 December 2026), at the owner's word, after a day of 1.20.0.
+
+- **One swipe goes back once** ("it sometimes doubles/triples"). Windows
+  says nothing when the fingers lift, so a pause of 0.2 s ended a swipe:
+  fingers that rested on the touchpad and moved on, or a slow frame, made
+  the rest of the same swipe a second and a third one. Now nothing swipes
+  after one until the touchpad has been still for 0.5 s, and a frame adds
+  at most 0.1 s to a pause.
+- **Play and ⋮ on a cover are white on see-through black again** ("the
+  white play button and 3 dot looks horrible"), in every look that had the
+  white discs. The cover itself stays undarkened.
+
+Tested on the owner's Windows laptop: formatting, Clippy and the app's 350
+tests passed (two new ones for the swipe, which 1.20.0's rule fails by
+reading); the demo looked at in Dynamic Background with pale and dark
+covers: cards, song rows and a video's card. The cause of the double swipe
+was found by reading, not seen: only the owner's touchpad can show that it
+is gone.
+
 1.20.0 (23 December 2026), at the owner's word: a list of what bothered
 them in daily use.
 

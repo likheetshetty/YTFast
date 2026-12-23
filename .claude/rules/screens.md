@@ -135,7 +135,11 @@ paths:
   shelf's; one up or down, the wheel turned sideways by Shift, and
   swipes under the player page or a dialog never go. Windows says
   nothing when the fingers lift, so a pause of 0.2 s ends a gesture
-  there; a Mac's lift goes at once, and its glide is ignored.
+  there; a Mac's lift goes at once, and its glide is ignored. One swipe
+  goes once: after one that went by such a pause, nothing swipes until the
+  touchpad has been still for 0.5 s (`swipe::REST`; resting fingers and the
+  glide's end went back two and three times until 1.20.1), and a frame that
+  comes late is no pause.
 - F (and the shortcut list) puts the player page in full screen: the
   window fills the screen (`ViewportCommand::Fullscreen`), the top bar and
   menu go, and in YouTube Music's look, Dynamic Background and Darky the

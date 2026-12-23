@@ -17,6 +17,16 @@ pub const PULL: f32 = 160.0;
 /// A pause this long, in seconds, ends a gesture where the platform does
 /// not say when the fingers lift (Windows).
 const GAP: f64 = 0.2;
+/// After a swipe that went back or forward by such a pause, nothing swipes
+/// until the touchpad has been still this long: fingers that only rested on
+/// it, or the end of their glide, went back a second and a third time.
+const REST: f64 = 0.5;
+/// How often it is looked at while a gesture lasts, and the most one frame
+/// adds to a pause: a frame that was slow to come is no pause.
+const LOOK: f64 = 0.05;
+const MOST_A_FRAME: f64 = 0.1;
+/// No frame for this long is no slow frame: the window was hidden.
+const AWAY: f64 = 1.0;
 /// A first movement this much wider than it is tall starts a sideways
 /// swipe.
 const SIDEWAYS: f32 = 1.5;
@@ -37,17 +47,18 @@ enum State {
     /// to the window yet (to tell a shelf taking it as it starts).
     Pulling { pull: f32, offered: bool },
     /// A gesture that is not the page's (up and down, or a shelf's), or
-    /// one that has ended while more of it still comes (a Mac's glide):
-    /// ignored until the next pause.
-    Ignored,
+    /// one that has ended while more of it still comes (a glide, fingers
+    /// that rested): ignored until a pause as long as `rest`.
+    Ignored { rest: f64 },
 }
 
 /// The swipe in progress, one per window.
 #[derive(Debug, Default)]
 pub struct Swipe {
     state: State,
-    /// Input time of the latest movement.
-    last: f64,
+    /// Input time of the latest frame, and how long nothing has moved.
+    frame: f64,
+    still: f64,
     /// The sideways scrolling offered to the window this frame, before it
     /// drew.
     offered: f32,
@@ -91,20 +102,31 @@ impl Swipe {
     fn start(&mut self, now: f64, moved: Vec2, lifted: bool, offered: f32) {
         self.offered = offered;
         self.lifted = lifted;
+        let passed = now - self.frame;
+        self.frame = now;
+        self.still += if passed > AWAY {
+            passed
+        } else {
+            passed.clamp(0.0, MOST_A_FRAME)
+        };
+        if let State::Ignored { rest } = self.state
+            && self.still > rest
+        {
+            self.state = State::Idle;
+        }
         if moved == Vec2::ZERO {
             return;
         }
-        let quiet = now - self.last > GAP;
-        self.last = now;
+        self.still = 0.0;
         // A new gesture: sideways, or not the page's.
-        if quiet || self.state == State::Idle {
+        if self.state == State::Idle {
             self.state = if moved.x.abs() > moved.y.abs() * SIDEWAYS {
                 State::Pulling {
                     pull: 0.0,
                     offered: false,
                 }
             } else {
-                State::Ignored
+                State::Ignored { rest: GAP }
             };
         }
     }
@@ -114,17 +136,17 @@ impl Swipe {
     /// shows (`open`: no player page or dialog over it). Where to go, once
     /// a full pull is let go.
     pub fn after(&mut self, ctx: &Context, open: bool, back: bool, forward: bool) -> Option<Way> {
-        let (now, left) = ctx.input(|i| (i.time, i.smooth_scroll_delta.x));
-        let way = self.pull(now, left, open, back, forward);
-        if matches!(self.state, State::Pulling { .. }) {
-            // The next frame, to see the fingers lift (Windows says nothing
-            // when they do).
-            ctx.request_repaint_after(std::time::Duration::from_secs_f64(GAP / 2.0));
+        let left = ctx.input(|i| i.smooth_scroll_delta.x);
+        let way = self.pull(left, open, back, forward);
+        if self.state != State::Idle {
+            // The next frame, to see the pause that ends it (Windows says
+            // nothing when the fingers lift).
+            ctx.request_repaint_after(std::time::Duration::from_secs_f64(LOOK));
         }
         way
     }
 
-    fn pull(&mut self, now: f64, left: f32, open: bool, back: bool, forward: bool) -> Option<Way> {
+    fn pull(&mut self, left: f32, open: bool, back: bool, forward: bool) -> Option<Way> {
         let State::Pulling { pull, offered } = self.state else {
             return None;
         };
@@ -133,7 +155,7 @@ impl Swipe {
         // scroll that way): the gesture is the shelf's.
         let taken = !offered && self.offered != 0.0 && left == 0.0;
         if !open || taken {
-            self.state = State::Ignored;
+            self.state = State::Ignored { rest: GAP };
             return None;
         }
         pull = (pull + left).clamp(-1.5 * PULL, 1.5 * PULL);
@@ -145,17 +167,20 @@ impl Swipe {
             pull,
             offered: offered || self.offered != 0.0,
         };
-        if !self.lifted && now - self.last <= GAP {
+        if !self.lifted && self.still <= GAP {
             return None;
         }
-        // Let go: a full pull goes there; what follows of the gesture is
-        // ignored.
+        // Let go: a full pull goes there, once; what follows of the gesture
+        // is ignored.
+        let full = pull.abs() >= PULL;
         self.state = if self.lifted {
-            State::Ignored
+            State::Ignored { rest: GAP }
+        } else if full {
+            State::Ignored { rest: REST }
         } else {
             State::Idle
         };
-        (pull.abs() >= PULL).then_some(if pull > 0.0 { Way::Back } else { Way::Forward })
+        full.then_some(if pull > 0.0 { Way::Back } else { Way::Forward })
     }
 
     /// How far the swipe has pulled, from 0 to 1 (full: letting go goes
@@ -227,12 +252,53 @@ mod tests {
         for step in 0..steps {
             let now = from + step as f64 * 0.05;
             swipe.start(now, vec2(dx, 0.0), false, dx);
-            went = went.or(swipe.pull(now, dx, true, back, forward));
+            went = went.or(swipe.pull(dx, true, back, forward));
         }
-        // The pause that ends it.
-        let end = from + steps as f64 * 0.05 + 0.3;
-        swipe.start(end, Vec2::ZERO, false, 0.0);
-        went.or(swipe.pull(end, 0.0, true, back, forward))
+        went.or(pause(swipe, from + steps as f64 * 0.05, 0.3, back, forward))
+    }
+
+    /// Nothing moves for `long` seconds, looked at as the window does; where
+    /// it went.
+    fn pause(swipe: &mut Swipe, from: f64, long: f64, back: bool, forward: bool) -> Option<Way> {
+        let mut went = None;
+        for look in 0..(long / LOOK).round() as usize {
+            swipe.start(from + look as f64 * LOOK, Vec2::ZERO, false, 0.0);
+            went = went.or(swipe.pull(0.0, true, back, forward));
+        }
+        went
+    }
+
+    /// One swipe goes back once: fingers that rest on the touchpad and move
+    /// on, and the end of their glide, are the same swipe (Windows says
+    /// nothing when they lift). A swipe after a rest is a new one.
+    #[test]
+    fn one_swipe_goes_back_once() {
+        let mut s = Swipe::default();
+        assert_eq!(swipe(&mut s, 0.0, 40.0, 6, true, true), Some(Way::Back));
+        // 0.3 s still, then on, twice more.
+        assert_eq!(swipe(&mut s, 0.6, 40.0, 6, true, true), None);
+        assert_eq!(swipe(&mut s, 1.2, 40.0, 6, true, true), None);
+        // Still for half a second and more: the next swipe goes back.
+        assert_eq!(pause(&mut s, 1.8, 0.6, true, true), None);
+        assert_eq!(swipe(&mut s, 2.4, 40.0, 6, true, true), Some(Way::Back));
+    }
+
+    /// A frame that comes late in the middle of a swipe is no pause: the
+    /// swipe goes on, and goes back once, when it ends.
+    #[test]
+    fn a_slow_frame_is_no_pause() {
+        let mut s = Swipe::default();
+        for step in 0..6 {
+            s.start(step as f64 * 0.05, vec2(40.0, 0.0), false, 40.0);
+            assert_eq!(s.pull(40.0, true, true, true), None);
+        }
+        s.start(0.8, Vec2::ZERO, false, 0.0);
+        assert_eq!(s.pull(0.0, true, true, true), None, "a slow frame");
+        s.start(0.85, vec2(40.0, 0.0), false, 40.0);
+        assert_eq!(s.pull(40.0, true, true, true), None);
+        assert_eq!(pause(&mut s, 0.9, 0.3, true, true), Some(Way::Back));
+        assert_eq!(pause(&mut s, 1.2, 1.0, true, true), None);
+        assert_eq!(s.state, State::Idle);
     }
 
     #[test]
@@ -263,17 +329,16 @@ mod tests {
         for step in 0..6 {
             let now = step as f64 * 0.05;
             s.start(now, vec2(40.0, 0.0), false, 40.0);
-            assert_eq!(s.pull(now, 40.0, true, true, true), None);
+            assert_eq!(s.pull(40.0, true, true, true), None);
         }
         assert_eq!(s.shown(), Some((Way::Back, 1.0)));
         // Back the other way before letting go.
         for step in 6..12 {
             let now = step as f64 * 0.05;
             s.start(now, vec2(-40.0, 0.0), false, -40.0);
-            assert_eq!(s.pull(now, -40.0, true, true, false), None);
+            assert_eq!(s.pull(-40.0, true, true, false), None);
         }
-        s.start(1.0, Vec2::ZERO, false, 0.0);
-        assert_eq!(s.pull(1.0, 0.0, true, true, false), None);
+        assert_eq!(pause(&mut s, 0.6, 0.4, true, false), None);
     }
 
     /// A shelf that scrolls sideways takes a swipe that starts over it;
@@ -287,16 +352,16 @@ mod tests {
             let now = step as f64 * 0.05;
             s.start(now, vec2(40.0, 0.0), false, 40.0);
             // The shelf took all of it.
-            went = went.or(s.pull(now, 0.0, true, true, true));
+            went = went.or(s.pull(0.0, true, true, true));
         }
         assert_eq!(went, None);
-        assert_eq!(s.state, State::Ignored);
+        assert_eq!(s.state, State::Ignored { rest: GAP });
         // Up and down, a little sideways.
         let mut went = None;
         for step in 0..12 {
             let now = 10.0 + step as f64 * 0.05;
             s.start(now, vec2(30.0, -60.0), false, 30.0);
-            went = went.or(s.pull(now, 30.0, true, true, true));
+            went = went.or(s.pull(30.0, true, true, true));
         }
         assert_eq!(went, None);
         // The player page open.
@@ -304,7 +369,7 @@ mod tests {
         for step in 0..6 {
             let now = 20.0 + step as f64 * 0.05;
             s.start(now, vec2(40.0, 0.0), false, 40.0);
-            went = went.or(s.pull(now, 40.0, false, true, true));
+            went = went.or(s.pull(40.0, false, true, true));
         }
         assert_eq!(went, None);
     }
@@ -317,15 +382,15 @@ mod tests {
         for step in 0..6 {
             let now = step as f64 * 0.02;
             s.start(now, vec2(40.0, 0.0), false, 40.0);
-            assert_eq!(s.pull(now, 40.0, true, true, true), None);
+            assert_eq!(s.pull(40.0, true, true, true), None);
         }
         s.start(0.12, Vec2::ZERO, true, 0.0);
-        assert_eq!(s.pull(0.12, 0.0, true, true, true), Some(Way::Back));
+        assert_eq!(s.pull(0.0, true, true, true), Some(Way::Back));
         // The glide: more of the same, at once.
         for step in 0..20 {
             let now = 0.13 + step as f64 * 0.02;
             s.start(now, vec2(30.0, 0.0), false, 30.0);
-            assert_eq!(s.pull(now, 30.0, true, true, true), None);
+            assert_eq!(s.pull(30.0, true, true, true), None);
         }
     }
 }

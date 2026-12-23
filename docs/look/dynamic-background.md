@@ -49,8 +49,8 @@ its coordinates moved by slow waves.
 - Covers: cards and large covers corners 20, middling 12, small 4.
 - A card's play button: 40, 12 from the cover's lower right corner, under
   the pointer only (the theme's "Big Persistent Play Button To Small"); a
-  video's, 52 in the middle. It and ⋮ are dark on white discs, and the
-  cover is not darkened: the theme lays black at 50% over it, which the
+  video's, 52 in the middle. It and ⋮ are white on see-through black discs,
+  and the cover is not darkened: the theme lays black at 50% over it, which the
   owner found ugly (23 December 2026).
 - Song rows: YouTube Music's sizes, covers r 4, no lines between rows.
 - An artist's picture at 80%, fading out over its lower 40% into the

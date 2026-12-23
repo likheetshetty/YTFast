@@ -12823,9 +12823,9 @@ mod tests {
         crate::theme::set(crate::theme::Theme::YouTubeMusic);
     }
 
-    /// Nothing dark comes over or under a card or a song's row because the
-    /// pointer is on it, in every look but YouTube Music's own: no shadow,
-    /// no shade over the cover, no black disc.
+    /// Nothing darkens a card or a song's row because the pointer is on it,
+    /// in every look but YouTube Music's own: no shadow, no shade over the
+    /// cover, only the small discs of Play and ⋮.
     #[test]
     fn the_pointer_brings_nothing_dark() {
         use crate::theme::Theme;
@@ -12841,7 +12841,8 @@ mod tests {
                 }
                 // (Not a picture: a dark mark on its white disc.)
                 egui::Shape::Rect(rect) => rect.brush.is_none() && shade(rect.fill),
-                egui::Shape::Circle(circle) => shade(circle.fill),
+                // The discs: at most 26 in radius.
+                egui::Shape::Circle(circle) => circle.radius > 26.5 && shade(circle.fill),
                 egui::Shape::Mesh(mesh) => mesh.vertices.iter().any(|v| shade(v.color)),
                 _ => false,
             };
