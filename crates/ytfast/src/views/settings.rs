@@ -527,7 +527,9 @@ fn entries(app: &App, ui: &mut egui::Ui, area: Rect, kind: Kind, order: &[Entry]
     let id = ui.id().with(("menu-entries", kind));
     let mut held: Option<Held> = ui.data(|d| d.get_temp(id));
     let pointer = ui.input(|i| i.pointer.interact_pos().or(i.pointer.hover_pos()));
-    if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+    // Let go out of sight (another page meanwhile), it stays where it was.
+    let gone = |i: &egui::InputState| !i.pointer.primary_down() && !i.pointer.primary_released();
+    if ui.input(|i| i.key_pressed(egui::Key::Escape) || gone(i)) {
         held = None;
     }
     // Where the entry held would land: the list shows it there already, the

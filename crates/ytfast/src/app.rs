@@ -1058,6 +1058,10 @@ pub struct App {
     /// could not be asked for, or its place for a moment left off in the
     /// video is not known.
     play_as_video: HashSet<String>,
+    /// The song started by its ID alone (an artist's Mix, a top result's
+    /// button), of which nothing says whether it is a music video: it is
+    /// asked for its song before it plays, as one is.
+    started_by_id: Option<String>,
     /// A radio waits to hear the song of the video it is to be asked from.
     radio_waits: Option<RadioWait>,
     /// Songs known to be explicit, from every answer so far, for the rows
@@ -1686,6 +1690,7 @@ impl App {
             song_videos: HashMap::new(),
             songs_of: HashMap::new(),
             songs_asked: HashSet::new(),
+            started_by_id: None,
             play_as_video: HashSet::new(),
             radio_waits: None,
             explicit: HashSet::new(),
@@ -2452,7 +2457,11 @@ impl App {
                     }
                     self.playlist_page_arrived(&route);
                 }
-                Event::Prepared { entry, result } => self.prepared(entry, result),
+                Event::Prepared {
+                    entry,
+                    video_id,
+                    result,
+                } => self.prepared(entry, &video_id, result),
                 Event::ReadyAhead {
                     entry,
                     video_id,
@@ -3040,11 +3049,15 @@ impl App {
     fn prepared(
         &mut self,
         entry: u64,
+        video_id: &str,
         result: Result<crate::backend::Ready, crate::backend::Failure>,
     ) {
         // An answer about a song no longer wanted, or a second one about the
         // song playing (it was asked for twice): it must not start again.
-        let preparing = self.playback.state == PlayState::Preparing;
+        // Nor may the music video's, asked for before its song was known,
+        // pass for the song's: its sound would play under the song's name.
+        let preparing = self.playback.state == PlayState::Preparing
+            && self.playback.version.as_deref() == Some(video_id);
         let Some(current) = self
             .playback
             .entry
@@ -3274,7 +3287,12 @@ impl App {
     /// `next` does, but the player plays on (nothing to stop or start).
     fn moved_on(&mut self, entry: u64) {
         let ahead = self.playback.ahead.take();
-        let wanted = self.queue.peek_next().is_some_and(|next| next.id == entry);
+        // (As the version now wanted: its song may have become known since
+        // the player was given its video.)
+        let wanted = self.queue.peek_next().is_some_and(|next| {
+            next.id == entry
+                && self.version_of(&next.track) == ahead.as_ref().map(|a| a.version.clone())
+        });
         let Some(ahead) = ahead.filter(|ahead| ahead.entry == entry && wanted) else {
             // Let go of the moment it began (the queue changed then): what
             // the queue says comes next plays, the usual way.
@@ -4320,7 +4338,7 @@ impl App {
     fn song_unknown(&self, track: &Track) -> bool {
         self.settings.songs_first
             && !self.video_mode
-            && track.may_have_song()
+            && (track.may_have_song() || self.started_by_id.as_deref() == Some(&track.video_id))
             && !self.play_as_video.contains(&track.video_id)
             && !self.songs_of.contains_key(&track.video_id)
     }
@@ -4411,7 +4429,11 @@ impl App {
             self.songs_of.clear();
         }
         let known = song.is_some();
-        self.songs_of.insert(video, song);
+        // "None" from its own details takes nothing back that its album's
+        // playlist said.
+        if known || !matches!(self.songs_of.get(&video), Some(Some(_))) {
+            self.songs_of.insert(video, song);
+        }
         if known && self.settings.songs_first {
             self.queue_as_songs();
         }
@@ -4974,6 +4996,7 @@ impl App {
                 // Only the song's ID is known (an artist's Shuffle or Mix,
                 // Start mix): its name, artists and cover are filled in from
                 // the player's answer and Up next's (`App::fill_in`).
+                self.started_by_id = track.is_none().then(|| video_id.clone());
                 let track = track.unwrap_or_else(|| Track {
                     video_id: video_id.clone(),
                     set_video_id: None,
@@ -7016,6 +7039,7 @@ mod tests {
             let (entry, _) = self.entry();
             self.answer(Event::Prepared {
                 entry,
+                video_id: self.app.playback.version.clone().unwrap_or_default(),
                 result: Ok(ready()),
             });
         }
@@ -8399,6 +8423,7 @@ mod tests {
         h.commands();
         h.answer(Event::Prepared {
             entry: first,
+            video_id: "a".into(),
             result: Ok(ready()),
         });
         assert_eq!(h.entry().1, "b");
@@ -8627,6 +8652,7 @@ mod tests {
         let (entry, _) = h.entry();
         h.answer(Event::Prepared {
             entry,
+            video_id: h.app.playback.version.clone().unwrap_or_default(),
             result: failed(true),
         });
         assert_eq!(h.entry().1, "b");
@@ -8644,6 +8670,7 @@ mod tests {
         let (entry, _) = h.entry();
         h.answer(Event::Prepared {
             entry,
+            video_id: h.app.playback.version.clone().unwrap_or_default(),
             result: failed(false),
         });
         assert_eq!(h.entry().1, "a");
@@ -8694,6 +8721,7 @@ mod tests {
         let (entry, _) = h.entry();
         h.answer(Event::Prepared {
             entry,
+            video_id: h.app.playback.version.clone().unwrap_or_default(),
             result: failed(false),
         });
         assert!(matches!(h.app.playback.state, PlayState::Failed(_)));
@@ -8752,6 +8780,7 @@ mod tests {
             let (entry, _) = h.entry();
             h.answer(Event::Prepared {
                 entry,
+                video_id: h.app.playback.version.clone().unwrap_or_default(),
                 result: failed(true),
             });
         }
@@ -9985,6 +10014,8 @@ mod tests {
         ));
         assert_eq!(h.entry().1, "a");
         assert_eq!(h.app.playback.entry.as_ref().unwrap().track.title, "Song");
+        // It is no music video (`App::started_by_id`).
+        h.answer(Event::SongOf("a".into(), Ok(None)));
         // The player's answer names it.
         let (entry, _) = h.entry();
         let mut ready = ready();
@@ -9992,6 +10023,7 @@ mod tests {
         ready.info.author = Some("Coldplay - Topic".into());
         h.answer(Event::Prepared {
             entry,
+            video_id: h.app.playback.version.clone().unwrap_or_default(),
             result: Ok(ready),
         });
         let playing = &h.app.playback.entry.as_ref().unwrap().track;
@@ -11015,9 +11047,8 @@ mod tests {
         assert_eq!(prepares(&h.requests(), true), ["s"]);
     }
 
-    /// A song started by its ID alone that Up next pairs as a music video
-    /// becomes its song while it still gets ready; once it plays, it is
-    /// left alone, with its song's name and cover.
+    /// A song started by its ID alone may be a music video: it is asked for
+    /// its song first, and plays as that. Up next's answer may say so sooner.
     #[test]
     fn a_video_started_by_its_id_alone_becomes_its_song() {
         let mix = |h: &mut Harness| {
@@ -11028,25 +11059,69 @@ mod tests {
                 },
                 None,
             ));
-            assert_eq!(prepares(&h.requests(), true), ["v"], "at once");
+            let asked = h.requests();
+            assert!(prepares(&asked, true).is_empty(), "not the video");
+            assert!(
+                asked
+                    .iter()
+                    .any(|r| matches!(r, Request::SongOf(id) if id == "v"))
+            );
         };
+        let rows = vec![song_of_video("s", "v", true), own_song("b")];
         let mut h = Harness::new();
         mix(&mut h);
-        let rows = vec![song_of_video("s", "v", true), own_song("b")];
         more_songs(&mut h, "v", Some("RDEM1"), rows.clone());
         assert_eq!(prepares(&h.requests(), true), ["s"]);
         assert_eq!(queued(&h), ["s", "b"]);
         assert_eq!(h.app.playback.entry.as_ref().unwrap().track.title, "S");
 
+        // A song after all: it plays.
         let mut h = Harness::new();
         mix(&mut h);
+        h.answer(Event::SongOf("v".into(), Ok(None)));
+        assert_eq!(prepares(&h.requests(), true), ["v"]);
         h.ready();
-        h.requests();
-        more_songs(&mut h, "v", Some("RDEM1"), rows);
-        assert!(prepares(&h.requests(), true).is_empty());
-        assert_eq!(queued(&h), ["v", "b"], "and the song is not queued too");
-        assert_eq!(h.entry().1, "v");
-        assert_eq!(h.app.playback.entry.as_ref().unwrap().track.title, "S");
+        assert_eq!(h.app.playback.state, PlayState::Playing);
+
+        // With the setting off, at once, as it is.
+        let mut h = Harness::new();
+        h.app.settings.songs_first = false;
+        h.act(Action::Play(
+            Target::Watch {
+                video_id: Some("v".into()),
+                playlist_id: Some("RDEM1".into()),
+            },
+            None,
+        ));
+        assert_eq!(prepares(&h.requests(), true), ["v"]);
+    }
+
+    /// The music video's answer, on its way when its song became known,
+    /// does not pass for the song's; nor does the player move on to a video
+    /// it was given before.
+    #[test]
+    fn a_late_answer_for_the_video_is_not_the_songs() {
+        let mut h = Harness::new();
+        play_list(&mut h, vec![music_video("v"), own_song("b")], Some("PL1"));
+        h.answer(Event::SongOf("v".into(), Ok(None)));
+        assert_eq!(prepares(&h.requests(), true), ["v"]);
+        let (entry, _) = h.entry();
+        // Its album's playlist names the song after all.
+        let rows = vec![song_of_video("s", "v", true)];
+        h.app.learn_pairs(&rows);
+        assert_eq!(prepares(&h.requests(), true), ["s"]);
+        h.answer(Event::Prepared {
+            entry,
+            video_id: "v".into(),
+            result: Ok(ready()),
+        });
+        assert_eq!(h.app.playback.state, PlayState::Preparing, "the video's");
+        h.ready();
+        assert_eq!(h.app.playback.state, PlayState::Playing);
+        assert_eq!(h.app.playback.version.as_deref(), Some("s"));
+        // And "it has none" said late takes the song from nobody.
+        h.answer(Event::SongOf("v".into(), Ok(None)));
+        assert!(matches!(h.app.songs_of.get("v"), Some(Some(_))));
     }
 
     /// Nothing is found ahead for a music video under the pointer (it is

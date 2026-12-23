@@ -99,8 +99,8 @@ page inside the app, visible or hidden.
   - When the fast way cannot get a player ready, it rests for 15 minutes
     (`REST_AFTER_FAILURE` in `direct.rs`) and yt-dlp finds songs
     meanwhile, rather than trying again for every song.
-  - A music video about to play is asked for its song: its own `next`,
-    kept (50), once (`Request::SongOf`); never a search, never for a fan's
+  - A music video about to play (or a song started by its ID alone, which
+    may be one) is asked for its song: its own `next`, kept (50), once (`Request::SongOf`); never a search, never for a fan's
     upload or an episode, and not while the pointer rests on it. An album
     whose page or queue names videos has its own playlist read once per
     loading (one request, `Session::album_songs`).

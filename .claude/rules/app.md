@@ -30,9 +30,12 @@ paths:
   or is got ready (`App::version_of` is `None` meanwhile,
   `Request::SongOf`, `App::song_of`), and `App::start_from` puts the
   song in its place. The one playing is never changed under the
-  listener. A fan's upload, an episode and a kind not known play as they
-  are. A new way to put songs in the queue passes them through
-  `App::as_songs`. Pages keep YouTube's rows (a playlist is edited by
+  listener. A fan's upload and an episode play as they are. One started by
+  its ID alone (an artist's Mix) says nothing of its kind, so it is asked
+  too (`App::started_by_id`). An answer (`Event::Prepared`) names the
+  version it is of: the video's, asked for before its song was known, must
+  not pass for the song's. A new way to put songs in the queue passes them
+  through `App::as_songs`. Pages keep YouTube's rows (a playlist is edited by
   them), but an album's, whose own playlist names its songs
   (`Event::AlbumSongs`); a row's "playing" mark is `App::plays_row`.
 - **A radio is asked from a song** (`App::radio_seed`): a music video's

@@ -481,8 +481,11 @@ pub enum Event {
     SignedOut,
     /// A page, for the `load` that asked for it ([`Request::Page`]).
     Page(Route, u64, Result<Page, String>),
+    /// The song to play is ready ([`Request::Prepare`] with `play`), as
+    /// `video_id`, or could not be made ready.
     Prepared {
         entry: u64,
+        video_id: String,
         result: Result<Ready, Failure>,
     },
     /// A song made ready ahead ([`Request::Prepare`] without `play`), as
@@ -1181,9 +1184,12 @@ fn failure_for(request: &Request) -> Option<Event> {
         Request::SignIn(_) => Event::SignInFailed(failed()),
         Request::Page { route, load, .. } => Event::Page(route.clone(), *load, Err(failed())),
         Request::Prepare {
-            entry, play: true, ..
+            entry,
+            video_id,
+            play: true,
         } => Event::Prepared {
             entry: *entry,
+            video_id: video_id.clone(),
             result: Err(Failure {
                 message: failed(),
                 song_only: false,
@@ -1892,6 +1898,7 @@ async fn prepare(shared: &Shared, entry: u64, video_id: String, play: bool) {
         shared.send(if play {
             Event::Prepared {
                 entry,
+                video_id,
                 result: Ok(ready),
             }
         } else {
@@ -1911,6 +1918,7 @@ async fn prepare(shared: &Shared, entry: u64, video_id: String, play: bool) {
             };
             shared.send(Event::Prepared {
                 entry,
+                video_id,
                 result: Err(failure),
             });
         }
@@ -1985,7 +1993,11 @@ async fn prepare(shared: &Shared, entry: u64, video_id: String, play: bool) {
         log::warn!("preparing a song failed: {}", failure.message);
     }
     let result = result.map(|p| ready(&p));
-    shared.send(Event::Prepared { entry, result });
+    shared.send(Event::Prepared {
+        entry,
+        video_id,
+        result,
+    });
 }
 
 async fn up_next(shared: &Shared, video_id: String, playlist_id: Option<String>, queue: u64) {
