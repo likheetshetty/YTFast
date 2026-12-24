@@ -1,28 +1,31 @@
-//! "Tune Radar" (Radar's page): a few old songs, then clips of a few new
-//! ones, and what the listener says of each
+//! "Tune Radar" (Radar's page): a few old songs, then a few new ones, a clip
+//! of each, and what the listener says of it
 //! ([`ytfast_core::tune`]). The clips play in a queue of their own; what
 //! played before is put aside, and goes on from where it was as the window
 //! closes, however it does.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
+
 use ytfast_core::radar;
-use ytfast_core::read::Track;
+use ytfast_core::read::{Thumb, Track};
 use ytfast_core::station::Station;
 use ytfast_core::tune::{Said, clip_from};
 
 use super::{Action, App, Command, Dialog, Event, LeftOff, PlayState, Playback};
 use crate::queue::Queue;
 
-/// The old songs asked about, and the clips of new ones.
+/// The old songs asked about, and the new ones.
 const OLD: usize = 6;
 const NEW: usize = 6;
 /// What it says with nothing to ask about.
 const NOTHING: &str = "Radar needs to know you a little better first. Play a few songs.";
 
-/// One song asked about.
+/// One song asked about, as a clip of it plays.
 pub struct Asked {
     pub track: Track,
-    /// A clip of a new song; else one of the listener's old ones.
-    pub clip: bool,
+    /// A new song; else one of the listener's old ones.
+    pub new: bool,
     genre: Option<String>,
 }
 
@@ -30,9 +33,23 @@ pub struct Asked {
 pub struct Tune {
     pub songs: Vec<Asked>,
     pub at: usize,
-    /// How many were answered.
-    pub answered: usize,
+    /// What was said of each song before that one (`None`: nothing).
+    pub said: Vec<Option<Said>>,
     aside: Option<Aside>,
+    /// The covers shrunk to a few pixels, behind the ones in front
+    /// ([`App::tune_glow`]).
+    glows: RefCell<HashMap<String, egui::TextureHandle>>,
+}
+
+/// How the clip of the song asked about does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Clip {
+    /// It is found, or downloads: a song begun partway sounds once all of it
+    /// has arrived.
+    Coming,
+    Sounds,
+    Paused,
+    Failed,
 }
 
 /// What played before the clips.
@@ -52,6 +69,16 @@ impl Tune {
     /// The song asked about now; `None` when all were.
     pub fn now(&self) -> Option<&Asked> {
         self.songs.get(self.at)
+    }
+
+    /// How many were answered with `said`.
+    pub fn count(&self, said: Said) -> usize {
+        self.said.iter().filter(|s| **s == Some(said)).count()
+    }
+
+    /// This opening of the window: another each time.
+    pub fn opening(&self) -> u64 {
+        self.aside.as_ref().map_or(0, |aside| aside.clips)
     }
 
     /// While the clips play: what to save of the queue they stand in for
@@ -87,12 +114,12 @@ impl App {
             .into_iter()
             .map(|track| Asked {
                 track,
-                clip: false,
+                new: false,
                 genre: None,
             })
             .chain(new.into_iter().map(|(track, genre)| Asked {
                 track,
-                clip: true,
+                new: true,
                 genre,
             }))
             .collect();
@@ -107,8 +134,9 @@ impl App {
         self.tune = Some(Tune {
             songs,
             at: 0,
-            answered: 0,
+            said: Vec::new(),
             aside: None,
+            glows: RefCell::default(),
         });
         self.apply(Action::OpenDialog(Dialog::Tune));
         self.play_clip();
@@ -127,7 +155,7 @@ impl App {
             return;
         };
         tune.at += 1;
-        tune.answered += usize::from(said.is_some());
+        tune.said.push(said);
         if let Some(said) = said {
             let genre = asked.genre.clone();
             self.listening.said(&asked.track, said, genre, radar::now());
@@ -142,12 +170,11 @@ impl App {
             return;
         };
         match tune.now() {
-            Some(asked) if asked.clip => {
+            Some(asked) => {
                 let from = clip_from(asked.track.duration_seconds);
                 let entry = if tune.aside.is_none() {
                     self.put_music_aside();
                     let clips = self.tune.iter().flat_map(|tune| &tune.songs);
-                    let clips = clips.filter(|asked| asked.clip);
                     let clips = clips.map(|asked| asked.track.clone()).collect();
                     self.queue.replace(clips, 0, None)
                 } else {
@@ -162,9 +189,38 @@ impl App {
                     self.start_from(entry, from);
                 }
             }
-            Some(_) => {}
             None => self.stop_clips(),
         }
+    }
+
+    /// How the clip playing does, as it is heard: it is not said to play
+    /// before it sounds.
+    pub fn clip(&self) -> Clip {
+        let status = &self.audio_status;
+        let its_own = self.playback.entry.as_ref().map(|e| e.id) == status.entry;
+        match self.playback.state {
+            PlayState::Failed(_) => Clip::Failed,
+            PlayState::LeftOff => Clip::Paused,
+            PlayState::Preparing if self.playback.start_paused => Clip::Paused,
+            PlayState::Playing if its_own && status.paused => Clip::Paused,
+            PlayState::Playing if its_own && status.running => Clip::Sounds,
+            _ => Clip::Coming,
+        }
+    }
+
+    /// The colours of `thumb`, a few soft pixels, once it has arrived.
+    pub fn tune_glow(&self, ctx: &egui::Context, thumb: Option<&Thumb>) -> Option<egui::TextureId> {
+        let url = thumb?.sized(544);
+        let mut glows = self.tune.as_ref()?.glows.borrow_mut();
+        if let Some(glow) = glows.get(&url) {
+            return Some(glow.id());
+        }
+        let colors = self.images.borrow_mut().summary(&url, &self.backend)?.tiny;
+        let options = egui::TextureOptions::LINEAR;
+        let glow = ctx.load_texture(format!("glow {url}"), colors, options);
+        let id = glow.id();
+        glows.insert(url, glow);
+        Some(id)
     }
 
     /// The queue playing is the clips'.
@@ -223,7 +279,6 @@ impl App {
         if matches!(self.dialog.get_mut(), Some(Dialog::Tune)) {
             *self.dialog.get_mut() = None;
         }
-        let asked = tune.at > 0 || tune.aside.is_some();
         if let Some(aside) = tune.aside {
             self.stop_clips();
             // (Not over something started meanwhile.)
@@ -240,9 +295,7 @@ impl App {
                 }
             }
         }
-        if asked {
-            self.retune_station();
-        }
+        self.retune_station();
         if play {
             self.act(Action::PlayRadar);
         }

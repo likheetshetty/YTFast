@@ -605,7 +605,7 @@ impl Listening {
             let clip = self
                 .answers
                 .get(&track.video_id)
-                .is_some_and(|answer| answer.said.of_clip() && answer.at >= since);
+                .is_some_and(|answer| answer.of_clip() && answer.at >= since);
             if !noted && !clip {
                 let at = now.saturating_sub(taken * 3600);
                 let song = self.heard_from(track, at);
@@ -629,6 +629,8 @@ impl Listening {
             match track.like {
                 // Liked songs are played again and again: when one was
                 // liked, History cannot say.
+                // (Nor is a song there for its clip alone a favourite of now.)
+                Some(Rating::Like) if clip && !noted => {}
                 Some(Rating::Like) => self.account_rating(track, Rating::Like, now, false),
                 Some(Rating::Dislike) => self.account_rating(track, Rating::Dislike, now, true),
                 _ => {}
@@ -1016,6 +1018,7 @@ impl Listening {
                 || !track.playable
                 || track.like == Some(Rating::Dislike)
                 || self.unwanted(track)
+                || self.sent_away(&track.video_id, now)
             {
                 continue;
             }
@@ -1661,7 +1664,9 @@ pub fn rank(listening: &Listening, found: &Found, now: u64) -> Radar {
         .supermix
         .iter()
         .filter(|t| t.kind == TrackKind::Song)
-        .filter(|t| known_songs.binary_search(&t.video_id).is_err())
+        .filter(|t| {
+            known_songs.binary_search(&t.video_id).is_err() || listening.clip_played(&t.video_id)
+        })
         .cloned()
         .collect();
     Radar {

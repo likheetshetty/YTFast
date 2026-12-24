@@ -150,6 +150,19 @@ pub fn spring_within(ctx: &Context, id: Id, target: f32, spring: Spring, within:
     value
 }
 
+/// [`spring`], beginning at `from` the first time it is asked for: for what
+/// is seen to arrive as it opens. At its target at once in a look that does
+/// not move ([`on`]).
+pub fn spring_from(ctx: &Context, id: Id, from: f32, target: f32, spring_kind: Spring) -> f32 {
+    if !on() {
+        return target;
+    }
+    if ctx.data(|data| data.get_temp::<State>(id)).is_none() {
+        put(ctx, id, from);
+    }
+    spring(ctx, id, target, spring_kind)
+}
+
 /// [`spring_within`] for a share (0 to 1) or a scale.
 pub fn spring(ctx: &Context, id: Id, target: f32, spring: Spring) -> f32 {
     spring_within(ctx, id, target, spring, 0.001)

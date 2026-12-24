@@ -28,7 +28,7 @@ mod sharing;
 mod tune;
 
 pub use sharing::{FormTab, ShareAction, Sharing};
-pub use tune::{Asked, Tune};
+pub use tune::{Asked, Clip, Tune};
 
 /// What the app remembers between runs.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -5277,6 +5277,8 @@ impl App {
             PlayState::Preparing if self.playback.start_paused => {
                 self.playback.start_paused = false;
             }
+            // (A clip's cover is a button named Pause from the first.)
+            PlayState::Preparing if self.playback.clip => self.playback.start_paused = true,
             // A song that could not go on, and the song from where YTFast
             // was last closed: each starts where it was.
             PlayState::Failed(_) | PlayState::LeftOff => {
@@ -7924,6 +7926,8 @@ mod tests {
         maximized: bool,
         /// What the last frame drew.
         shapes: Vec<egui::Shape>,
+        /// How soon it asked for the next one.
+        next: Duration,
     }
 
     impl Window {
@@ -7945,6 +7949,7 @@ mod tests {
                 cursor: egui::CursorIcon::Default,
                 maximized: false,
                 shapes: Vec::new(),
+                next: Duration::MAX,
             }
         }
 
@@ -7970,6 +7975,9 @@ mod tests {
             output.textures_delta.clear();
             self.shapes = output.shapes.into_iter().map(|s| s.shape).collect();
             self.cursor = output.platform_output.cursor_icon;
+            let viewports = output.viewport_output.values();
+            let next = viewports.map(|viewport| viewport.repaint_delay).min();
+            self.next = next.unwrap_or(Duration::MAX);
             self.commands.extend(
                 output
                     .viewport_output

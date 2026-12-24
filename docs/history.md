@@ -4,6 +4,30 @@ Newest first: what changed, at whose word, what was tested and where. No
 chat loads this file: search it when you need to know why something is as
 it is. Put a new entry at the top, in a few sentences.
 
+1.24.0 (25 December 2026), at the owner's word ("When I tune radar, why
+aren't the songs playing? Make it look more stylish [...] a little bigger,
+make it have some kind of animation when you click on stuff").
+
+- **Every song in "Tune Radar" plays.** The six old favourites were silent
+  by design, and only the new songs after them had clips. A clip of an old
+  song is no play for Radar, though YouTube's History lists it, and a
+  song still loved comes back all the same.
+- **"Playing a clip" is said only once it sounds**: until then, "Getting the
+  clip" (a song begun partway waits for its whole download).
+- **The window is new**: 600 wide (it was 440), the cover 330 (it was 240)
+  in front of the next ones, the cover's colours behind it, a line for each
+  song in its answer's colour. The cover flies away by what is said of it,
+  hearts come out of a song still loved, and at the end Radar turns once and
+  finds the songs kept. None of the motion in YouTube Music's own look.
+
+Tested on the owner's Windows laptop: formatting, Clippy, all tests
+(723, 4 of them new), the demo in five looks, with four kinds of cover, at the owner's
+window size and at 960 by 600, and films of each answer. Two
+reviews by others who had not made it found 10 faults, all mended, the
+worst that a key held down answered for every song to come, and that an old
+song's clip made it a favourite again after "No longer me". Not tested: real
+clips with the owner's account, and the Mac.
+
 1.23.0 (24 December 2026), at the owner's word ("Build the next steps"):
 steps two and three of Radar's plan (docs/plan.md).
 

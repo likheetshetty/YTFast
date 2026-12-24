@@ -310,11 +310,11 @@ that time). Skip two new songs in a row in their first seconds, and Radar
 plays three songs you know before it tries new ones again. It remembers for
 some weeks which artists and genres went well. **Your finds** lists the new
 songs you met in Radar and liked, or played again. **Tune Radar** (the
-button beside Your stats) takes two minutes, whenever you like: say of six
-old favourites whether they are still you, then hear clips of six new songs
-and say whether you want more like them. Your own music waits meanwhile and
-goes on after it. Your likes do not change; the clips show in your YouTube
-history.
+button beside Your stats) takes two minutes, whenever you like: hear clips
+of six old favourites and say whether they are still you, then of six new
+songs and say whether you want more like them. Press the cover to pause a
+clip. Your own music waits meanwhile and goes on after it. Your likes do not change; the clips
+show in your YouTube history.
 **Artists to try** mixes new artists from your genres; **New
 from your artists** has one new album or single from each artist you
 play. Radar changes every day. It learns from your phone and other

@@ -16,7 +16,7 @@ pub fn cover(app: &App, ui: &egui::Ui, rect: Rect, thumb: Option<&Thumb>, round:
 }
 
 /// How round a cover's corners are, by its width.
-fn cover_radius(width: f32, round: bool) -> CornerRadius {
+pub(super) fn cover_radius(width: f32, round: bool) -> CornerRadius {
     if theme::dynamic() {
         return super::dynamic::cover_radius(width, round);
     }
@@ -264,7 +264,7 @@ pub fn contain(rect: Rect, aspect: f32) -> Rect {
 
 /// The part of a picture of `aspect` (width over height) that fills a
 /// place of `place` (its middle kept), in the texture's coordinates.
-fn fill_uv(aspect: f32, place: f32) -> Rect {
+pub(super) fn fill_uv(aspect: f32, place: f32) -> Rect {
     if aspect <= 0.0 || place <= 0.0 {
         return Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
     }
@@ -1235,7 +1235,7 @@ const DISC: f32 = 0.6;
 /// YouTube Music's play button: it can be read on any cover, so nothing need
 /// darken the cover itself. `strength`: the disc's, and the icon's. (White
 /// discs with dark marks, in 1.20.0, "looks horrible" to the owner.)
-fn on_disc(
+pub(super) fn on_disc(
     ui: &egui::Ui,
     icon: Icon,
     centre: Pos2,

@@ -4,10 +4,16 @@ use ytfast_core::tune::Said;
 
 use super::*;
 
-/// A Radar with old songs and new ones, and `playing` playing at a minute,
-/// the window open.
+/// [`about_to_tune`], and the window open.
 fn tuned(playing: &[&str]) -> Harness {
     let mut h = Harness::new();
+    about_to_tune(&mut h, playing);
+    h.act(Action::OpenTune);
+    h
+}
+
+/// A Radar with old songs and new ones, and `playing` playing at a minute.
+fn about_to_tune(h: &mut Harness, playing: &[&str]) {
     let old = |id: &str| Track {
         like: Some(ytfast_core::read::Rating::Like),
         ..by(id, &format!("Artist{id}"))
@@ -18,17 +24,15 @@ fn tuned(playing: &[&str]) -> Harness {
     });
     if !playing.is_empty() {
         h.play(playing);
-        at(&mut h, 60.0);
+        at(h, 60.0);
     }
     h.requests();
     h.commands();
-    h.act(Action::OpenTune);
-    h
 }
 
 fn shown(h: &Harness) -> Option<(&str, bool)> {
     let asked = h.app.tune.as_ref()?.now()?;
-    Some((asked.track.video_id.as_str(), asked.clip))
+    Some((asked.track.video_id.as_str(), asked.new))
 }
 
 fn say(h: &mut Harness, said: Option<Said>) {
@@ -44,18 +48,24 @@ fn run_pushed(h: &mut Harness) {
 }
 
 #[test]
-fn old_songs_are_asked_about_then_clips_play_and_the_music_goes_on() {
-    let mut h = tuned(&["a", "b"]);
-    let queue = h.app.queue.generation();
-    // Two old songs: the music plays on.
+fn old_songs_then_new_ones_play_as_clips_and_the_music_goes_on() {
+    let mut h = Harness::new();
+    about_to_tune(&mut h, &["a", "b"]);
+    let before = h.app.queue.generation();
+    h.act(Action::OpenTune);
+    // Two old songs, each heard as it is asked about.
     for _ in 0..2 {
-        assert!(!shown(&h).unwrap().1);
-        assert_eq!(h.entry().1, "a");
+        let (old, new) = shown(&h).map(|(id, new)| (id.to_string(), new)).unwrap();
+        assert!(!new);
+        assert_eq!(h.entry().1, old);
+        assert_eq!(h.app.playback.start_at, 60.0);
+        h.ready();
         say(&mut h, Some(Said::Love));
+        assert!(!h.app.listening.knows(&old), "a clip is no play");
     }
-    // Then the clips, each past its intro.
-    let (first, clip) = shown(&h).map(|(id, clip)| (id.to_string(), clip)).unwrap();
-    assert!(clip);
+    // Then the new ones, each past its intro too.
+    let (first, new) = shown(&h).map(|(id, new)| (id.to_string(), new)).unwrap();
+    assert!(new);
     assert_eq!(h.entry().1, first);
     assert_eq!(h.app.playback.start_at, 60.0);
     assert!(h.app.playback.clip);
@@ -80,7 +90,10 @@ fn old_songs_are_asked_about_then_clips_play_and_the_music_goes_on() {
     say(&mut h, Some(Said::Less));
     // Done: silence until it is closed, then the music from where it was.
     assert!(h.app.tune.as_ref().unwrap().now().is_none());
-    assert_eq!(h.app.tune.as_ref().unwrap().answered, 4);
+    let tune = h.app.tune.as_ref().unwrap();
+    let (love, more) = (Some(Said::Love), Some(Said::More));
+    assert_eq!(tune.said, [love, love, more, None, Some(Said::Less)]);
+    assert_eq!((tune.count(Said::Love), tune.count(Said::Gone)), (2, 0));
     assert!(h.app.playback.entry.is_none());
     h.requests();
     h.act(Action::CloseTune { play: false });
@@ -88,7 +101,7 @@ fn old_songs_are_asked_about_then_clips_play_and_the_music_goes_on() {
     assert_eq!((h.entry().1, h.app.playback.start_at), ("a", 60.0));
     assert_eq!(h.app.playback.state, PlayState::Preparing);
     assert_eq!(prepares(&h.requests(), true), ["a"]);
-    assert_eq!(h.app.queue.generation(), queue, "the same queue");
+    assert_eq!(h.app.queue.generation(), before, "the same queue");
     // The clips are no plays; what was said is noted.
     assert!(!h.app.listening.knows(&first));
     assert!(!h.app.listening.met().contains_key(&first));
@@ -100,9 +113,11 @@ fn old_songs_are_asked_about_then_clips_play_and_the_music_goes_on() {
 /// Escape in the middle of a clip: the music is back, paused if it was.
 #[test]
 fn closing_the_window_brings_the_music_back_as_it_was() {
-    let mut h = tuned(&["a", "b"]);
+    let mut h = Harness::new();
+    about_to_tune(&mut h, &["a", "b"]);
     h.app.audio.set_status(|s| s.paused = true);
     h.frame();
+    h.act(Action::OpenTune);
     say(&mut h, None);
     say(&mut h, None);
     h.ready();
@@ -113,10 +128,12 @@ fn closing_the_window_brings_the_music_back_as_it_was() {
     assert_eq!(h.entry().1, "a");
     assert_eq!(h.app.playback.state, PlayState::LeftOff);
     assert!(prepares(&h.requests(), true).is_empty(), "still paused");
-    // With no clip begun, nothing was stopped.
+    // Closed at once, it goes on from its second.
     let mut h = tuned(&["a"]);
+    h.requests();
     h.act(Action::CloseTune { play: false });
-    assert_eq!(h.app.playback.state, PlayState::Playing);
+    assert_eq!((h.entry().1, h.app.playback.start_at), ("a", 60.0));
+    assert_eq!(prepares(&h.requests(), true), ["a"]);
     // With nothing playing before, nothing does after.
     let mut h = tuned(&[]);
     say(&mut h, None);
@@ -381,10 +398,10 @@ fn songs_for_the_queue_put_aside_wait_for_it() {
 /// Playing as music videos before, it does after.
 #[test]
 fn the_video_mode_comes_back() {
-    let mut h = tuned(&["a"]);
+    let mut h = Harness::new();
+    about_to_tune(&mut h, &["a"]);
     h.app.video_mode = true;
-    say(&mut h, None);
-    say(&mut h, None);
+    h.act(Action::OpenTune);
     assert!(!h.app.video_mode);
     h.act(Action::CloseTune { play: false });
     assert!(h.app.video_mode);
@@ -394,7 +411,8 @@ fn the_video_mode_comes_back() {
 /// of the song in it.
 #[test]
 fn a_video_goes_on_where_it_was() {
-    let mut h = tuned(&["v"]);
+    let mut h = Harness::new();
+    about_to_tune(&mut h, &["v"]);
     h.app.song_videos.insert(
         "v".into(),
         Some(VideoPair {
@@ -407,8 +425,7 @@ fn a_video_goes_on_where_it_was() {
         }),
     );
     h.app.video_mode = true;
-    say(&mut h, None);
-    say(&mut h, None);
+    h.act(Action::OpenTune);
     h.act(Action::CloseTune { play: false });
     assert_eq!(h.app.playback.start_at, 60.0);
 }
@@ -416,14 +433,14 @@ fn a_video_goes_on_where_it_was() {
 /// The queue had ended and waited for more songs: it still does.
 #[test]
 fn a_queue_that_waited_for_more_goes_on_with_them() {
-    let mut h = tuned(&["a"]);
+    let mut h = Harness::new();
+    about_to_tune(&mut h, &["a"]);
     let (playing, _) = h.entry();
     h.app.audio.set_status(|s| s.ended = Some(playing));
     h.frame();
     assert_eq!(h.app.playback.state, PlayState::WaitingForMore);
     let queue = h.app.queue.generation();
-    say(&mut h, None);
-    say(&mut h, None);
+    h.act(Action::OpenTune);
     h.answer(Event::UpNext {
         video_id: "a".into(),
         playlist_id: Some("RDAMVMa".into()),
@@ -452,4 +469,153 @@ fn a_first_clip_left_at_once_is_not_new_again() {
         h.act(Action::Next);
     }
     assert!(!queued(&h).contains(&clip));
+}
+
+/// The old songs sound too, from the first: until 1.23.0 only the new ones
+/// did, and the window seemed broken. And a clip is said to play only once
+/// it does: begun partway, a song waits for all of its download, silent.
+#[test]
+fn every_song_sounds_and_is_said_to_play_only_then() {
+    let mut h = tuned(&["a"]);
+    let songs = &h.app.tune.as_ref().unwrap().songs;
+    let asked: Vec<String> = songs.iter().map(|s| s.track.video_id.clone()).collect();
+    assert_eq!((asked.len(), queued(&h)), (5, asked.clone()));
+    let first = asked[0].as_str();
+    assert_eq!(prepares(&h.requests(), true), [first]);
+    // Paused as it is found: it waits so, and Play lets it sound.
+    h.act(Action::TogglePause);
+    assert_eq!(h.app.clip(), Clip::Paused);
+    h.act(Action::TogglePause);
+    // The music put aside is still what the player last told of.
+    h.app.audio.set_status(|s| s.running = true);
+    h.frame();
+    assert_eq!(h.app.clip(), Clip::Coming);
+    h.ready();
+    h.app.audio.set_status(|s| s.running = false);
+    at(&mut h, 60.0);
+    assert_eq!(h.app.playback.state, PlayState::Playing);
+    assert_eq!(h.app.clip(), Clip::Coming, "it still downloads");
+    h.app.audio.set_status(|s| s.running = true);
+    h.frame();
+    assert_eq!(h.app.clip(), Clip::Sounds);
+    h.app
+        .audio
+        .set_status(|s| (s.running, s.paused) = (false, true));
+    h.frame();
+    assert_eq!(h.app.clip(), Clip::Paused);
+    // The next one is made ready meanwhile.
+    assert_eq!(prepares(&h.requests(), false), [asked[1].as_str()]);
+}
+
+/// Every part of the window is drawn in every look; its buttons answer, a double-click once; and once nothing
+/// sounds or moves, it draws no more.
+#[test]
+fn the_window_answers_and_comes_to_rest_in_every_look() {
+    use crate::theme::Theme;
+    for look in Theme::ALL {
+        let mut w = Window::new(look);
+        for route in [Route::Home, Route::Library] {
+            let page = Loadable::Ready(crate::demo::page(&route, None));
+            w.h.app.pages.insert(route, page);
+        }
+        about_to_tune(&mut w.h, &["a"]);
+        w.h.act(Action::OpenTune);
+        w.h.ready();
+        let (entry, _) = w.h.entry();
+        w.h.app
+            .audio
+            .set_status(|s| (s.entry, s.running) = (Some(entry), true));
+        let rest = |w: &mut Window| {
+            for _ in 0..25 {
+                w.h.frame();
+                w.frame(Vec::new());
+            }
+        };
+        let has = |w: &Window, name: &str| w.named.iter().any(|(n, _)| n == name);
+        rest(&mut w);
+        for name in [
+            "Still love it",
+            "Not now",
+            "No longer me",
+            "Skip",
+            "Pause the clip",
+        ] {
+            assert!(has(&w, name), "{look:?}: {name}");
+        }
+        // While a clip sounds: some thirty pictures a second, no more.
+        if crate::motion::on() {
+            assert!(
+                w.next >= Duration::from_millis(30),
+                "{look:?}: {:?}",
+                w.next
+            );
+            assert!(
+                w.next <= Duration::from_millis(60),
+                "{look:?}: {:?}",
+                w.next
+            );
+        }
+        let press = |w: &mut Window, name: &str, times: usize| {
+            let named = w.named.iter().find(|(n, _)| n == name);
+            let at = named
+                .unwrap_or_else(|| panic!("{look:?}: {name}"))
+                .1
+                .center();
+            w.frame(vec![egui::Event::PointerMoved(at)]);
+            for _ in 0..times {
+                for pressed in [true, false] {
+                    w.frame(vec![egui::Event::PointerButton {
+                        pos: at,
+                        button: egui::PointerButton::Primary,
+                        pressed,
+                        modifiers: egui::Modifiers::NONE,
+                    }]);
+                }
+            }
+            w.frame(vec![egui::Event::PointerGone]);
+        };
+        let said = |w: &Window| w.h.app.tune.as_ref().unwrap().said.clone();
+        press(&mut w, "Still love it", 2);
+        assert_eq!(said(&w), [Some(Said::Love)], "{look:?}: once");
+        rest(&mut w);
+        // Nor does a key held down answer for the next songs.
+        let key = |pressed| egui::Event::Key {
+            key: egui::Key::Enter,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let window = egui::Id::new(("tune", w.h.app.tune.as_ref().unwrap().opening()));
+        let button = window.with("No longer me");
+        w.h.ctx.memory_mut(|memory| memory.request_focus(button));
+        w.frame(Vec::new());
+        for _ in 0..9 {
+            w.frame(vec![key(true)]);
+        }
+        w.frame(vec![key(false)]);
+        assert_eq!(said(&w).len(), 2, "{look:?}: held");
+        rest(&mut w);
+        assert!(w.texts.iter().any(|t| t == "Do you want more like this?"));
+        assert!(has(&w, "More like this") && !has(&w, "Still love it"));
+        press(&mut w, "More like this", 1);
+        rest(&mut w);
+        press(&mut w, "Not for me", 1);
+        rest(&mut w);
+        press(&mut w, "Skip", 1);
+        rest(&mut w);
+        assert_eq!(said(&w).len(), 5);
+        assert!(has(&w, "Play Radar now") && has(&w, "Done"));
+        for words in ["Still loved: 1", "Left out: 2"] {
+            assert!(w.texts.iter().any(|t| t == words), "{look:?}: {words}");
+        }
+        assert!(
+            w.next > Duration::from_millis(500),
+            "{look:?}: {:?}",
+            w.h.ctx.repaint_causes()
+        );
+        press(&mut w, "Done", 1);
+        assert!(w.h.app.tune.is_none());
+    }
+    crate::theme::set(Theme::YouTubeMusic);
 }

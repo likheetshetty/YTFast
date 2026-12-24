@@ -1,6 +1,7 @@
 //! "Tune Radar": a few songs shown one at a time, when the listener wants,
-//! and what they say of each. First songs loved long ago (still loved, not
-//! now, no longer theirs), then clips of new ones (more like this, or not).
+//! and what they say of each, as a clip of it plays. First songs loved long
+//! ago (still loved, not now, no longer theirs), then new ones (more like
+//! this, or not).
 //!
 //! What was said is kept on the computer with the rest of the record
 //! ([`Listening`]); nothing of it changes the account: a song that is "no
@@ -29,6 +30,10 @@ const NOT_NOW_DAYS: u64 = 60;
 const SOON_DAYS: u64 = 30;
 /// The same old song is not asked about again within a year.
 const ASK_AGAIN_DAYS: u64 = 365;
+/// Heard then and passed over with no word, it may be after this many.
+const PASSED_DAYS: u64 = 60;
+/// An answer given so long ago (in seconds) is not of the clip playing now.
+const SAME_CLIP: u64 = 3600;
 /// The answers kept: the oldest go first.
 const MOST_ANSWERS: usize = 1000;
 
@@ -46,13 +51,13 @@ pub enum Said {
     More,
     /// A clip: not for me.
     Less,
-    /// A clip heard, and nothing said.
+    /// A clip heard, of either, and nothing said.
     Heard,
 }
 
 impl Said {
-    /// Said of a new song's clip.
-    pub fn of_clip(self) -> bool {
+    /// Said of a new song's clip (or nothing said).
+    fn of_new(self) -> bool {
         matches!(self, Self::More | Self::Less | Self::Heard)
     }
 }
@@ -67,6 +72,17 @@ pub struct Answer {
     /// The genre a new song was played for.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub genre: Option<String>,
+    /// A clip of it sounded: the account's History lists that as a play.
+    /// (1.23.0 played clips of new songs only, and did not say.)
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub clip: bool,
+}
+
+impl Answer {
+    /// A clip of it may be in the account's History.
+    pub(crate) fn of_clip(&self) -> bool {
+        self.clip || self.said.of_new()
+    }
 }
 
 impl Listening {
@@ -78,6 +94,8 @@ impl Listening {
         if said == Said::Less {
             self.not_interested(&Unwanted::Song(track.clone()));
         }
+        // (Its clip was noted before the answer, when it broke off.)
+        let clip = self.answers.get(&track.video_id).is_some_and(|a| a.clip);
         self.answers.insert(
             track.video_id.clone(),
             Answer {
@@ -85,6 +103,7 @@ impl Listening {
                 said,
                 track: track.clone(),
                 genre,
+                clip,
             },
         );
         if self.answers.len() > MOST_ANSWERS {
@@ -118,11 +137,21 @@ impl Listening {
             .collect()
     }
 
-    /// A clip played, and nothing was said of it (yet).
+    /// A clip of a song sounded; nothing was said of it, or just now.
     pub fn clip_heard(&mut self, track: &Track, now: u64) {
-        if !self.answers.contains_key(&track.video_id) {
+        let id = &track.video_id;
+        let answered = |answer: &Answer| now.saturating_sub(answer.at) < SAME_CLIP;
+        if !self.answers.get(id).is_some_and(answered) {
             self.said(track, Said::Heard, None, now);
         }
+        if let Some(answer) = self.answers.get_mut(id) {
+            answer.clip = true;
+        }
+    }
+
+    /// The account's History may list this song for its clip alone.
+    pub(crate) fn clip_played(&self, id: &str) -> bool {
+        self.answers.get(id).is_some_and(Answer::of_clip)
     }
 
     /// An old song said lately to be loved still.
@@ -136,7 +165,7 @@ impl Listening {
     pub(crate) fn clips_heard(&self) -> impl Iterator<Item = &Track> {
         self.answers
             .values()
-            .filter(|answer| answer.said.of_clip())
+            .filter(|answer| answer.said.of_new())
             .map(|answer| &answer.track)
     }
 
@@ -172,7 +201,7 @@ impl Listening {
 
     /// The old songs to ask about: as they would come back
     /// ([`Listening::old_loves`]), one of each artist, none asked about in
-    /// the last year.
+    /// the last year (or passed over lately).
     pub fn old_to_ask(
         &self,
         radar: &Radar,
@@ -186,9 +215,13 @@ impl Listening {
             .into_iter()
             .map(|back| back.track)
             .filter(|track| {
-                self.answers
-                    .get(&track.video_id)
-                    .is_none_or(|a| now.saturating_sub(a.at) >= ASK_AGAIN_DAYS * DAY)
+                self.answers.get(&track.video_id).is_none_or(|answer| {
+                    let days = match answer.said {
+                        Said::Heard => PASSED_DAYS,
+                        _ => ASK_AGAIN_DAYS,
+                    };
+                    now.saturating_sub(answer.at) >= days * DAY
+                })
             })
             .filter(|track| {
                 let keys = track_keys(track);
@@ -347,6 +380,93 @@ mod tests {
         listening.take_account(&account, NOW);
         assert!(!listening.knows("wanted"));
         assert_eq!(listening.clips_liked(NOW).len(), 1);
+    }
+
+    /// A clip of an old song is no play either: loved still, it comes back
+    /// soon, though the account's History now lists it.
+    #[test]
+    fn an_old_song_still_comes_back_after_its_clip() {
+        let mut radar = with_old(&["loved", "passed", "phone"]);
+        let mut listening = Listening::default();
+        for id in ["loved", "phone"] {
+            listening.said(&song(id), Said::Love, None, NOW);
+        }
+        for id in ["loved", "passed", "phone"] {
+            listening.clip_heard(&song(id), NOW + 5);
+        }
+        assert!(listening.still_loved("loved", NOW), "what was said stays");
+        let history = |ago| AccountPlays {
+            history: ["loved", "passed", "phone"]
+                .iter()
+                .map(|id| (as_liked(id), ago))
+                .collect(),
+            ..AccountPlays::default()
+        };
+        listening.take_account(&history(Ago::Today), NOW + 3600);
+        radar.known = vec!["loved".into(), "passed".into(), "phone".into()];
+        let back = olds(&listening, &radar, NOW + 3600);
+        assert_eq!(back.len(), 3, "{back:?}");
+        // Nor is it a favourite of now, whose radio finds new songs.
+        assert!(!listening.knows("passed") && !listening.knows("loved"));
+        // The next Radar, made from that History, keeps it too.
+        let found = crate::radar::Found {
+            history: vec![as_liked("loved"), as_liked("other")],
+            supermix: vec![as_liked("loved"), as_liked("other")],
+            ..Default::default()
+        };
+        let next = crate::radar::rank(&listening, &found, NOW + DAY);
+        let kept: Vec<&str> = next.old.iter().map(|t| t.video_id.as_str()).collect();
+        assert_eq!(kept, ["loved"]);
+        // Played whole on the phone later on: heard.
+        let later = NOW + 5 * DAY;
+        let account = AccountPlays {
+            history: vec![(as_liked("phone"), Ago::Today)],
+            ..AccountPlays::default()
+        };
+        listening.take_account(&account, later);
+        assert!(!olds(&listening, &radar, later).contains(&"phone".into()));
+        // Passed over with no word, it is not asked about again at once.
+        let ask = |days: u64| -> Vec<String> {
+            let now = NOW + days * DAY;
+            listening
+                .old_to_ask(&radar, &Likes::default(), now, 1, 6)
+                .into_iter()
+                .map(|track| track.video_id)
+                .collect()
+        };
+        assert!(ask(10).is_empty());
+        assert_eq!(ask(61), ["passed"]);
+        // A clip long after an answer is a new one.
+        listening.clip_heard(&song("loved"), NOW + 400 * DAY);
+        assert!(!listening.still_loved("loved", NOW + 401 * DAY));
+        assert_eq!(listening.answers["loved"].at, NOW + 400 * DAY);
+    }
+
+    /// A clip that broke off is noted before it is answered; and what is no
+    /// longer theirs lends no radio, however short the record.
+    #[test]
+    fn an_answer_after_the_clip_keeps_that_it_played() {
+        let mut listening = Listening::default();
+        listening.clip_heard(&song("a"), NOW);
+        listening.said(&song("a"), Said::Gone, None, NOW + 5);
+        assert!(listening.clip_played("a"));
+        let account = AccountPlays {
+            history: vec![(as_liked("a"), Ago::Today)],
+            ..AccountPlays::default()
+        };
+        listening.take_account(&account, NOW + 3600);
+        assert!(listening.sent_away("a", NOW + 3600));
+        assert!(!listening.knows("a"));
+        let seeds = listening.seeds(&[as_liked("a"), as_liked("b")], &[], NOW + 3600);
+        let seeds: Vec<&str> = seeds.iter().map(|s| s.video_id.as_str()).collect();
+        assert_eq!(seeds, ["b"]);
+    }
+
+    fn as_liked(id: &str) -> Track {
+        Track {
+            like: Some(Rating::Like),
+            ..song(id)
+        }
     }
 
     /// Another version of a song sent away is that song; Home naming it is

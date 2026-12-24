@@ -388,7 +388,9 @@ impl Listening {
             let fits = !id.is_empty()
                 && track.playable
                 && track.kind == TrackKind::Song
-                && !known.contains(id)
+                // (There for its clip alone, it was not heard: a play since is
+                // in the record.)
+                && (!known.contains(id) || self.clip_played(id))
                 && quiet(id)
                 && !lately.contains(&key)
                 && !self.turned_away(id, now)

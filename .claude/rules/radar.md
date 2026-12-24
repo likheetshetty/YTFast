@@ -152,18 +152,31 @@ paths:
   join the next one's for half their score, 200 in all.
 - **"Tune Radar"** (`tune.rs`, `app/tune.rs`, `views/tune.rs`; from 1.23.0,
   the owner's idea of a setup phase, made short and never asked for): up to
-  six old songs, one of an artist, each asked about once a year ("Still
+  six old songs, one of an artist, each asked about once a year (passed over
+  with no word, after 60 days; "Still
   love it": before the other old ones for 30 days, one in two; "Not now":
   rests 60 days; "No longer me": out of Radar until the listener plays it
-  themselves), then clips of up to six new ones ("More like this": the
+  themselves), then up to six new ones ("More like this": the
   first new songs of the next station; "Not for me": as Not interested).
-  Nothing of it changes the account. The clips play in a queue of their own
-  from a third into the song (a minute at most); the listener's queue is
+  Nothing of it changes the account. **Every song asked about plays a clip**,
+  the old ones too: silent until 1.24.0, they made the window look broken to
+  the owner. The clips play in a queue of their
+  own from a third into the song (a minute at most); such a song sounds once
+  all of it has arrived, so `App::clip` says "Getting the clip" until then,
+  never "Playing". The listener's queue is
   put aside whole (`Queue::put_aside`) and comes back however the window
   closes (`App::watch_tune`), with its station, its songs lined up and its
   second, playing if it was. A clip is no play for Radar
   (`Playback::clip`), though YouTube is told of it as of any: the record
-  skips it when History lists it (`Listening::take_account`).
+  skips it when History lists it (`Listening::take_account`), and an
+  old song whose clip alone put it there still comes back
+  (`Listening::clip_played`).
+- **How that window moves** (`views/tune.rs`): everything follows one spring,
+  from one song's number to the next, so quick answers never leave a part
+  behind. What is wanted flies up to the right, what is not falls to the
+  left, "Not now" sinks back; the button pressed shows its colour. An icon
+  that grows or flies is one picture drawn at any size (`stamp`): a new
+  picture for each size is slow, and none at all shows egui's red mark.
 - Radar's "Your stats" button opens the listener's own numbers
   (`Route::Stats`, drawn as Settings is, by `views/stats.rs`, from
   `stats::stats`): this week's, this month's (the plays kept with their
