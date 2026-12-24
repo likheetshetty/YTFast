@@ -4,6 +4,33 @@ Newest first: what changed, at whose word, what was tested and where. No
 chat loads this file: search it when you need to know why something is as
 it is. Put a new entry at the top, in a few sentences.
 
+1.23.0 (24 December 2026), at the owner's word ("Build the next steps"):
+steps two and three of Radar's plan (docs/plan.md).
+
+- **Radar remembers between days** which artists and genres went well, and
+  forgets by half in two weeks (`memory.rs`). Until now each start of the
+  station knew nothing of the last one.
+- **"Not now"**: after two new songs skipped at once in a row, three songs
+  the listener knows.
+- **"Your finds"**, the page's first row: the new songs met in Radar and
+  kept.
+- **"Tune Radar"**, a window of twelve songs at most: old favourites (still
+  love it, not now, no longer me) and clips of new songs (more like this,
+  not for me). What played before waits and goes on after it.
+- **New songs from more places**, with as many requests as before: the
+  radios of a song found in Radar and of one loved long ago take turns with
+  the favourites', and songs that did not play stay for the next day.
+
+Tested on the owner's Windows laptop: formatting, Clippy, all tests (719,
+35 of them new), a listener made up for 70 days (nothing back within 5
+days; a genre they mostly skipped came as one new song in twelve), and the
+demo in five looks and a small window. Reviews by others who had not made
+it found 22 faults, all mended; the worst: a clip of the evening counted as
+a play the next morning and then never came, and a song refused as Radar
+was tuned could still play next. Not tested: a real Radar of the owner's
+account with these seeds, real clips, weeks of real use, and the Mac. The
+numbers are guesses.
+
 1.22.0 (24 December 2026), at the owner's word: "help people discover new
 songs, re listen to really old songs they haven't listened to in a while",
 after research they asked for (docs/plan.md, "Radar, the plan of December

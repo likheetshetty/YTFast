@@ -19,6 +19,7 @@ mod sidebar;
 mod signin;
 mod stats;
 mod topbar;
+mod tune;
 mod video;
 mod widgets;
 mod window_frame;

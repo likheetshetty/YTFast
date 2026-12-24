@@ -35,6 +35,7 @@ use crate::names;
 use crate::read::{
     Card, CardLook, Item, Page, PageKind, Rating, Section, Shape, Target, Thumb, Track, TrackKind,
 };
+use crate::tune::Answer;
 
 /// Songs whose radios are asked for.
 const SEEDS: usize = 3;
@@ -98,6 +99,12 @@ pub const RADAR_VERSION: u32 = 6;
 const ARTIST_AFTER: usize = 3;
 /// The pause between two requests, so that they come as a listener's do.
 const PAUSE: Duration = Duration::from_millis(300);
+/// A song found in the station gives its radio for so long.
+const FIND_SEEDS_DAYS: u64 = 45;
+/// What a song of the last Radar that did not play is worth in the next.
+const FROM_BEFORE: f64 = 0.5;
+/// The finds the page shows, the last first.
+const FINDS_SHOWN: usize = 40;
 /// Radar is made again after a day (by the computer's clock).
 pub const FRESH_FOR: u64 = 24 * 60 * 60;
 
@@ -413,6 +420,9 @@ pub struct Listening {
     /// became of each of its picks ([`crate::comeback`]).
     pub(crate) met: BTreeMap<String, Met>,
     pub(crate) picks: Vec<Picked>,
+    /// What the listener said as they tuned Radar ([`crate::tune`]), by
+    /// song.
+    pub(crate) answers: BTreeMap<String, Answer>,
 }
 
 /// The keys an artist is known by: its page (`id:UC...`), and its name
@@ -590,7 +600,13 @@ impl Listening {
                 .log
                 .iter()
                 .any(|p| p.id == track.video_id && p.at >= since && p.at <= until);
-            if !noted {
+            // A clip heard as Radar was tuned: YouTube lists it as a play.
+            // (One heard late counts as yesterday's by the next morning.)
+            let clip = self
+                .answers
+                .get(&track.video_id)
+                .is_some_and(|answer| answer.said.of_clip() && answer.at >= since);
+            if !noted && !clip {
                 let at = now.saturating_sub(taken * 3600);
                 let song = self.heard_from(track, at);
                 song.plays += 1;
@@ -724,6 +740,7 @@ impl Listening {
             && self.log.is_empty()
             && self.ratings.is_empty()
             && self.picks.is_empty()
+            && self.answers.is_empty()
     }
 
     /// The plays of the last [`LOG_DAYS`] days, oldest first.
@@ -1017,6 +1034,80 @@ impl Listening {
             extra *= 0.9;
         }
         drawn
+    }
+
+    /// The songs whose radios Radar asks for: [`Listening::seeds`], one of
+    /// them in place of a song found in the station lately and kept, when
+    /// there is one, and every other day one in place of a song loved long
+    /// ago (of `supermix`, the account's). On the days between, the smaller
+    /// genres take turns there. As many as before, so as many requests.
+    pub fn radio_seeds(
+        &self,
+        history: &[Track],
+        liked: &[Track],
+        supermix: &[Track],
+        now: u64,
+    ) -> Vec<Seed> {
+        let mut seeds = self.seeds(history, liked, now);
+        let day = now / 86_400;
+        let genres = self.artist_genres();
+        let seed = |track: &Track, weight: f64| Seed {
+            video_id: track.video_id.clone(),
+            title: track.title.clone(),
+            keys: track_keys(track),
+            weight,
+            genre: self.genre_with(
+                &genres,
+                &track.video_id,
+                track.artist_id.as_deref(),
+                &track.artists,
+            ),
+        };
+        // One of `tracks`, another each day, in the place `at`.
+        let put = |seeds: &mut Vec<Seed>, tracks: Vec<Track>, at: usize| {
+            let place = seeds.get(at).or(seeds.last());
+            let weight = place.map_or(1.0, |s| s.weight.max(1.0));
+            let start = (Random::new(day).unit() * tracks.len() as f64) as usize;
+            let new = tracks
+                .iter()
+                .cycle()
+                .skip(start)
+                .take(tracks.len())
+                .map(|track| seed(track, weight))
+                .find(|new| {
+                    !seeds.iter().any(|s| {
+                        s.video_id == new.video_id || s.keys.iter().any(|k| new.keys.contains(k))
+                    })
+                });
+            match (new, seeds.get_mut(at)) {
+                (Some(new), Some(place)) => *place = new,
+                (Some(new), None) => seeds.push(new),
+                (None, _) => {}
+            }
+        };
+        if day.is_multiple_of(2) {
+            let old = supermix
+                .iter()
+                .filter(|t| t.like == Some(Rating::Like) && t.kind == TrackKind::Song)
+                .filter(|t| !self.knows(&t.video_id) && !self.unwanted(t))
+                .filter(|t| !self.sent_away(&t.video_id, now))
+                .filter(|t| !history.iter().any(|h| h.video_id == t.video_id));
+            // Those of a genre known first: the station mixes by genre.
+            let (known, others): (Vec<Track>, Vec<Track>) =
+                old.cloned().partition(|t| seed(t, 0.0).genre.is_some());
+            put(&mut seeds, if known.is_empty() { others } else { known }, 1);
+        } else if (day / 2).is_multiple_of(2) && seeds.len() > 2 {
+            seeds.swap(1, 2);
+        }
+        let since = now.saturating_sub(FIND_SEEDS_DAYS * 86_400);
+        let found = self
+            .finds()
+            .into_iter()
+            .filter(|t| self.met.get(&t.video_id).is_some_and(|m| m.first >= since))
+            .take(DRAWN_FROM)
+            .collect();
+        put(&mut seeds, found, 2);
+        seeds
     }
 
     /// The artists whose pages are asked for: those the listener plays
@@ -1381,7 +1472,7 @@ pub async fn gather(
     );
     // What the listener plays on every device, before choosing from it.
     listening.take_account(&found.account, now);
-    for seed in listening.seeds(&found.history, &found.liked, now) {
+    for seed in listening.radio_seeds(&found.history, &found.liked, &found.supermix, now) {
         tokio::time::sleep(PAUSE).await;
         let radio = session.radio_songs(&seed.video_id).await;
         let (tracks, result) = match radio {
@@ -2015,12 +2106,22 @@ impl Radar {
         self.version == RADAR_VERSION && now >= self.made && now - self.made < FRESH_FOR
     }
 
-    /// The page: its rows, leaving out what has since been marked
+    /// The songs the listener found in the station and kept
+    /// ([`Listening::finds`]), then its other rows, leaving out what has since been marked
     /// unwanted (what was kept beyond a row's first ones comes forward).
     /// An empty row is left out. The station's songs are not shown: the
     /// page's button plays them.
     pub fn page(&self, listening: &Listening) -> Page {
         let mut sections = Vec::new();
+        let mut finds = listening.finds();
+        finds.truncate(FINDS_SHOWN);
+        if !finds.is_empty() {
+            sections.push(row(
+                "Your finds",
+                "Songs you met here and kept".to_string(),
+                finds.into_iter().map(Item::Track).collect(),
+            ));
+        }
         let shown: Vec<&ArtistPick> = self
             .artists
             .iter()
@@ -2119,9 +2220,28 @@ impl Radar {
         }
     }
 
-    /// Takes over the old songs of the Radar `before` it that it does not
-    /// have: My Supermix shows others from day to day.
-    pub fn keep_old_of(&mut self, before: &Self) {
+    /// Takes over what the Radar `before` it had and it does not: old
+    /// songs (My Supermix shows others from day to day), and new ones that
+    /// did not play, for less each day.
+    pub fn take_over(&mut self, before: &Self, listening: &Listening) {
+        if before.version == self.version {
+            let names = listening.song_keys();
+            let mut pool = std::mem::take(&mut self.pool);
+            let ids: HashSet<String> = pool.iter().map(|p| p.track.video_id.clone()).collect();
+            pool.extend(
+                before
+                    .pool
+                    .iter()
+                    .filter(|p| !ids.contains(&p.track.video_id))
+                    .filter(|p| !knows_song(&p.track, |id| listening.knows(id), &names))
+                    .map(|p| Pick {
+                        score: p.score * FROM_BEFORE,
+                        ..p.clone()
+                    }),
+            );
+            pool.sort_by(|a, b| b.score.total_cmp(&a.score));
+            self.pool = few_per_artist(pool, POOL_KEPT, POOL_PER_ARTIST, |p| track_keys(&p.track));
+        }
         for track in &before.old {
             if self.old.len() >= OLD_KEPT {
                 break;
@@ -3247,5 +3367,107 @@ mod tests {
             .map(|t| t.video_id)
             .collect();
         assert_eq!(missing, ["a1", "b1"]);
+    }
+
+    /// Two days running, from an even one.
+    const EVEN: u64 = NOW - (NOW / DAY % 2) * DAY;
+
+    #[test]
+    fn an_old_love_a_smaller_genre_and_a_find_give_radios_too() {
+        let mut listening = listener(&[("Pop", 8), ("Rock", 3), ("Jazz", 2)]);
+        let old = Track {
+            like: Some(Rating::Like),
+            ..song("old", "Old")
+        };
+        let heard_lately = Track {
+            like: Some(Rating::Like),
+            ..song("Pop-song0", "Pop0")
+        };
+        let supermix = vec![song("never liked", "N"), heard_lately, old];
+        let genres = |seeds: &[Seed]| -> Vec<String> {
+            seeds
+                .iter()
+                .map(|s| s.genre.clone().unwrap_or_default())
+                .collect()
+        };
+        let on = |l: &Listening, day: u64| l.radio_seeds(&[], &[], &supermix, EVEN + day * DAY);
+        let even = on(&listening, 0);
+        assert_eq!(even.len(), SEEDS);
+        assert_eq!(genres(&even)[0], "Pop");
+        assert_eq!(even[1].video_id, "old");
+        assert!(even[1].weight >= 1.0);
+        // On the days between, the genres as they are.
+        assert!(!on(&listening, 1).iter().any(|s| s.video_id == "old"));
+        // A find takes the last place; the smaller genres take turns.
+        let found = song("found", "Found");
+        listening.played_by_radar(
+            &found,
+            crate::comeback::Kind::New,
+            200.,
+            200.,
+            Ending::Finished,
+            EVEN,
+        );
+        assert!(!on(&listening, 1).iter().any(|s| s.video_id == "found"));
+        listening.rated(&found, Rating::Like, EVEN);
+        let (one, two) = (on(&listening, 1), on(&listening, 3));
+        assert_eq!((one.len(), two.len()), (SEEDS, SEEDS));
+        assert_eq!(one[2].video_id, "found");
+        assert_eq!(two[2].video_id, "found");
+        let mut turns = [genres(&one)[1].clone(), genres(&two)[1].clone()];
+        turns.sort();
+        assert_eq!(turns, ["Jazz", "Rock"]);
+        // Too long ago.
+        assert!(!on(&listening, 61).iter().any(|s| s.video_id == "found"));
+        // Nothing known of the listener but the mix: its old song alone.
+        let first = on(&Listening::default(), 0);
+        assert_eq!(first.len(), 1);
+    }
+
+    #[test]
+    fn songs_that_did_not_play_stay_for_the_next_radar_for_less() {
+        let mut listening = Listening::default();
+        let pick = |id: &str, artist: &str, score: f64| Pick {
+            track: song(id, artist),
+            score,
+            ..Pick::default()
+        };
+        let before = Radar {
+            version: RADAR_VERSION,
+            pool: vec![
+                pick("both", "A", 9.0),
+                pick("played", "B", 8.0),
+                pick("left", "C", 6.0),
+            ],
+            ..Radar::default()
+        };
+        finished(&mut listening, &song("played", "B"), 1, NOW);
+        let mut made = Radar {
+            version: RADAR_VERSION,
+            pool: vec![pick("new", "D", 2.0), pick("both", "A", 1.0)],
+            ..Radar::default()
+        };
+        made.take_over(&before, &listening);
+        let pool: Vec<(&str, f64)> = made
+            .pool
+            .iter()
+            .map(|p| (p.track.video_id.as_str(), p.score))
+            .collect();
+        assert_eq!(pool, [("left", 3.0), ("new", 2.0), ("both", 1.0)]);
+    }
+
+    #[test]
+    fn the_page_begins_with_the_finds() {
+        let mut listening = Listening::default();
+        assert!(Radar::default().page(&listening).sections.is_empty());
+        let found = song("found", "Found");
+        let kind = crate::comeback::Kind::New;
+        listening.played_by_radar(&found, kind, 200., 200., Ending::Finished, NOW);
+        listening.rated(&found, Rating::Like, NOW);
+        let page = Radar::default().page(&listening);
+        assert_eq!(page.sections[0].title, "Your finds");
+        assert_eq!(page.tracks()[0].video_id, "found");
+        listening.not_interested(&Unwanted::Song(found));
+        assert!(Radar::default().page(&listening).sections.is_empty());
     }
 }

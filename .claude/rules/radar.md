@@ -1,8 +1,9 @@
 ---
 paths:
-  - "crates/ytfast-core/src/{radar,station,comeback,names,genre,stats}.rs"
+  - "crates/ytfast-core/src/{radar,station,comeback,memory,tune,names,genre,stats}.rs"
   - "crates/ytfast/src/radar_files.rs"
-  - "crates/ytfast/src/views/stats.rs"
+  - "crates/ytfast/src/app/tune.rs"
+  - "crates/ytfast/src/views/{stats,tune}.rs"
 ---
 
 # Radar, its station and the listener's numbers
@@ -50,8 +51,11 @@ paths:
   before choosing, and the window into its own when the Radar arrives
   (`Radar::account`, never saved), so taking it in twice must add
   nothing. Then My Supermix's first songs (`Session::supermix_songs`), the
-  radios of 3 favourite songs and the pages of 3 favourite artists, each
-  genre its share of them (`radar::eased`: the shares' square roots, so
+  radios of 3 songs and the pages of 3 favourite artists. The songs are
+  favourites, but one gives its place to a song found in Radar in the last
+  45 days, and every other day one to a song loved long ago; on the days
+  between, the smaller genres take turns (`Listening::radio_seeds`). Each
+  genre gets its share of them (`radar::eased`: the shares' square roots, so
   62%, 21% and 9% become about 51%, 30% and 19%), drawn each day from each
   genre's best, one song per artist, filled from History when the record
   is thin; one request at a time, 0.3 s apart. `radar::rank` then makes
@@ -113,6 +117,17 @@ paths:
     `Queue::take_coming`); a song heard to its end only leans (1.15, 1.05,
     1.1). An early skip of a song that came back is "not now": it leans
     nothing away, and a second one in a row lets the song rest for a year.
+  - **"Not now" for new songs** (from 1.23.0): two early skips or dislikes
+    in a row, the last of a new song, and the next three are songs the
+    listener knows, favourites first (`Station::only_known`; a short message
+    says so). They count for nothing in the mix, or a flood of new ones
+    would follow; one of them skipped too ends it.
+  - **It remembers between days** (`memory.rs`, from 1.23.0): a station
+    begins with leanings counted anew from the picks, likes and answers of
+    the last 90 days, fading by half in 14. They are softer than a session's:
+    no artist is shut out by them, only a like in the session shortens an
+    artist's wait, and a genre moves by how its songs did on average, a
+    little, as the mix follows the genres played already.
   - Three songs are kept coming in place of YouTube's Up next, "Playing
     from Radar"; another queue ends it. Closed and opened again, YTFast
     goes on with the station (`LeftOff::radar`, `Station::take_up`).
@@ -129,6 +144,26 @@ paths:
   goes on after a restart or as its video is the same hearing
   (`Playback::goes_on`, `Listening::played_on`). "Your stats" says how the new ones did (finished; kept: liked
   or played again).
+- **"Your finds"** is the page's first row (`Listening::finds`): the songs
+  first met in the station that the listener liked, or played again by
+  themselves; the last found first, 40 at most. It is drawn again when one
+  is liked or unliked.
+- **What did not play stays** (`Radar::take_over`): the last Radar's songs
+  join the next one's for half their score, 200 in all.
+- **"Tune Radar"** (`tune.rs`, `app/tune.rs`, `views/tune.rs`; from 1.23.0,
+  the owner's idea of a setup phase, made short and never asked for): up to
+  six old songs, one of an artist, each asked about once a year ("Still
+  love it": before the other old ones for 30 days, one in two; "Not now":
+  rests 60 days; "No longer me": out of Radar until the listener plays it
+  themselves), then clips of up to six new ones ("More like this": the
+  first new songs of the next station; "Not for me": as Not interested).
+  Nothing of it changes the account. The clips play in a queue of their own
+  from a third into the song (a minute at most); the listener's queue is
+  put aside whole (`Queue::put_aside`) and comes back however the window
+  closes (`App::watch_tune`), with its station, its songs lined up and its
+  second, playing if it was. A clip is no play for Radar
+  (`Playback::clip`), though YouTube is told of it as of any: the record
+  skips it when History lists it (`Listening::take_account`).
 - Radar's "Your stats" button opens the listener's own numbers
   (`Route::Stats`, drawn as Settings is, by `views/stats.rs`, from
   `stats::stats`): this week's, this month's (the plays kept with their

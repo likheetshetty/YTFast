@@ -25,8 +25,10 @@ use crate::queue::{Entry, Queue};
 use crate::views;
 
 mod sharing;
+mod tune;
 
 pub use sharing::{FormTab, ShareAction, Sharing};
+pub use tune::{Asked, Tune};
 
 /// What the app remembers between runs.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -345,6 +347,8 @@ pub struct Playback {
     /// for Radar.
     pub noted: bool,
     pub goes_on: bool,
+    /// It is a clip, to tune Radar by ([`Tune`]): no play, for Radar.
+    pub clip: bool,
 }
 
 /// The song after the one playing, made ready ahead and given to the
@@ -421,6 +425,7 @@ impl Default for Playback {
             radar: None,
             noted: false,
             goes_on: false,
+            clip: false,
         }
     }
 }
@@ -537,6 +542,8 @@ pub enum Dialog {
         lined_up: usize,
         then: Box<Action>,
     },
+    /// "Tune Radar": a few songs, one at a time ([`App::tune`]).
+    Tune,
     /// "Forget what Radar learned?" (Settings).
     ForgetListening,
 }
@@ -599,6 +606,14 @@ pub enum Action {
     PlayRadar,
     /// The period "Your stats" shows (its chips).
     StatsPeriod(ytfast_core::stats::Period),
+    /// "Tune Radar" opens; what the listener says of the song it shows
+    /// (`None`: nothing); and it closes, Radar's station playing next when
+    /// wanted.
+    OpenTune,
+    TuneSay(Option<ytfast_core::tune::Said>),
+    CloseTune {
+        play: bool,
+    },
     /// Radar forgets what it noted (Settings, after asking).
     ForgetListening,
     JumpTo(u64),
@@ -836,6 +851,9 @@ const RADAR_NOTHING_NEW: &str =
 /// (how many, the last one's time), ratings and songs, and the minute.
 type StatsKey = (ytfast_core::stats::Period, usize, u64, usize, usize, u64);
 
+/// What it says after two new songs skipped early in a row.
+const RADAR_NOT_NOW: &str = "Nothing new for now: a few songs you know";
+
 /// Radar's station while its queue plays ([`App::play_radar`]).
 struct StationRun {
     station: Station,
@@ -983,6 +1001,10 @@ pub struct App {
     /// (counted again when the record or the minute changes).
     pub stats_period: ytfast_core::stats::Period,
     stats_counted: RefCell<Option<(StatsKey, std::rc::Rc<ytfast_core::stats::Stats>)>>,
+    /// "Tune Radar", while its window is open; and the answers for the
+    /// queue its clips stand in for, taken in once that is back.
+    pub tune: Option<Tune>,
+    for_later: Vec<Event>,
     /// Radar's station, while its queue plays, and how many there were.
     station: Option<StationRun>,
     stations: u64,
@@ -1639,6 +1661,8 @@ impl App {
         self.liked_music = Likes::default();
         self.liked_reading = None;
         self.liked_changed = false;
+        self.close_tune(false);
+        self.for_later.clear();
         // Its queue plays on, as any.
         self.station = None;
         self.station_wanted = None;
@@ -1952,6 +1976,8 @@ impl App {
             radar_line: None,
             stats_period: ytfast_core::stats::Period::default(),
             stats_counted: RefCell::new(None),
+            tune: None,
+            for_later: Vec::new(),
             station: None,
             stations: 0,
             station_wanted: None,
@@ -2458,6 +2484,10 @@ impl App {
     /// playing, and where it is, a video's moment as its song's. `None`
     /// with nothing in the queue.
     pub fn left_off(&self) -> Option<LeftOff> {
+        // (While clips play: what they stand in for.)
+        if let Some(aside) = self.tune.as_ref().and_then(Tune::left_off) {
+            return aside;
+        }
         let entries = self.queue.entries();
         let current = self.queue.current_index()?;
         let at = match self.playback.state {
@@ -2548,6 +2578,16 @@ impl App {
         if let Some(controls) = &mut self.controls {
             controls.claim(&entry.id.to_string(), Duration::from_secs_f64(at));
         }
+        self.wait_at(at);
+    }
+
+    /// The queue's song waits for Play at `at` seconds, nothing of it asked
+    /// for yet.
+    fn wait_at(&mut self, at: f64) {
+        let Some(entry) = self.queue.current().cloned() else {
+            self.playback = Playback::default();
+            return;
+        };
         self.playback = Playback {
             entry: Some(entry),
             state: PlayState::LeftOff,
@@ -2709,7 +2749,18 @@ impl App {
     // ---- Events from the backend and the audio thread ----
 
     fn handle_events(&mut self) {
-        while let Some(event) = self.backend.try_recv() {
+        self.watch_tune();
+        let mut waited = if self.clips_play() {
+            Vec::new()
+        } else {
+            std::mem::take(&mut self.for_later)
+        }
+        .into_iter();
+        while let Some(event) = waited.next().or_else(|| self.backend.try_recv()) {
+            if self.waits_for_clips(&event) {
+                self.for_later.push(event);
+                continue;
+            }
             for word in words(&event) {
                 self.script_fonts.want_for(word);
             }
@@ -3253,7 +3304,7 @@ impl App {
             && self.playback.entry.as_ref().is_some_and(|e| e.id == ended)
         {
             self.playback.ending = radar::Ending::Finished;
-            if self.settings.repeat == Repeat::One {
+            if self.settings.repeat == Repeat::One && !self.playback.clip {
                 self.play_again();
             } else {
                 self.next();
@@ -3407,7 +3458,9 @@ impl App {
         else {
             return;
         };
+        let known = run.station.only_known();
         let ask = run.station.react(track, reaction);
+        let only_known = !known && run.station.only_known();
         let number = run.number;
         if let Some(video_id) = ask {
             self.backend.send(Request::StationRadio {
@@ -3417,6 +3470,15 @@ impl App {
         }
         if reaction != Reaction::Finished {
             self.choose_again();
+        }
+        // (Said only when there was one left that they know.)
+        let next = self.queue.peek_next().map(|entry| &entry.track.video_id);
+        if only_known
+            && let Some(run) = self.station_playing()
+            && let Some((kind, _)) = next.and_then(|id| run.station.why(id))
+            && kind.is_known()
+        {
+            self.notify(RADAR_NOT_NOW);
         }
     }
 
@@ -3700,7 +3762,9 @@ impl App {
     fn may_follow_on(&self, entry: u64) -> bool {
         let playing = self.playback.state == PlayState::Playing
             && self.playback.entry.as_ref().map(|e| e.id) == self.queue.current().map(|e| e.id);
+        // (A clip begins past its song's start.)
         playing
+            && !self.playback.clip
             && !self.video_mode
             && self.settings.repeat != Repeat::One
             && self.queue.peek_next().is_some_and(|next| next.id == entry)
@@ -4176,6 +4240,7 @@ impl App {
             start_at: from,
             listening_from: from,
             goes_on,
+            clip: self.clips_play(),
             ..Playback::default()
         };
         self.playback.radar = self.radar_kind();
@@ -4506,6 +4571,13 @@ impl App {
     /// [`App::listened_report`], the last stretch ending at `at`.
     fn listened_report_at(&mut self, at: f64) -> Option<String> {
         let report = self.playback.report.take()?;
+        // YouTube lists a clip that played, however short.
+        if self.playback.clip
+            && let Some(entry) = &self.playback.entry
+        {
+            self.listening.clip_heard(&entry.track, radar::now());
+            self.listening_changed = true;
+        }
         let mut stretches = std::mem::take(&mut self.playback.listened);
         if at > self.playback.listening_from || stretches.is_empty() {
             stretches.push((self.playback.listening_from, at));
@@ -4543,7 +4615,7 @@ impl App {
     /// `stretches`), and how it stopped ([`Playback::ending`]).
     fn note_play(&mut self, stretches: &[(f64, f64)]) {
         let ending = std::mem::take(&mut self.playback.ending);
-        let Some(entry) = &self.playback.entry else {
+        let Some(entry) = self.playback.entry.as_ref().filter(|_| !self.playback.clip) else {
             return;
         };
         let heard: f64 = stretches
@@ -4560,6 +4632,25 @@ impl App {
             Some(kind) => listening.played_by_radar(&track, kind, heard, length, ending, now),
             None => listening.played(&track, heard, length, ending, now),
         };
+        if self.playback.radar.is_some()
+            && let Some(run) = &self.station
+        {
+            let genre = run.station.genre_of(&track.video_id).map(String::from);
+            listening.met_for(&track.video_id, genre);
+        }
+        // Liked as it played for the first time: in "Your finds" now. (Not
+        // where that would move the page's other rows, unasked: a row of
+        // more than a column keeps its height.)
+        let looking = self.route == Route::Radar && !self.now_playing;
+        let found = self.playback.radar.is_some_and(|kind| !kind.is_known())
+            && listening
+                .songs()
+                .get(&track.video_id)
+                .and_then(|s| s.rating)
+                == Some(ytfast_core::read::Rating::Like);
+        if found && (!looking || listening.finds().len() > 5) {
+            self.show_radar_again();
+        }
         self.playback.noted |= outcome.is_some();
         self.listening_changed = true;
         if outcome == Some(radar::Outcome::Finished) || heard >= GENRE_AFTER {
@@ -4611,6 +4702,11 @@ impl App {
     }
 
     fn next(&mut self) {
+        // A clip's end, or Next on the keyboard: nothing said of it.
+        if self.clips_play() {
+            self.tune_say(None);
+            return;
+        }
         match self.queue.advance().cloned() {
             Some(entry) => self.start(entry),
             // A queue of one song, on repeat, that played: no need to fetch
@@ -4677,6 +4773,12 @@ impl App {
     }
 
     fn previous(&mut self) {
+        if self.clips_play() {
+            if self.playback.clip {
+                self.jump(self.playback.start_at);
+            }
+            return;
+        }
         if self.audio_status.position > 3.0 {
             self.jump(0.0);
             return;
@@ -4693,6 +4795,10 @@ impl App {
     /// Asks for what plays after the last song in the queue, once per song.
     /// Without autoplay, only a playlist's or album's own songs follow.
     fn ask_for_more(&mut self) {
+        // (Nothing follows the clips Radar is tuned by.)
+        if self.clips_play() {
+            return;
+        }
         // Radar's station chooses its own.
         if self.station_playing().is_some() {
             self.station_more();
@@ -5358,7 +5464,7 @@ impl App {
                 self.listening_changed = true;
                 self.liked_changed |= self.liked_music.read_newest(&account.liked);
                 if let Some(before) = &self.radar {
-                    made.keep_old_of(before);
+                    made.take_over(before, &self.listening);
                 }
                 if let Some(files) = &self.radar_files {
                     files.save_radar(Some(&made));
@@ -5621,6 +5727,9 @@ impl App {
                 self.next();
             }
             Action::PlayRadar => self.play_radar(),
+            Action::OpenTune => self.open_tune(),
+            Action::TuneSay(said) => self.tune_say(said),
+            Action::CloseTune { play } => self.close_tune(play),
             Action::StatsPeriod(period) => self.stats_period = period,
             Action::Previous => self.previous(),
             // A jump before Play moves where the song starts.
@@ -5787,6 +5896,10 @@ impl App {
                 let track = self.track_named(&video_id);
                 self.listening.rated(&track, rating, radar::now());
                 self.listening_changed = true;
+                // "Your finds" holds what is liked.
+                if self.listening.met().contains_key(&video_id) {
+                    self.show_radar_again();
+                }
                 self.liked_changed |= self.liked_music.rated(&track, rating);
                 // A song of Radar's station: what comes next changes.
                 match like {
@@ -7515,6 +7628,7 @@ mod tests {
     mod opening;
     mod sharing;
     mod station;
+    mod tune;
 
     struct Harness {
         app: App,
@@ -9815,7 +9929,10 @@ mod tests {
         assert!(!made.releases.is_empty());
         let page = made.page(&listening);
         let titles: Vec<&str> = page.sections.iter().map(|s| s.title.as_str()).collect();
-        assert_eq!(titles, ["Artists to try", "New from your artists"]);
+        assert_eq!(
+            titles,
+            ["Your finds", "Artists to try", "New from your artists"]
+        );
     }
 
     /// Radar's "Your stats" opens the listener's numbers, Radar still lit

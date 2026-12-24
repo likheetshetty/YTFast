@@ -50,7 +50,7 @@ pub fn show(app: &App, ui: &egui::Ui) {
             .shadow(SHADOW),
         // YTFast's own question before closing: rounder, as it is no
         // YouTube Music dialog.
-        Dialog::ConfirmClose { .. } => egui::Frame::new()
+        Dialog::ConfirmClose { .. } | Dialog::Tune => egui::Frame::new()
             .fill(PALETTE.panel)
             .stroke(egui::Stroke::new(1.0, PALETTE.outline))
             .corner_radius(egui::CornerRadius::same(12))
@@ -256,6 +256,7 @@ pub fn show(app: &App, ui: &egui::Ui) {
                     Some(false) => close = true,
                     None => {}
                 },
+                Dialog::Tune => super::tune::show(app, ui),
                 Dialog::Shortcuts => close = shortcuts(ui, window),
                 Dialog::Update => close = update_window(app, ui),
                 // The whole description (its look is not measured yet).

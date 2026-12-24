@@ -22,7 +22,7 @@ use std::collections::{BTreeMap, HashSet};
 use serde::{Deserialize, Serialize};
 
 use crate::names;
-use crate::radar::{Listening, Outcome, Radar, Random};
+use crate::radar::{Listening, Outcome, Radar, Random, track_keys};
 use crate::read::{Rating, Thumb, Track, TrackKind};
 
 const DAY: u64 = 86_400;
@@ -103,6 +103,9 @@ pub struct Met {
     /// device.
     #[serde(default)]
     pub own: u32,
+    /// The genre it was played for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub genre: Option<String>,
 }
 
 /// One song the station played, for counting how its choices do.
@@ -202,6 +205,7 @@ impl Listening {
                 times: 0,
                 skips: 0,
                 own: 0,
+                genre: None,
             });
         // (Not the listener's own choice, as `played` took it.)
         met.own = own;
@@ -260,6 +264,40 @@ impl Listening {
         }
     }
 
+    /// The genre a song the station played was played for.
+    pub fn met_for(&mut self, id: &str, genre: Option<String>) {
+        if let Some(met) = self.met.get_mut(id)
+            && genre.is_some()
+        {
+            met.genre = genre;
+        }
+    }
+
+    /// The songs first met in the station that the listener kept, the last
+    /// found first: liked, or played again by themselves.
+    pub fn finds(&self) -> Vec<Track> {
+        let mut kept: Vec<(&String, &Met)> = self
+            .met
+            .iter()
+            .filter(|(id, met)| {
+                matches!(met.kind, Kind::New | Kind::Bold)
+                    && (met.own > 0 || self.liked(id))
+                    && !self.unwanted(&met.track)
+            })
+            .collect();
+        kept.sort_by(|a, b| b.1.first.cmp(&a.1.first).then(a.0.cmp(b.0)));
+        kept.into_iter()
+            .map(|(id, met)| Track {
+                like: Some(if self.liked(id) {
+                    Rating::Like
+                } else {
+                    Rating::Indifferent
+                }),
+                ..met.track.clone()
+            })
+            .collect()
+    }
+
     /// The songs the station played, by ID.
     pub fn met(&self) -> &BTreeMap<String, Met> {
         &self.met
@@ -286,7 +324,7 @@ impl Listening {
             .met
             .iter()
             .filter(|(_, met)| matches!(met.kind, Kind::New | Kind::Bold))
-            .filter(|(_, met)| !self.unwanted(&met.track))
+            .filter(|(id, met)| !self.unwanted(&met.track) && !self.sent_away(id, now))
             .filter_map(|(id, met)| {
                 let liked = self.liked(id);
                 let returns = met.times.saturating_sub(1) as usize;
@@ -341,6 +379,7 @@ impl Listening {
             .map(|(_, song)| names::song_key(&song.title, &song.artists))
             .collect();
         let known: HashSet<&str> = radar.known.iter().map(String::as_str).collect();
+        let away = self.names_sent_away(now);
         let mut taken: HashSet<String> = HashSet::new();
         let mut found: Vec<(f64, Back)> = Vec::new();
         let mut take = |track: Track, weight: f64, why: String| {
@@ -353,6 +392,7 @@ impl Listening {
                 && quiet(id)
                 && !lately.contains(&key)
                 && !self.turned_away(id, now)
+                && !away.contains(&key)
                 && !self.unwanted(&track);
             let fits = fits && taken.insert(key);
             if fits {
@@ -407,12 +447,28 @@ impl Listening {
             .map(|(weight, back)| (random.unit().powf(1.0 / weight), back))
             .collect();
         drawn.sort_by(|a, b| b.0.total_cmp(&a.0));
-        drawn.into_iter().map(|(_, back)| back).collect()
+        // Those the listener said they still love come first, one in two.
+        let (loved, others): (Vec<Back>, Vec<Back>) = drawn
+            .into_iter()
+            .map(|(_, back)| back)
+            .partition(|back| self.still_loved(&back.track.video_id, now));
+        let mut others = others.into_iter();
+        let mut backs: Vec<Back> = Vec::new();
+        for back in loved {
+            backs.push(Back {
+                why: "You said you still love it".into(),
+                ..back
+            });
+            backs.extend(others.next());
+        }
+        backs.extend(others);
+        backs
     }
 
-    /// A song the listener surely likes, for a session's start: one of
-    /// their favourites now, not heard since yesterday.
-    pub(crate) fn favourite(&self, now: u64, random: &mut Random) -> Option<Back> {
+    /// Songs the listener surely likes, for a session's start and for when
+    /// they want nothing new: some of their favourites now, not heard since
+    /// yesterday, one of each artist.
+    pub(crate) fn favourites(&self, now: u64, random: &mut Random) -> Vec<Back> {
         let mut best: Vec<(f64, &String)> =
             self.songs()
                 .iter()
@@ -426,28 +482,42 @@ impl Listening {
                             now.saturating_sub(met.last) >= FAVOURITE_REST_DAYS * DAY
                         })
                         && !self.unwanted(&song.track(id))
+                        && !self.sent_away(id, now)
                 })
                 .map(|(id, song)| (song.weight(now), id))
                 .filter(|(weight, _)| *weight > 0.0)
                 .collect();
         best.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(b.1)));
         best.truncate(FAVOURITES);
-        let (_, id) = best
+        let mut drawn: Vec<(f64, &String)> = best
             .into_iter()
             .map(|(weight, id)| (random.unit().powf(1.0 / weight), id))
-            .max_by(|a, b| a.0.total_cmp(&b.0))?;
-        let song = &self.songs()[id];
-        let why = if song.plays >= 4 {
-            "One you play a lot"
-        } else if song.rating == Some(Rating::Like) {
-            "One you like"
-        } else {
-            "One you played lately"
-        };
-        Some(Back {
-            track: song.track(id),
-            why: why.into(),
-        })
+            .collect();
+        drawn.sort_by(|a, b| b.0.total_cmp(&a.0));
+        let mut artists: HashSet<String> = HashSet::new();
+        drawn
+            .into_iter()
+            .map(|(_, id)| {
+                let song = &self.songs()[id];
+                let why = if song.plays >= 4 {
+                    "One you play a lot"
+                } else if song.rating == Some(Rating::Like) {
+                    "One you like"
+                } else {
+                    "One you played lately"
+                };
+                Back {
+                    track: song.track(id),
+                    why: why.into(),
+                }
+            })
+            .filter(|back| {
+                let keys = track_keys(&back.track);
+                let new = !keys.iter().any(|key| artists.contains(key));
+                artists.extend(keys);
+                new
+            })
+            .collect()
     }
 
     /// The mix of a session: the usual one, with a little more or less new
@@ -1036,7 +1106,10 @@ mod tests {
         for _ in 0..5 {
             listening.played(&song("c"), 200., 200., Ending::Finished, NOW - 3600);
         }
-        let back = listening.favourite(NOW, &mut random).expect("a");
+        let favourites = listening.favourites(NOW, &mut random);
+        let back = favourites.iter().find(|b| b.track.video_id == "a");
+        let back = back.expect("a").clone();
+        assert_eq!(favourites.len(), 1, "one of each artist, none heard today");
         assert_eq!(back.track.video_id, "a");
         assert_eq!(back.why, "One you play a lot");
         listening.played_by_radar(
@@ -1047,15 +1120,34 @@ mod tests {
             Ending::Finished,
             NOW,
         );
-        assert_ne!(
-            listening
-                .favourite(NOW + 3 * DAY, &mut random)
-                .map(|b| b.track.video_id),
-            Some("a".to_string())
-        );
+        let next = listening.favourites(NOW + 3 * DAY, &mut random);
+        assert!(!ids(&next).contains(&"a"));
         let later = NOW + 15 * DAY;
-        assert!(listening.favourite(later, &mut random).is_some());
-        assert!(Listening::default().favourite(NOW, &mut random).is_none());
+        assert!(!listening.favourites(later, &mut random).is_empty());
+        let none = Listening::default().favourites(NOW, &mut random);
+        assert!(none.is_empty());
+    }
+
+    #[test]
+    fn finds_are_the_new_songs_kept_the_last_first() {
+        let mut listening = Listening::default();
+        by_radar(&mut listening, "liked", Ending::Finished, NOW - 9 * DAY);
+        listening.rated(&song("liked"), Rating::Like, NOW - 9 * DAY);
+        by_radar(&mut listening, "again", Ending::Finished, NOW - 6 * DAY);
+        let at = NOW - 2 * DAY;
+        listening.played(&song("again"), 200., 200., Ending::Finished, at);
+        by_radar(&mut listening, "once", Ending::Finished, NOW - 5 * DAY);
+        by_radar(&mut listening, "gone", Ending::Finished, NOW - 4 * DAY);
+        listening.rated(&song("gone"), Rating::Dislike, NOW - 4 * DAY);
+        // An old love is no find.
+        listening.played_by_radar(&song("old"), Kind::Old, 200., 200., Ending::Finished, NOW);
+        listening.rated(&song("old"), Rating::Like, NOW);
+        let finds =
+            |l: &Listening| -> Vec<String> { l.finds().into_iter().map(|t| t.video_id).collect() };
+        assert_eq!(finds(&listening), ["again", "liked"]);
+        // No longer liked: gone from them.
+        listening.rated(&song("liked"), Rating::Indifferent, NOW);
+        assert_eq!(finds(&listening), ["again"]);
     }
 
     #[test]

@@ -128,6 +128,9 @@ page inside the app, visible or hidden.
     one ahead, as any queue's; a like, dislike or early skip chooses the
     songs to come again, so at most one song made ready ahead is let go
     of each time.
+  - "Tune Radar" (only when the listener opens it) plays at most six
+    clips, one after another as they answer, the next one made ready ahead
+    as any queue's; each is reported to YouTube as the short play it is.
   - A song's genre is asked of Musixmatch once (`Request::Genre`, one
     request): when it was heard 30 s or more and its genre is not known
     (its lyrics, when shown, bring it with them). Each time Radar is
@@ -327,6 +330,10 @@ crates/ytfast-core/   the engine (no user interface)
                       by likes, dislikes and skips
   src/comeback.rs     the songs that come back in the station: its finds
                       and old loves; and how its songs did
+  src/memory.rs       what the station remembers between days: leanings
+                      toward artists and genres, which fade
+  src/tune.rs         "Tune Radar": what the listener says of old songs
+                      and of clips of new ones
   src/genre.rs        a song's genre in plain words, from Musixmatch's
   src/names.rs        names compared between services and versions
   src/stats.rs        the listener's own numbers ("Your stats"), from
@@ -376,6 +383,8 @@ crates/ytfast/        the app: an egui window on fastframe
   src/update.rs       updates from the GitHub releases (fastframe-update)
   src/update_mac.rs   the Mac's updates, done by YTFast itself
   src/app.rs          the app's state, and what every action does
+  src/app/tune.rs     "Tune Radar": its clips, and what played before put
+                      aside meanwhile (its drawing: views/tune.rs)
   src/app/sharing.rs  playlists made with other people (their drawing:
                       views/sharing.rs)
   src/backend.rs      network and yt-dlp work, on a thread of its own
@@ -460,17 +469,16 @@ Paolino), as `audio.rs` does.
 
 ## Current state
 
-- The newest release is 1.22.0 (24 December 2026), for Windows and the Mac.
+- The newest release is 1.23.0 (24 December 2026), for Windows and the Mac.
   What each version changed, and what was tested, is in
   [docs/history.md](docs/history.md), newest first.
-- Not yet tested: 1.19.0 to 1.22.0 with the owner's account (real covers, a
+- Not yet tested: 1.19.0 to 1.23.0 with the owner's account (real covers, a
   real music video, songs in the place of videos, playlists shared with
   other people) and on the Mac; a daily check that GitHub starts by itself
   and that is red, with its e-mail; a release without a CI run of its tag.
 - Known and not mended (from the review of 13 November 2026; look in the
   code first): uninstalling removes the whole
-  install folder. Radar: every new song comes from YouTube's own radios, and its
-  leanings end with each station.
-- Next for Radar (docs/plan.md, "Radar, the plan of December 2026"): step
-  two, a memory between days, "not now" and "Your finds"; step three, a
-  short taste test. The owner has seen the plan and asked for step one.
+  install folder. Radar: every new song comes from YouTube's own radios.
+- Radar's plan of December 2026 (docs/plan.md) is built, its three steps.
+  Its numbers are guesses: change them by what "Your stats" counts and by
+  what the owner says after some weeks of use, not by feel.

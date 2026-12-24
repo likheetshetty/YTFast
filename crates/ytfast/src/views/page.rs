@@ -1055,8 +1055,8 @@ pub const RADAR_PLAY_WORDS: &str = "Play new songs picked for you, mixed with on
 /// Radar's top: its title, as History's; a line telling the listener's
 /// genres ("This week you played mostly ...", in the page's words' size,
 /// quieter), else what Radar is, or with nothing to suggest yet, what
-/// fills it, and beside it the button to the listener's numbers ("Your
-/// stats"); then its button, which plays its station (named "Play
+/// fills it, and beside it the buttons to the listener's numbers ("Your
+/// stats") and to a few questions ("Tune Radar"); then its button, which plays its station (named "Play
 /// Radar"), as an album's Play, with what it does beside it.
 fn radar_header(app: &App, ui: &mut egui::Ui, page: &Page) {
     title(ui, "Radar");
@@ -1071,8 +1071,12 @@ fn radar_header(app: &App, ui: &mut egui::Ui, page: &Page) {
         // As tall as the button, so the words stand on its middle line.
         ui.set_min_height(36.0);
         theme::label(ui, words, theme::regular(size), PALETTE.secondary);
+        ui.spacing_mut().item_spacing.x = 8.0;
         if theme::pill_button(ui, "Your stats", false).clicked() {
             app.act(Action::Navigate(Route::Stats));
+        }
+        if app.can_tune() && theme::pill_button(ui, "Tune Radar", false).clicked() {
+            app.act(Action::OpenTune);
         }
     });
     ui.add_space(16.0);

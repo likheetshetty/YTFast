@@ -1015,16 +1015,28 @@ fn old_song(i: usize) -> Track {
     }
 }
 
-/// A song the demo's listener found in Radar some days ago.
-fn found_song() -> Track {
+/// Songs the demo's listener found in Radar and kept, the last first; the
+/// first of them six days ago, each of the others three days before.
+const FOUND_SONGS: [(&str, &str); 7] = [
+    ("Lanterns at Low Water", "Harbour Choir"),
+    ("Paper Compass", "Ash & Alder"),
+    ("Second Balcony", "Nocturne Club"),
+    ("Slow Orbit", "Tessellate"),
+    ("Blue Hour Radio", "Marlow Pines"),
+    ("Glasshouse", "The Understudies"),
+    ("Every Other Sunday", "Fable & Co"),
+];
+
+fn found_song(i: usize) -> Track {
+    let (title, artist) = FOUND_SONGS[i];
     Track {
-        video_id: "demofound01".into(),
-        title: "Lanterns at Low Water".into(),
-        artists: "Harbour Choir".into(),
+        video_id: format!("demofound{:02}", i + 1),
+        title: title.into(),
+        artists: artist.into(),
         kind: TrackKind::Song,
         duration_seconds: Some(214),
-        thumbnail: thumb("Lanterns at Low Water"),
-        artist_id: Some(id_for("Harbour Choir", PageKind::Artist)),
+        thumbnail: thumb(title),
+        artist_id: Some(id_for(artist, PageKind::Artist)),
         playable: true,
         ..Track::default()
     }
@@ -1089,19 +1101,15 @@ pub fn listening(now: u64) -> ytfast_core::radar::Listening {
         }
         listening.set_genre(&track.video_id, genre);
     }
-    // One Radar found six days ago, and a few more new ones it played.
+    // What Radar found, and the listener liked.
     use ytfast_core::comeback::Kind;
-    let found = now.saturating_sub(6 * 86_400);
     let length = 214.0;
-    listening.played_by_radar(
-        &found_song(),
-        Kind::New,
-        length,
-        length,
-        Ending::Finished,
-        found,
-    );
-    listening.rated(&found_song(), Rating::Like, found);
+    for i in 0..FOUND_SONGS.len() {
+        let (track, days) = (found_song(i), 6 + 3 * i as u64);
+        let found = now.saturating_sub(days * 86_400);
+        listening.played_by_radar(&track, Kind::New, length, length, Ending::Finished, found);
+        listening.rated(&track, Rating::Like, found);
+    }
     // A few liked this week (songs of its Liked Music), one disliked.
     for (i, rating) in [
         (2, Rating::Like),

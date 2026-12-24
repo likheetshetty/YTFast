@@ -191,9 +191,13 @@ papers, engineers' articles). What stood after checking:
 2. A memory of artists and genres between days, which fades; "not now"
    (two early skips in a row: known songs for a while); "Your finds", a
    shelf of the songs first met in Radar and kept; seeds from an old love,
-   a smaller genre and a recent find.
-3. "Tune it", when the listener wants: a few old likes (still love it, not
-   now, no longer me) and a few new clips, two minutes at most.
+   a smaller genre and a recent find. **Built** (1.23.0).
+3. "Tune Radar", when the listener wants: a few old likes (still love it,
+   not now, no longer me) and a few new clips, two minutes at most.
+   **Built** (1.23.0).
+
+Next: some weeks of use, then the numbers changed by what "Your stats"
+counts and what the owner says.
 
 Not to build: a talking DJ, sliders, a compulsory quiz, "N years ago
 today" lines, songs analysed by their sound.

@@ -306,13 +306,22 @@ songs you found in Radar before. A few words after each artist say why a
 song plays ("New: like Lemon", "One of your older likes"). Like a song, and
 more like it come next; dislike it, or skip it in its first seconds, and
 the station turns away from it (an artist you dislike does not come back
-that time). **Artists to try** mixes new artists from your genres; **New
+that time). Skip two new songs in a row in their first seconds, and Radar
+plays three songs you know before it tries new ones again. It remembers for
+some weeks which artists and genres went well. **Your finds** lists the new
+songs you met in Radar and liked, or played again. **Tune Radar** (the
+button beside Your stats) takes two minutes, whenever you like: say of six
+old favourites whether they are still you, then hear clips of six new songs
+and say whether you want more like them. Your own music waits meanwhile and
+goes on after it. Your likes do not change; the clips show in your YouTube
+history.
+**Artists to try** mixes new artists from your genres; **New
 from your artists** has one new album or single from each artist you
 play. Radar changes every day. It learns from your phone and other
 devices too: each day it reads your YouTube history, your newest liked
 songs, Home's "Listen again" and My Supermix from your account. Opening
 your Liked Music now and then shows it your older likes, too. What you play,
-finish, skip, like and dislike stays on your computer. To learn genres,
+finish, skip, like, dislike and say as you tune it stays on your computer. To learn genres,
 each new song's name
 goes to Musixmatch once. Don't want an artist or a
 release? Its menu (the three dots) on Radar has **Not interested**.

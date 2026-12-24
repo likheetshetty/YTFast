@@ -76,6 +76,9 @@ pub struct Queue {
     /// Counts the queues played: an answer asked for one queue (more songs
     /// for it) is not added to a queue that replaced it.
     generation: u64,
+    /// The highest generation there was: a queue put aside comes back with
+    /// its own ([`Queue::put_back`]), and the next one is still another.
+    generations: u64,
     /// Where more songs come from when the queue runs out: the playlist or
     /// album being played, else a radio of the last song.
     pub source: Option<String>,
@@ -120,8 +123,36 @@ impl Queue {
         self.shuffled = false;
         self.title = None;
         self.unshuffled = None;
-        self.generation += 1;
+        self.renew();
         self.current()
+    }
+
+    /// It is another queue from now on.
+    fn renew(&mut self) {
+        self.generations += 1;
+        self.generation = self.generations;
+    }
+
+    /// Takes the whole queue aside, to come back later ([`Queue::put_back`]):
+    /// an empty one is left, another by its generation.
+    pub fn put_aside(&mut self) -> Self {
+        let mut left = Self {
+            next_id: self.next_id,
+            generations: self.generations,
+            ..Self::default()
+        };
+        left.renew();
+        std::mem::replace(self, left)
+    }
+
+    /// `aside` is the queue again, in place of what is here: the same one
+    /// by its generation, so what was asked for it still counts.
+    pub fn put_back(&mut self, aside: Self) {
+        *self = Self {
+            next_id: self.next_id,
+            generations: self.generations,
+            ..aside
+        };
     }
 
     /// Marks the queue as played shuffled (see [`Queue::insert_shuffled`]).
@@ -429,7 +460,7 @@ impl Queue {
         self.source = None;
         self.shuffled = false;
         self.unshuffled = None;
-        self.generation += 1;
+        self.renew();
     }
 }
 
