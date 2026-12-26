@@ -117,6 +117,9 @@ pub struct Settings {
     pub computer: String,
     /// Radar's playlist, for the phone.
     pub radar_playlist: Option<String>,
+    /// The lyrics stage's style, and its light round the window.
+    pub stage_style: crate::views::stage::Style,
+    pub stage_light: bool,
 }
 
 impl Settings {
@@ -191,6 +194,8 @@ impl Default for Settings {
             linked: false,
             computer: String::new(),
             radar_playlist: None,
+            stage_style: Default::default(),
+            stage_light: true,
         }
     }
 }
@@ -783,6 +788,10 @@ pub enum Action {
     /// The window to the whole screen with the player page, larger (F),
     /// or back.
     ToggleFullscreen,
+    /// The lyrics stage: opened or left, its style, its light.
+    ToggleStage,
+    StageStyle(crate::views::stage::Style),
+    StageLight,
     CloseNowPlaying,
     NowPlayingTab(NpTab),
     /// Like, dislike, or neither.
@@ -1138,6 +1147,10 @@ pub struct App {
     /// The window fills the screen with the player page (F): no top bar or
     /// menu, the cover or video larger. Leaving the player page leaves it.
     pub fullscreen: bool,
+    /// The lyrics stage shows ([`crate::views::stage`]), in full screen;
+    /// and the player page was in full screen before it.
+    pub stage: bool,
+    fullscreen_before_stage: bool,
     /// Full screen to ask the window for, and when it last was (egui's
     /// clock): the window's own word on it is believed only a while after.
     fullscreen_wanted: Option<bool>,
@@ -2056,6 +2069,8 @@ impl App {
             explicit: HashSet::new(),
             video_drawn: std::cell::Cell::new(false),
             fullscreen: false,
+            stage: false,
+            fullscreen_before_stage: false,
             fullscreen_wanted: None,
             fullscreen_asked: f64::NEG_INFINITY,
             maximized_before_fullscreen: false,
@@ -2151,6 +2166,24 @@ impl App {
         }
         // Full screen is the player page's: leaving it leaves full screen.
         if self.fullscreen && !self.now_playing {
+            self.set_fullscreen(false);
+        }
+        // (Nothing plays any more, or full screen was left.)
+        if self.stage && (!self.fullscreen || self.playback.entry.is_none()) {
+            self.set_stage(false);
+        }
+    }
+
+    fn set_stage(&mut self, on: bool) {
+        if on == self.stage || on && self.playback.entry.is_none() {
+            return;
+        }
+        self.stage = on;
+        if on {
+            self.fullscreen_before_stage = self.fullscreen;
+            self.set_fullscreen(true);
+            self.notify("Press Esc to leave the stage");
+        } else if !self.fullscreen_before_stage {
             self.set_fullscreen(false);
         }
     }
@@ -2344,7 +2377,7 @@ impl App {
             .peek_next()
             .map(|next| &next.track)
             .filter(|next| !self.song_unknown(next));
-        let lyrics_shown = self.np_tab == NpTab::Lyrics;
+        let lyrics_shown = self.np_tab == NpTab::Lyrics || self.stage;
         let mut wanted = Vec::new();
         if !self.lyrics.contains_key(&track.video_id) {
             // The player's length is this song's only once it plays it
@@ -2627,6 +2660,11 @@ impl App {
             ..Playback::default()
         };
         self.playback.radar = self.radar_kind();
+    }
+
+    /// The cover at `url` at 24 × 24, once it has arrived.
+    pub fn soft_cover(&self, url: &str) -> Option<egui::ColorImage> {
+        self.images.borrow_mut().soft(url, &self.backend)
     }
 
     /// The cover texture for a picture address, when it has arrived.
@@ -5839,6 +5877,9 @@ impl App {
                 }
             }
             Action::ToggleFullscreen => self.set_fullscreen(!self.fullscreen),
+            Action::ToggleStage => self.set_stage(!self.stage),
+            Action::StageStyle(style) => self.settings.stage_style = style,
+            Action::StageLight => self.settings.stage_light = !self.settings.stage_light,
             Action::VideoMode(on) => self.set_video_mode(on),
             Action::PlayNext(track) | Action::AddToQueue(track) if !track.playable => {
                 self.notify(UNAVAILABLE);
@@ -6400,7 +6441,11 @@ impl App {
             && self.dialog.get_mut().is_none()
             && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
         {
-            self.act(Action::ToggleFullscreen);
+            self.act(if self.stage {
+                Action::ToggleStage
+            } else {
+                Action::ToggleFullscreen
+            });
         }
         if self.now_playing
             && !typing
@@ -6537,6 +6582,10 @@ impl App {
         // YTFast's own: full screen, with the player page.
         if pressed(Key::F, Modifiers::NONE) {
             self.act(Action::ToggleFullscreen);
+        }
+
+        if pressed(Key::V, Modifiers::NONE) {
+            self.act(Action::ToggleStage);
         }
 
         let seek = |by: f64| Action::Seek((position + by).max(0.0));
@@ -7673,6 +7722,7 @@ mod tests {
     mod linked;
     mod opening;
     mod sharing;
+    mod stage;
     mod station;
     mod tune;
 

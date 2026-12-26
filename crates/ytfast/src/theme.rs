@@ -709,6 +709,8 @@ fastframe_icons::icons! {
         VoteDownFilled => "vote-down-fill",
         /// "Still love it", as Radar is tuned (YTFast's own drawing).
         Heart => "heart-fill",
+        /// The lyrics stage (YTFast's own drawing).
+        Stage => "stage",
         /// Radar's "Not interested" (YouTube's NOT_INTERESTED).
         NotInterested => "block",
         /// "Unpin from Listen again" (KEEP_OFF; "Pin" is KEEP, `Pin`).

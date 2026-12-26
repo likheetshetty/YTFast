@@ -18,6 +18,7 @@ pub(crate) mod settings;
 mod sharing;
 mod sidebar;
 mod signin;
+pub mod stage;
 mod stats;
 mod topbar;
 mod tune;
@@ -81,6 +82,15 @@ pub fn show(app: &App, ui: &mut egui::Ui) {
             .show(ui, |ui| signin::show(app, ui));
         // A question asked before signing in (a Mac's Move to
         // Applications), or while signed out (closing as a song plays).
+        dialogs::show(app, ui);
+        return;
+    }
+    // The lyrics stage has the whole window.
+    if app.stage && app.playback.entry.is_some() {
+        egui::CentralPanel::default()
+            .frame(Frame::new())
+            .show(ui, |ui| stage::show(app, ui));
+        notice(app, ui);
         dialogs::show(app, ui);
         return;
     }
@@ -174,6 +184,7 @@ pub fn show(app: &App, ui: &mut egui::Ui) {
                     }
                 }
                 now_playing::show(app, &mut player);
+                stage::way_in(app, &mut player, rect);
             }
             if !behind.is_empty() {
                 ui.ctx()

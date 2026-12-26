@@ -32,6 +32,7 @@
 
 pub mod audio;
 pub mod auth;
+pub mod beat;
 pub mod cloud;
 pub mod comeback;
 pub mod cookies;

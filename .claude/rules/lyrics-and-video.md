@@ -2,10 +2,22 @@
 paths:
   - "crates/ytfast-core/src/{lyrics,lrclib,musixmatch,translate,video}.rs"
   - "crates/ytfast/src/lyrics.rs"
-  - "crates/ytfast/src/views/{lyric_lines,now_playing,video,glassy}.rs"
+  - "crates/ytfast/src/views/{lyric_lines,now_playing,video,glassy,stage}.rs"
 ---
 
 # Lyrics and the video mode
+
+- **The lyrics stage** (`views/stage.rs`, from 1.26.0, the owner's wish after
+  a film of two other apps, Verci and Lumn: our own designs, none of theirs):
+  the whole window, in full screen, for the words of the song: Big words,
+  Stars or Messages. V, or the round button on the Lyrics tab; Esc leaves.
+  Where each word stands follows from the song's moment alone, never from
+  what was drawn before. Its light round the window follows the bass
+  (`ytfast_core::beat`): measured on each sample as it is given to the
+  device, before the volume, and read for the moment heard
+  (`Player::sound`), or it would run 0.2 s ahead. It rises quickly and falls
+  slowly, so it never flashes. 30 pictures a second while the song sounds
+  (about 10% of one core in the demo), none while it rests.
 
 - Lyrics: timed word by word when anyone has them so (Musixmatch's, else
   LRCLIB's), else by the line (YouTube Music's, else LRCLIB's), else YouTube

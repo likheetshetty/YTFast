@@ -540,6 +540,8 @@ struct Chain {
     next: Mutex<Option<Next>>,
     /// Samples given to the device (all channels, silence included).
     given: AtomicU64,
+    /// How loud it was ([`crate::beat`]).
+    meter: Arc<crate::beat::Meter>,
     /// Each song after the first: its id, and `given` at its first sample.
     starts: Mutex<Vec<(u64, u64)>>,
 }
@@ -616,11 +618,13 @@ struct Playing {
     chain: Arc<Chain>,
     /// Samples given (as [`Chain::given`]).
     given: u64,
+    measure: crate::beat::Measure,
 }
 
 impl Playing {
     fn new(voice: Voice, latency: Latency, chain: Arc<Chain>) -> Self {
         let (rate, channels) = voice.feed.format;
+        let measure = crate::beat::Measure::new(Arc::clone(&chain.meter), rate, channels);
         Self {
             voice,
             fading: None,
@@ -631,6 +635,7 @@ impl Playing {
             rate,
             chain,
             given: 0,
+            measure,
         }
     }
 
@@ -723,6 +728,7 @@ impl Playing {
     }
 
     fn give(&mut self, sample: f32) -> Option<f32> {
+        self.measure.take(sample);
         self.given += 1;
         self.chain.given.store(self.given, Ordering::Relaxed);
         Some(sample)
@@ -1234,6 +1240,13 @@ impl Player {
             .given
             .load(Ordering::Relaxed)
             .saturating_sub(held)
+    }
+
+    /// How loud the sound is, and where in it the moment heard is, in
+    /// seconds.
+    pub fn sound(&self) -> (Arc<crate::beat::Meter>, f64) {
+        let heard = self.heard_given() as f64 / self.per_second() as f64;
+        (Arc::clone(&self.chain.meter), heard)
     }
 
     /// Samples a second of the song heard (all channels).

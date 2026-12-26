@@ -4,6 +4,21 @@ Newest first: what changed, at whose word, what was tested and where. No
 chat loads this file: search it when you need to know why something is as
 it is. Put a new entry at the top, in a few sentences.
 
+1.26.0 (27 December 2026), at the owner's word, after a film of two paid
+apps ("Yes do the 2"):
+
+- **The lyrics stage**: the whole screen for the words, each as it is sung,
+  as big words, as stars or as messages.
+- **The edge light**: round the stage, in the cover's colours, moving with
+  the song's bass.
+
+Tested on the owner's Windows laptop: formatting, Clippy, all tests, and the
+demo with three kinds of cover, in English and Japanese and a small window
+(about 10% of one core). A review by
+another who had not made it found five faults, all mended (the light froze on
+a pause; large letters filled the memory). Not tested: a real song's bass and words
+with the owner's account, and the Mac.
+
 1.25.0 (26 December 2026), at the owner's word ("feat 1 and 2 sound awesome",
 "Do it all for me"):
 

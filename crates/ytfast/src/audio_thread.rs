@@ -75,9 +75,32 @@ pub struct Status {
     /// (the video mode's pictures).
     pub measured: Option<Instant>,
     pub running: bool,
+    /// How loud the song is, and the moment of it heard at `measured`.
+    pub sound: Option<(Arc<ytfast_core::beat::Meter>, f64)>,
 }
 
 impl Status {
+    /// How loud the song is just now, as heard; nothing while it does not
+    /// sound. (The silent clock's: a made-up beat, two a second.)
+    pub fn level(&self) -> ytfast_core::beat::Level {
+        let Some(at) = self.measured.filter(|_| self.running) else {
+            return Default::default();
+        };
+        match &self.sound {
+            Some((meter, heard)) => meter
+                .at(heard + at.elapsed().as_secs_f64())
+                .unwrap_or_default(),
+            None => {
+                let beat = (self.clock() * 2.0).fract() as f32;
+                let bass = 0.4 * (-5.0 * beat).exp();
+                ytfast_core::beat::Level {
+                    bass,
+                    all: 0.15 + bass * 0.5,
+                }
+            }
+        }
+    }
+
     /// Where the song is now: `position`, moved on by the time since it
     /// was read while it runs.
     pub fn clock(&self) -> f64 {
@@ -364,6 +387,13 @@ impl Engine {
         match self {
             Self::Real(player) => player.position().as_secs_f64(),
             Self::Silent(s) => s.position(),
+        }
+    }
+
+    fn sound(&self) -> Option<(Arc<ytfast_core::beat::Meter>, f64)> {
+        match self {
+            Self::Real(player) => Some(player.sound()),
+            Self::Silent(_) => None,
         }
     }
 
@@ -830,6 +860,7 @@ fn run(commands: Receiver<Command>, status: Arc<Mutex<Status>>, wake: impl Fn(),
                 };
                 s.measured = Some(Instant::now());
                 s.running = entry.is_some() && !paused && !sound_after_jump;
+                s.sound = engine.sound();
                 s.length = length;
                 s.paused = paused && !sound_after_jump;
                 s.device = engine.device();

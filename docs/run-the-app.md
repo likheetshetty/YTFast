@@ -176,6 +176,11 @@ once a song plays.
 - **Up next** says what the songs play from ("Playing from"), lists the
   whole queue (songs already played too, the playing one marked), and
   ends with the **Autoplay** switch.
+- **The lyrics stage**: the round button at the foot of the Lyrics tab, or
+  the V key, gives the whole screen to the words, each as it is sung. Move
+  the mouse for its styles (Big words, Stars, Messages) and for **Edge
+  light**, a light in the cover's colours that moves with the bass. Esc
+  leaves.
 - Lyrics follow the song: the line being sung lights word by word as it is
   sung. Click any line to jump there. Scroll to read ahead; it starts
   following again a moment later.

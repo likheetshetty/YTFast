@@ -356,6 +356,8 @@ crates/ytfast-core/   the engine (no user interface)
   src/stream.rs       downloading a song while it plays
   src/audio.rs        decoding, the player; the next song following on
                       (gapless) or fading in (crossfade)
+  src/beat.rs         how loud the song and its bass are at the moment
+                      heard, for the lyrics stage's light
   src/eq.rs           the equalizer: ten bands and presets, kept from
                       distorting (adapted from Spotifast's)
   src/video.rs        the video mode's pictures: YouTube's H.264 read as
@@ -433,7 +435,7 @@ crates/ytfast/        the app: an egui window on fastframe
                       page, player bar, player page (now_playing), the
                       video mode's switch and picture (video), the
                       lyrics' words lit as sung and Translate
-                      (lyric_lines), Up next, settings, the listener's
+                      (lyric_lines), the lyrics stage (stage), Up next, settings, the listener's
                       numbers (stats), dialogs, sign-in, Dynamic
                       Background's own corners and lyrics (dynamic), and
                       the store looks' lyrics (glassy: Glassy Blur's and
@@ -481,10 +483,10 @@ Paolino), as `audio.rs` does.
 
 ## Current state
 
-- The newest release is 1.25.0 (26 December 2026), for Windows and the Mac.
+- The newest release is 1.26.0 (27 December 2026), for Windows and the Mac.
   What each version changed, and what was tested, is in
   [docs/history.md](docs/history.md), newest first.
-- Not yet tested: 1.19.0 to 1.25.0 with the owner's account (real covers, a
+- Not yet tested: 1.19.0 to 1.26.0 with the owner's account (real covers, a
   real music video, songs in the place of videos, playlists shared with
   other people) and on the Mac; a daily check that GitHub starts by itself
   and that is red, with its e-mail; a release without a CI run of its tag.

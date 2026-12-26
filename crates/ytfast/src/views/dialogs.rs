@@ -308,7 +308,7 @@ pub fn show(app: &App, ui: &egui::Ui) {
 /// The keyboard's shortcuts, as YouTube Music lists them ("?"), and
 /// YTFast's own. True when closed.
 fn shortcuts(ui: &mut egui::Ui, window: f32) -> bool {
-    const KEYS: [(&str, &str); 21] = [
+    const KEYS: [(&str, &str); 22] = [
         ("Play or pause", "Space or ;"),
         ("Next song", "j or Shift+N"),
         ("Previous song", "k or Shift+P"),
@@ -322,6 +322,7 @@ fn shortcuts(ui: &mut egui::Ui, window: f32) -> bool {
         ("Mute", "m"),
         ("Open or close the player page", "q (Esc closes)"),
         ("Full screen on or off", "f (Esc leaves)"),
+        ("Lyrics stage", "v (Esc leaves)"),
         ("Like or dislike the song playing", "+ / _"),
         ("Home", "g then h"),
         ("Explore", "g then e"),
