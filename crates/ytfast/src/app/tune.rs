@@ -158,8 +158,8 @@ impl App {
         tune.said.push(said);
         if let Some(said) = said {
             let genre = asked.genre.clone();
-            self.listening.said(&asked.track, said, genre, radar::now());
-            self.listening_changed = true;
+            let (track, now) = (asked.track.clone(), radar::now());
+            self.note(|l| l.said(&track, said, genre.clone(), now));
         }
         self.play_clip();
     }

@@ -1,6 +1,7 @@
-//! Radar's three files, in YtFast's own data folder, readable by this user
-//! only: what the listener did (`listening.json`, kept on the computer and
-//! never sent anywhere), Liked Music as last read (`likes.json`) and the
+//! Radar's files, in YtFast's own data folder, readable by this user
+//! only: what the listener did (`listening.json`, kept on the computer, and
+//! sent, locked, only where the listener shares it between their own
+//! computers: `others.json` holds theirs), Liked Music as last read (`likes.json`) and the
 //! day's Radar (`radar.json`), so the page shows at once and YouTube is
 //! asked again only after a day. A file that
 //! cannot be read (none yet, or damaged) starts empty. Not in the demo.
@@ -13,6 +14,8 @@ use ytfast_core::radar::{Listening, Radar};
 const LISTENING: &str = "listening.json";
 const RADAR: &str = "radar.json";
 const LIKES: &str = "likes.json";
+const OTHERS: &str = "others.json";
+const COMPUTER: &str = "computer.json";
 
 pub struct RadarFiles {
     folder: PathBuf,
@@ -32,6 +35,29 @@ impl RadarFiles {
 
     pub fn listening(&self) -> Listening {
         self.read(LISTENING).unwrap_or_default()
+    }
+
+    /// The records of the listener's other computers, as last read
+    /// ([`ytfast_core::together`]).
+    pub fn others(&self) -> Vec<Listening> {
+        self.read(OTHERS).unwrap_or_default()
+    }
+
+    /// This computer's number for the others: the one kept, else `new`, kept
+    /// from now on.
+    pub fn computer(&self, new: String) -> String {
+        self.read(COMPUTER).unwrap_or_else(|| {
+            self.write(COMPUTER, &new);
+            new
+        })
+    }
+
+    pub fn save_others(&self, others: &[Listening]) {
+        if others.is_empty() {
+            let _ = std::fs::remove_file(self.folder.join(OTHERS));
+        } else {
+            self.write(OTHERS, &others);
+        }
     }
 
     pub fn likes(&self) -> Likes {

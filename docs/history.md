@@ -4,6 +4,22 @@ Newest first: what changed, at whose word, what was tested and where. No
 chat loads this file: search it when you need to know why something is as
 it is. Put a new entry at the top, in a few sentences.
 
+1.25.0 (26 December 2026), at the owner's word ("feat 1 and 2 sound awesome",
+"Do it all for me"):
+
+- **One Radar on all the listener's computers**, through a free Turso
+  database of their own; the records are locked before they leave. Google
+  Drive was the owner's first idea: Google's terms forbid an app's key in
+  open source, and backing an app's content up to Drive without consent.
+- **"Save for my phone"**: 50 songs of Radar as a private playlist.
+
+Tested on the owner's Windows laptop: formatting, Clippy, all tests, a
+made-up Turso, the real password store, and the demo. Reviews by others who
+had not made it found some 25 faults, all the grave ones mended; the worst:
+a Forget pressed before linking would have emptied the other computer's
+record. Not tested: the real Turso, a real playlist, the Mac (its Keychain
+may ask again after an update).
+
 1.24.0 (25 December 2026), at the owner's word ("When I tune radar, why
 aren't the songs playing? Make it look more stylish [...] a little bigger,
 make it have some kind of animation when you click on stuff").

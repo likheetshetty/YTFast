@@ -46,6 +46,9 @@ page inside the app, visible or hidden.
   user only. Never print or log it: musixmatch-inofficial writes part of it
   in its notes, so `main.rs` keeps that library to warnings, even with
   `--verbose`.
+- The shared Radar's link (`cloud::Link`: the Turso database's key and the
+  lock's) is kept in the computer's password store only: never in a
+  setting, a file, a log or a chat. What goes to Turso is locked first.
 - Never ask the owner to paste cookies or a cookies.txt file into a chat.
 - The release signing key is the owner's alone (docs/releasing.md). Their
   copy sits in the project folder (`YTFast-releases/`, ignored by git):
@@ -132,6 +135,8 @@ page inside the app, visible or hidden.
     twelve clips (six of old songs, from 1.24.0: the owner found them
     silent), one after another as they answer, the next one made ready ahead
     as any queue's; each is reported to YouTube as the short play it is.
+  - "Save for my phone" (a press on Radar's page) reads Radar's playlist
+    once and edits it twice, or makes it: at most three requests.
   - A song's genre is asked of Musixmatch once (`Request::Genre`, one
     request): when it was heard 30 s or more and its genre is not known
     (its lyrics, when shown, bring it with them). Each time Radar is
@@ -335,6 +340,10 @@ crates/ytfast-core/   the engine (no user interface)
                       toward artists and genres, which fade
   src/tune.rs         "Tune Radar": what the listener says of old songs
                       and of clips of new ones
+  src/together.rs     the records of the listener's computers joined, each
+                      play once
+  src/cloud.rs        those records, locked, in the listener's own Turso
+                      database
   src/genre.rs        a song's genre in plain words, from Musixmatch's
   src/names.rs        names compared between services and versions
   src/stats.rs        the listener's own numbers ("Your stats"), from
@@ -386,6 +395,8 @@ crates/ytfast/        the app: an egui window on fastframe
   src/app.rs          the app's state, and what every action does
   src/app/tune.rs     "Tune Radar": its clips, and what played before put
                       aside meanwhile (its drawing: views/tune.rs)
+  src/app/linked.rs   one Radar on the listener's computers, and Radar's
+                      playlist for the phone (views/linked.rs, records.rs)
   src/app/sharing.rs  playlists made with other people (their drawing:
                       views/sharing.rs)
   src/backend.rs      network and yt-dlp work, on a thread of its own
@@ -470,10 +481,10 @@ Paolino), as `audio.rs` does.
 
 ## Current state
 
-- The newest release is 1.24.0 (25 December 2026), for Windows and the Mac.
+- The newest release is 1.25.0 (26 December 2026), for Windows and the Mac.
   What each version changed, and what was tested, is in
   [docs/history.md](docs/history.md), newest first.
-- Not yet tested: 1.19.0 to 1.24.0 with the owner's account (real covers, a
+- Not yet tested: 1.19.0 to 1.25.0 with the owner's account (real covers, a
   real music video, songs in the place of videos, playlists shared with
   other people) and on the Mac; a daily check that GitHub starts by itself
   and that is red, with its e-mail; a release without a CI run of its tag.

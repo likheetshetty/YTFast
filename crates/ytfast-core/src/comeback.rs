@@ -49,8 +49,8 @@ const FAVOURITES: usize = 12;
 const NEW_LIKES: usize = 100;
 /// The likes kept, and the songs and picks of the station's.
 const MOST_LIKES: usize = 5000;
-const MOST_MET: usize = 2000;
-const MOST_PICKS: usize = 3000;
+pub(crate) const MOST_MET: usize = 2000;
+pub(crate) const MOST_PICKS: usize = 3000;
 const PICKS_DAYS: u64 = 180;
 /// How much likelier an old song is to come back when YouTube Music brings
 /// it back too (it was played often), and when only the record shows that

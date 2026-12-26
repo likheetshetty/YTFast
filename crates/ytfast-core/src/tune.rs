@@ -34,6 +34,9 @@ const ASK_AGAIN_DAYS: u64 = 365;
 const PASSED_DAYS: u64 = 60;
 /// An answer given so long ago (in seconds) is not of the clip playing now.
 const SAME_CLIP: u64 = 3600;
+/// History dates a play by its week at worst: a clip may be noted as a play
+/// so long after it.
+pub(crate) const CLIP_LISTED: u64 = 5 * DAY;
 /// The answers kept: the oldest go first.
 const MOST_ANSWERS: usize = 1000;
 
@@ -92,7 +95,7 @@ impl Listening {
             return;
         }
         if said == Said::Less {
-            self.not_interested(&Unwanted::Song(track.clone()));
+            self.not_interested(&Unwanted::Song(track.clone()), now);
         }
         // (Its clip was noted before the answer, when it broke off.)
         let clip = self.answers.get(&track.video_id).is_some_and(|a| a.clip);
@@ -118,7 +121,14 @@ impl Listening {
     /// (unless they have played it themselves since).
     pub(crate) fn sent_away(&self, id: &str, now: u64) -> bool {
         self.answers.get(id).is_some_and(|answer| {
-            let played = |song: &Heard| song.plays > 0 && song.last > answer.at;
+            // (Its clip, noted as a play by another computer from the
+            // account's History, is none.)
+            let clip = |song: &Heard| {
+                answer.of_clip()
+                    && song.plays == song.elsewhere
+                    && song.last < answer.at + CLIP_LISTED
+            };
+            let played = |song: &Heard| song.plays > 0 && song.last > answer.at && !clip(song);
             let since = self.songs().get(id).is_some_and(played);
             match answer.said {
                 Said::NotNow => now.saturating_sub(answer.at) < NOT_NOW_DAYS * DAY,

@@ -24,9 +24,11 @@ use crate::images::Images;
 use crate::queue::{Entry, Queue};
 use crate::views;
 
+mod linked;
 mod sharing;
 mod tune;
 
+pub use linked::{Linked, Linking, PLAYLIST as RADAR_PLAYLIST};
 pub use sharing::{FormTab, ShareAction, Sharing};
 pub use tune::{Asked, Clip, Tune};
 
@@ -109,6 +111,12 @@ pub struct Settings {
     /// Other people's playlists the account joined (their IDs), which Save
     /// to playlist offers beside its own.
     pub joined: Vec<String>,
+    /// Radar is shared with the listener's other computers (`app/linked.rs`),
+    /// which know this one by `computer`, a number made at random.
+    pub linked: bool,
+    pub computer: String,
+    /// Radar's playlist, for the phone.
+    pub radar_playlist: Option<String>,
 }
 
 impl Settings {
@@ -180,6 +188,9 @@ impl Default for Settings {
             songs_first: true,
             menus: crate::menus::Menus::default(),
             joined: Vec::new(),
+            linked: false,
+            computer: String::new(),
+            radar_playlist: None,
         }
     }
 }
@@ -544,6 +555,8 @@ pub enum Dialog {
     },
     /// "Tune Radar": a few songs, one at a time ([`App::tune`]).
     Tune,
+    /// Sharing Radar between the listener's computers.
+    Linking(Box<Linking>),
     /// "Forget what Radar learned?" (Settings).
     ForgetListening,
 }
@@ -616,6 +629,12 @@ pub enum Action {
     },
     /// Radar forgets what it noted (Settings, after asking).
     ForgetListening,
+    /// The shared Radar: set up as its window says, ended, its code copied.
+    Link,
+    Unlink,
+    CopyLinkCode,
+    /// Today's Radar saved as a playlist.
+    SaveRadar,
     JumpTo(u64),
     /// Put a song right after the one playing now.
     PlayNext(Track),
@@ -993,6 +1012,10 @@ pub struct App {
     liked_reading: Option<Vec<Track>>,
     liked_changed: bool,
     listening_changed: bool,
+    pub linked: Linked,
+    /// Words to put on the clipboard with the next frame.
+    copy_next: Option<String>,
+    radar_saving: bool,
     listening_written: Option<Instant>,
     /// What Radar's page says of the listener's genres ("This week you
     /// played mostly ..."), once enough is known.
@@ -1417,6 +1440,7 @@ impl App {
                 app.liked_music = files.likes();
                 app.listening = files.listening();
                 app.radar = files.radar();
+                app.take_up_linked(files.others());
                 app.radar_files = Some(files);
             }
         } else {
@@ -1680,6 +1704,8 @@ impl App {
         self.like_before.clear();
         self.together = sharing::Together::default();
         self.settings.joined.clear();
+        self.settings.radar_playlist = None;
+        self.radar_saving = false;
     }
 
     /// Home as YouTube has it now arrived while the one before it shows: it
@@ -1969,6 +1995,9 @@ impl App {
             radar_making: false,
             radar_files: None,
             listening_changed: false,
+            linked: Linked::default(),
+            copy_next: None,
+            radar_saving: false,
             liked_music: Likes::default(),
             liked_reading: None,
             liked_changed: false,
@@ -2950,6 +2979,8 @@ impl App {
                     genre,
                     settled,
                 } => self.genre_arrived(video_id, genre, settled),
+                Event::Records(told) => self.records_told(told),
+                Event::RadarPlaylist(result) => self.radar_playlist_saved(result),
                 Event::StationRadio {
                     station,
                     video_id,
@@ -3551,8 +3582,7 @@ impl App {
             self.genres_asked.remove(&video_id);
             return;
         }
-        if self.listening.set_genre(&video_id, genre.clone()) {
-            self.listening_changed = true;
+        if self.note(|l| l.set_genre(&video_id, genre.clone())) {
             self.radar_line = self.listening.tastes(radar::now()).map(|t| t.line());
         } else if !self.listening.knows(&video_id) {
             if self.genres_waiting.len() >= 64 {
@@ -3567,9 +3597,7 @@ impl App {
     fn want_genre(&mut self, track: &Track) {
         let id = &track.video_id;
         if let Some(genre) = self.genres_waiting.remove(id) {
-            if self.listening.set_genre(id, genre) {
-                self.listening_changed = true;
-            }
+            self.note(|l| l.set_genre(id, genre.clone()));
             return;
         }
         if self.listening.wants_genre(id) && self.genres_asked.insert(id.clone()) {
@@ -4575,8 +4603,8 @@ impl App {
         if self.playback.clip
             && let Some(entry) = &self.playback.entry
         {
-            self.listening.clip_heard(&entry.track, radar::now());
-            self.listening_changed = true;
+            let (track, now) = (entry.track.clone(), radar::now());
+            self.note(|l| l.clip_heard(&track, now));
         }
         let mut stretches = std::mem::take(&mut self.playback.listened);
         if at > self.playback.listening_from || stretches.is_empty() {
@@ -4624,20 +4652,22 @@ impl App {
             .sum();
         let track = entry.track.clone();
         let (length, now) = (self.playback.length, radar::now());
-        let listening = &mut self.listening;
-        let outcome = match self.playback.radar {
-            _ if self.playback.goes_on && listening.met().contains_key(&track.video_id) => {
-                listening.played_on(&track, heard, length, ending, now)
-            }
-            Some(kind) => listening.played_by_radar(&track, kind, heard, length, ending, now),
-            None => listening.played(&track, heard, length, ending, now),
-        };
-        if self.playback.radar.is_some()
-            && let Some(run) = &self.station
-        {
-            let genre = run.station.genre_of(&track.video_id).map(String::from);
-            listening.met_for(&track.video_id, genre);
-        }
+        let (kind, goes_on) = (self.playback.radar, self.playback.goes_on);
+        let run = self.station.as_ref().filter(|_| kind.is_some());
+        let genre = run.and_then(|run| run.station.genre_of(&track.video_id));
+        let genre = genre.map(String::from);
+        let outcome = self.note(|listening| {
+            let outcome = match kind {
+                _ if goes_on && listening.met().contains_key(&track.video_id) => {
+                    listening.played_on(&track, heard, length, ending, now)
+                }
+                Some(kind) => listening.played_by_radar(&track, kind, heard, length, ending, now),
+                None => listening.played(&track, heard, length, ending, now),
+            };
+            listening.met_for(&track.video_id, genre.clone());
+            outcome
+        });
+        let listening = &self.listening;
         // Liked as it played for the first time: in "Your finds" now. (Not
         // where that would move the page's other rows, unasked: a row of
         // more than a column keeps its height.)
@@ -4674,7 +4704,8 @@ impl App {
         }
         if let Some(files) = &self.radar_files {
             if self.listening_changed {
-                files.save_listening(&self.listening);
+                files.save_listening(self.own_record());
+                files.save_others(self.others());
             }
             if self.liked_changed {
                 files.save_likes(&self.liked_music);
@@ -5462,8 +5493,8 @@ impl App {
                 // (the phone too) goes into the record, as it went into
                 // the one this Radar was made from.
                 let account = std::mem::take(&mut made.account);
-                self.listening.take_account(&account, radar::now());
-                self.listening_changed = true;
+                let now = radar::now();
+                self.note(|l| l.take_account(&account, now));
                 self.liked_changed |= self.liked_music.read_newest(&account.liked);
                 if let Some(before) = &self.radar {
                     made.take_over(before, &self.listening);
@@ -5476,7 +5507,7 @@ impl App {
                 // The genres of songs played before YTFast asked for them,
                 // a few each day, the best liked first.
                 let missing: Vec<Track> = self
-                    .listening
+                    .own_record()
                     .missing_genres(GENRES_A_DAY * 2, radar::now())
                     .into_iter()
                     .filter(|t| !self.genres_asked.contains(&t.video_id))
@@ -5769,14 +5800,21 @@ impl App {
                 self.audio.send(Command::Equalizer(self.settings.equalizer));
             }
             Action::NotInterested(what) => {
-                self.listening.not_interested(&what);
-                self.listening_changed = true;
+                let now = radar::now();
+                self.note(|l| l.not_interested(&what, now));
                 self.show_radar_again();
                 self.notify("Radar won\u{2019}t suggest that again");
             }
+            Action::Link => self.link(),
+            Action::Unlink => self.unlink(),
+            Action::CopyLinkCode => self.copy_link_code(),
+            Action::SaveRadar => self.save_radar_playlist(),
             Action::ForgetListening => {
-                self.listening.forget();
-                self.listening_changed = true;
+                let now = radar::now();
+                self.note(|l| l.forget(now));
+                if self.settings.linked {
+                    self.sync_records();
+                }
                 self.liked_music = Likes::default();
                 self.liked_reading = None;
                 self.liked_changed = true;
@@ -5896,8 +5934,8 @@ impl App {
                     LikeState::Neutral => ytfast_core::read::Rating::Indifferent,
                 };
                 let track = self.track_named(&video_id);
-                self.listening.rated(&track, rating, radar::now());
-                self.listening_changed = true;
+                let now = radar::now();
+                self.note(|l| l.rated(&track, rating, now));
                 // "Your finds" holds what is liked.
                 if self.listening.met().contains_key(&video_id) {
                     self.show_radar_again();
@@ -6628,6 +6666,10 @@ impl App {
         self.show_in_tray();
         self.show_on_discord();
         self.save_listening(false);
+        self.keep_in_step();
+        if let Some(words) = self.copy_next.take() {
+            ctx.copy_text(words);
+        }
     }
 
     /// The Discord status (Settings' switch): the song playing, while it
@@ -6941,6 +6983,7 @@ impl App {
         if let Some(url) = self.listened_report() {
             self.backend.report_before_closing(url);
         }
+        self.last_records();
         self.save_listening(true);
         let pictures = self.opening_pictures();
         if !pictures.is_empty() && !self.demo {
@@ -7627,6 +7670,7 @@ mod tests {
     use crate::backend::{Failure, Ready};
     use ytfast_core::read::SuggestedWords;
 
+    mod linked;
     mod opening;
     mod sharing;
     mod station;

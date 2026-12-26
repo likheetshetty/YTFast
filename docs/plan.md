@@ -220,8 +220,8 @@ made-up rows. AGENTS.md's list of request limits gets Radar's.
    yet.
 4. Measured on the owner's laptop (Radar's songs finished against
    skipped; counted since 1.22.0), and tuned.
-5. Later, the owner's ideas: one record for both laptops (a folder both
-   sync, as OneDrive; since 1.8.0 each laptop takes in the account's
+5. The owner's ideas: one record for both laptops (**Built**, 1.25.0,
+   through a Turso database of their own; since 1.8.0 each laptop takes in the account's
    History, so both learn every device's plays, but each keeps its own
    skips), and one record per account on one computer (the owner's
    brother signing in there). A page of the listener's own

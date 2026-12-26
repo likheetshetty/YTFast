@@ -1,8 +1,9 @@
 ---
 paths:
-  - "crates/ytfast-core/src/{radar,station,comeback,memory,tune,names,genre,stats}.rs"
+  - "crates/ytfast-core/src/{radar,station,comeback,memory,tune,names,genre,stats,together,cloud}.rs"
+  - "crates/ytfast/src/records.rs"
   - "crates/ytfast/src/radar_files.rs"
-  - "crates/ytfast/src/app/tune.rs"
+  - "crates/ytfast/src/app/{tune,linked}.rs"
   - "crates/ytfast/src/views/{stats,tune}.rs"
 ---
 
@@ -150,6 +151,21 @@ paths:
   is liked or unliked.
 - **What did not play stays** (`Radar::take_over`): the last Radar's songs
   join the next one's for half their score, 200 in all.
+- **One Radar on the listener's computers** (`together.rs`, `cloud.rs`,
+  `records.rs`, `app/linked.rs`; from 1.25.0, the owner's choice of Turso
+  over Google Drive, whose API terms want no key in open source). Each
+  computer keeps, saves and sends only its own record (`Linked::own`);
+  Radar reads all of them joined (`App::listening`), made anew when another
+  one changes. **Every change goes through `App::note`**, which makes it in
+  both: one made to `App::listening` alone is lost at the next join. Both
+  computers read the same History, so a play one noted is, to the other, one
+  "elsewhere": the join counts it once. Forget spreads while linked
+  (`forgotten`), never from before (`joins_at`), and keeps what was played
+  since (`forget_before`). Read every ten minutes, written when changed and
+  as YTFast quits.
+- **"Save for my phone"** puts 50 songs, picked as a station's, in the
+  private playlist "YTFast Radar": the one saved, or one of that name with
+  its description, never another of the listener's own.
 - **"Tune Radar"** (`tune.rs`, `app/tune.rs`, `views/tune.rs`; from 1.23.0,
   the owner's idea of a setup phase, made short and never asked for): up to
   six old songs, one of an artist, each asked about once a year (passed over

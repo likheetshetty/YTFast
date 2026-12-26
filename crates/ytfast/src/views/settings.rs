@@ -315,7 +315,55 @@ fn account(app: &App, ui: &mut egui::Ui) {
             app.act(Action::OpenDialog(Dialog::ForgetListening));
         });
     });
+    card(ui, |ui| shared_radar(app, ui));
 }
+
+const SHARED_ABOUT: &str = "Your plays, likes, finds and Tune Radar answers on one computer count on the others too. Locked before they leave this one.";
+
+/// One Radar on the listener's computers (`app/linked.rs`).
+fn shared_radar(app: &App, ui: &mut egui::Ui) {
+    if !app.settings.linked {
+        button(
+            ui,
+            "One Radar on all your computers",
+            SHARED_ABOUT,
+            "Set up",
+            false,
+            || {
+                app.act(Action::OpenDialog(Dialog::Linking(Box::default())));
+            },
+        );
+        return;
+    }
+    let state = match (&app.linked.problem, app.linked.last) {
+        (Some(problem), _) => format!("{problem} YTFast tries again by itself."),
+        (None, Some(at)) if at.elapsed().as_secs() < 120 => "In step a moment ago.".into(),
+        (None, Some(at)) => format!("In step {} minutes ago.", at.elapsed().as_secs() / 60),
+        (None, None) => "Not in step yet since YTFast started.".into(),
+    };
+    button(
+        ui,
+        "One Radar on all your computers",
+        &state,
+        "Copy link code",
+        false,
+        || {
+            app.act(Action::CopyLinkCode);
+        },
+    );
+    button(
+        ui,
+        "Stop on this computer",
+        STOP_ABOUT,
+        "Stop",
+        false,
+        || {
+            app.act(Action::Unlink);
+        },
+    );
+}
+
+const STOP_ABOUT: &str = "Its Radar keeps what was played here. Its record is deleted at Turso.";
 
 // ---- Cards and rows ----
 

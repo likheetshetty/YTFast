@@ -1066,7 +1066,7 @@ fn radar_header(app: &App, ui: &mut egui::Ui, page: &Page) {
         None if page.sections.is_empty() => RADAR_EMPTY,
         None => RADAR_WORDS,
     };
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing.x = 16.0;
         // As tall as the button, so the words stand on its middle line.
         ui.set_min_height(36.0);
@@ -1077,6 +1077,9 @@ fn radar_header(app: &App, ui: &mut egui::Ui, page: &Page) {
         }
         if app.can_tune() && theme::pill_button(ui, "Tune Radar", false).clicked() {
             app.act(Action::OpenTune);
+        }
+        if app.can_tune() && theme::pill_button(ui, "Save for my phone", false).clicked() {
+            app.act(Action::SaveRadar);
         }
     });
     ui.add_space(16.0);

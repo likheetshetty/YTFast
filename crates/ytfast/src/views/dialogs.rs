@@ -50,7 +50,7 @@ pub fn show(app: &App, ui: &egui::Ui) {
             .shadow(SHADOW),
         // YTFast's own question before closing: rounder, as it is no
         // YouTube Music dialog.
-        Dialog::ConfirmClose { .. } | Dialog::Tune => egui::Frame::new()
+        Dialog::ConfirmClose { .. } | Dialog::Tune | Dialog::Linking(_) => egui::Frame::new()
             .fill(PALETTE.panel)
             .stroke(egui::Stroke::new(1.0, PALETTE.outline))
             .corner_radius(egui::CornerRadius::same(12))
@@ -246,7 +246,11 @@ pub fn show(app: &App, ui: &egui::Ui) {
                 Dialog::ForgetListening => match confirm(
                     ui,
                     "Forget what Radar learned?",
-                    FORGET_WORDS,
+                    if app.settings.linked {
+                        FORGET_ALL_WORDS
+                    } else {
+                        FORGET_WORDS
+                    },
                     "Forget",
                 ) {
                     Some(true) => {
@@ -257,6 +261,7 @@ pub fn show(app: &App, ui: &egui::Ui) {
                     None => {}
                 },
                 Dialog::Tune => super::tune::show(app, ui),
+                Dialog::Linking(form) => close = super::linked::show(app, ui, form, fresh),
                 Dialog::Shortcuts => close = shortcuts(ui, window),
                 Dialog::Update => close = update_window(app, ui),
                 // The whole description (its look is not measured yet).
@@ -756,7 +761,13 @@ fn premium_field(
 /// 42.6 down, `#606060`, blue and 2 thick while focused; a blue caret.
 /// `first` takes the keyboard (as the dialog opens). True when Enter is
 /// pressed in a one-line field.
-fn field(ui: &mut egui::Ui, label: &str, text: &mut String, lines: bool, first: bool) -> bool {
+pub(super) fn field(
+    ui: &mut egui::Ui,
+    label: &str,
+    text: &mut String,
+    lines: bool,
+    first: bool,
+) -> bool {
     use egui::{Sense, pos2, vec2};
     let width = ui.available_width();
     let shown_rows = if lines {
@@ -1023,6 +1034,8 @@ fn drop_down<T: Copy + PartialEq>(
 /// around them). `Some(true)` when confirmed, `Some(false)` when cancelled.
 /// What Radar's Forget does (Settings).
 const FORGET_WORDS: &str = "Radar forgets the songs you finished, skipped and marked Not interested on this computer, and starts again from your YouTube history and likes.";
+
+const FORGET_ALL_WORDS: &str = "Radar forgets the songs you finished, skipped and marked Not interested on all your linked computers, and starts again from your YouTube history and likes.";
 
 /// Why a Mac's YTFast opened from its disk image moves to Applications.
 const MOVE_WORDS: &str = "YTFast is running from its disk image. In Applications it stays when the disk image closes, updates itself, and can start with your Mac.";

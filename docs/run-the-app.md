@@ -321,11 +321,22 @@ play. Radar changes every day. It learns from your phone and other
 devices too: each day it reads your YouTube history, your newest liked
 songs, Home's "Listen again" and My Supermix from your account. Opening
 your Liked Music now and then shows it your older likes, too. What you play,
-finish, skip, like, dislike and say as you tune it stays on your computer. To learn genres,
+finish, skip, like, dislike and say as you tune it stays on your computer (and, locked, in your own database, if you share it between computers). To learn genres,
 each new song's name
 goes to Musixmatch once. Don't want an artist or a
 release? Its menu (the three dots) on Radar has **Not interested**.
 **Settings**, **Radar**, **Forget** starts it again.
+
+**Save for my phone** puts 50 of today's Radar songs in a private playlist,
+"YTFast Radar", which YouTube Music on your phone shows too. Press it again
+for new ones.
+
+**One Radar on all your computers** (Settings, Your account): what you play,
+like and answer on one computer counts on the others. It needs a free
+database of your own at turso.tech: make one, and paste its URL and a token
+on the first computer. On the next one paste only the link code (Copy link
+code on the first). Your record is locked before it leaves the computer;
+Turso cannot read it. The link code is a password: give it to nobody.
 
 **Your stats** (the button beside Radar's first line): your own numbers,
 for this week, this month or all time: how many songs you played, for

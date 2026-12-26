@@ -7,6 +7,7 @@ mod backdrop;
 mod dialogs;
 mod dynamic;
 mod glassy;
+mod linked;
 mod lyric_lines;
 mod now_playing;
 mod page;

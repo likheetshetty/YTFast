@@ -61,6 +61,8 @@ fastframe-instance = { git = "https://github.com/crmne/fastframe", tag = "v0.5.0
 # eframe's own file and format (RON), written whole or not at all.
 fastframe-file = { git = "https://github.com/crmne/fastframe", tag = "v0.5.0" }
 ron = "0.12"
+# The computer's own password store, for the shared Radar's link.
+keyring = "4.2"
 
 [target.'cfg(windows)'.dependencies]
 # "Start with the computer": the registry's Run list (`login`).

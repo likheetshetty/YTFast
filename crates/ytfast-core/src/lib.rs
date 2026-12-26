@@ -32,6 +32,7 @@
 
 pub mod audio;
 pub mod auth;
+pub mod cloud;
 pub mod comeback;
 pub mod cookies;
 pub mod direct;
@@ -56,6 +57,7 @@ pub mod solver;
 pub mod station;
 pub mod stats;
 pub mod stream;
+pub mod together;
 pub mod translate;
 pub mod tune;
 pub mod video;

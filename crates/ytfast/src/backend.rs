@@ -169,6 +169,26 @@ pub enum Request {
         build: u64,
         listening: Box<ytfast_core::radar::Listening>,
     },
+    /// This computer's record and the others' ([`crate::records`]).
+    Records {
+        computer: String,
+        ask: crate::records::Ask,
+    },
+    /// This computer's record as YTFast quits: told on `done` once written.
+    LastRecord {
+        computer: String,
+        record: Box<ytfast_core::radar::Listening>,
+        done: mpsc::Sender<()>,
+    },
+    /// Puts these songs in Radar's playlist in place of those there, or
+    /// makes it ([`Event::RadarPlaylist`]).
+    RadarPlaylist {
+        playlist_id: Option<String>,
+        /// It is known by its name alone: it may be another of the
+        /// listener's own.
+        named: bool,
+        songs: Vec<String>,
+    },
     /// A song's genre, from Musixmatch (one request), for Radar
     /// ([`Event::Genre`]).
     Genre(Track),
@@ -520,6 +540,9 @@ pub enum Event {
         build: u64,
         result: Result<ytfast_core::radar::Radar, String>,
     },
+    Records(crate::records::Told),
+    /// Radar's playlist holds the songs sent: its ID.
+    RadarPlaylist(Result<String, String>),
     /// A song's genre ([`Request::Genre`]): `None` when Musixmatch has
     /// none. Not `settled` when it could not be asked (Musixmatch resting,
     /// the network): it may be asked again later.
@@ -714,6 +737,19 @@ impl Backend {
         let (done, gone) = mpsc::channel();
         self.send(Request::LastReport(url, done));
         let _ = gone.recv_timeout(std::time::Duration::from_secs(2));
+    }
+
+    /// Writes this computer's record for the others, and waits until it is
+    /// there (three seconds at most: the next start writes it else).
+    pub fn records_before_closing(&self, computer: String, record: ytfast_core::radar::Listening) {
+        let (done, gone) = mpsc::channel();
+        let record = Box::new(record);
+        self.send(Request::LastRecord {
+            computer,
+            record,
+            done,
+        });
+        let _ = gone.recv_timeout(std::time::Duration::from_secs(3));
     }
 
     /// Keeps the covers of what the window opens with, and waits until they
@@ -962,6 +998,7 @@ struct Shared {
     folders: Folders,
     demo: bool,
     signed_in: RwLock<Option<Preparer>>,
+    records: crate::records::Records,
     /// The sign-in under way, by its number ([`Shared::sign_ins`]): what
     /// needs the account waits for it ([`Shared::preparer`]), as the window
     /// shows the last run's Home meanwhile and its songs can be pressed.
@@ -1025,6 +1062,7 @@ impl Shared {
             folders,
             demo,
             signed_in: RwLock::new(None),
+            records: crate::records::Records::default(),
             settling: watch::Sender::new(None),
             prepared: Mutex::new((HashMap::new(), VecDeque::new())),
             pictures: PictureLine::default(),
@@ -1323,6 +1361,26 @@ async fn serve(
                 } => translate(&shared, video_id, lines, musixmatch).await,
                 Request::Related(video_id) => related(&shared, video_id).await,
                 Request::Radar { build, listening } => radar(&shared, build, *listening).await,
+                Request::Records { computer, ask } => records(&shared, &computer, ask).await,
+                Request::LastRecord {
+                    computer,
+                    record,
+                    done,
+                } => {
+                    if !shared.demo {
+                        let record = Some(record);
+                        let ask = crate::records::Ask::Sync { record };
+                        shared.records.answer(&computer, ask).await;
+                    }
+                    let _ = done.send(());
+                }
+                Request::RadarPlaylist {
+                    playlist_id,
+                    named,
+                    songs,
+                } => {
+                    radar_playlist(&shared, playlist_id, named, songs).await;
+                }
                 Request::Genre(track) => genre(&shared, track).await,
                 Request::Genres(tracks) => {
                     for track in tracks {
@@ -1435,6 +1493,8 @@ fn failure_for(request: &Request) -> Option<Event> {
             build: *build,
             result: Err(failed()),
         },
+        Request::Records { .. } => Event::Records(crate::records::Told::Failed(failed())),
+        Request::RadarPlaylist { .. } => Event::RadarPlaylist(Err(failed())),
         Request::Genre(track) => Event::Genre {
             video_id: track.video_id.clone(),
             genre: None,
@@ -3156,6 +3216,95 @@ async fn radar(shared: &Shared, build: u64, mut listening: ytfast_core::radar::L
         Err("Not signed in.".into())
     };
     shared.send(Event::Radar { build, result });
+}
+
+async fn records(shared: &Shared, computer: &str, ask: crate::records::Ask) {
+    use crate::records::{Ask, Told};
+    let told = if shared.demo {
+        tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+        match ask {
+            Ask::Unlink => Told::Unlinked { removed: true },
+            Ask::Code => Told::Code("ytfast-link-demo".into()),
+            Ask::Link { .. } | Ask::Sync { .. } => Told::Records {
+                others: Vec::new(),
+                wrote: true,
+            },
+        }
+    } else {
+        shared.records.answer(computer, ask).await
+    };
+    shared.send(Event::Records(told));
+}
+
+/// What Radar's playlist says of itself.
+const RADAR_PLAYLIST_ABOUT: &str = "New music and old favourites, chosen by YTFast.";
+
+/// Radar's playlist with these songs: its page read once for the rows there,
+/// the new songs added, then the old rows taken out (so a failure between
+/// leaves too many songs, not none).
+async fn radar_playlist(
+    shared: &Shared,
+    playlist_id: Option<String>,
+    named: bool,
+    songs: Vec<String>,
+) {
+    let result = async {
+        if shared.demo {
+            tokio::time::sleep(std::time::Duration::from_millis(600)).await;
+            return Ok("demo-playlist-Radar".to_string());
+        }
+        let Some(p) = shared.preparer().await else {
+            return Err("Not signed in.".to_string());
+        };
+        let session = &p.session;
+        let told = |e| api_error(shared, e);
+        // The one there, unless it was deleted, or is another of the
+        // listener's own that has its name.
+        let mut there = None;
+        if let Some(id) = playlist_id {
+            match session.page(&format!("VL{id}"), None).await {
+                Ok(page) => {
+                    let header = page.header.as_ref();
+                    let ours = header.is_some_and(|header| {
+                        header.editable && (!named || header.description == RADAR_PLAYLIST_ABOUT)
+                    });
+                    there = ours.then_some((id, page));
+                }
+                Err(ApiError::Http {
+                    status: 400 | 404, ..
+                }) => {}
+                Err(e) => return Err(told(e)),
+            }
+        }
+        let Some((playlist_id, page)) = there else {
+            return session
+                .create_playlist(
+                    crate::app::RADAR_PLAYLIST,
+                    RADAR_PLAYLIST_ABOUT,
+                    Privacy::Private,
+                    &songs,
+                    None,
+                )
+                .await
+                .map_err(told);
+        };
+        let rows: Vec<(String, String)> = page
+            .tracks()
+            .into_iter()
+            .filter_map(|t| Some((t.video_id.clone(), t.set_video_id.clone()?)))
+            .collect();
+        session
+            .add_to_playlist(&playlist_id, &songs, None)
+            .await
+            .map_err(told)?;
+        session
+            .remove_from_playlist(&playlist_id, &rows)
+            .await
+            .map_err(told)?;
+        Ok(playlist_id)
+    }
+    .await;
+    shared.send(Event::RadarPlaylist(result));
 }
 
 /// The pause between two songs' genres asked for together

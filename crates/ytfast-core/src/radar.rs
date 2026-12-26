@@ -239,6 +239,15 @@ pub struct Play {
     /// for an unknown time.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub elsewhere: bool,
+    /// How far the real time may be from `at`, in hours, for one from
+    /// History, which says only the day or the week (0: not noted, by
+    /// 1.24.0 and before).
+    #[serde(default, skip_serializing_if = "exact")]
+    pub about: u32,
+}
+
+fn exact(hours: &u32) -> bool {
+    *hours == 0
 }
 
 impl Play {
@@ -401,21 +410,24 @@ pub enum Unwanted {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Listening {
-    songs: BTreeMap<String, Heard>,
+    pub(crate) songs: BTreeMap<String, Heard>,
     /// Songs disliked or marked Not interested, each with its artist's
     /// keys ([`artist_keys`]).
-    unwanted_songs: BTreeMap<String, Vec<String>>,
+    pub(crate) unwanted_songs: BTreeMap<String, Vec<String>>,
+    /// When each became so (since 1.25.0), in seconds since 1970.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) unwanted_at: BTreeMap<String, u64>,
     /// Artists' keys.
-    unwanted_artists: BTreeSet<String>,
+    pub(crate) unwanted_artists: BTreeSet<String>,
     /// Albums and singles, by their pages.
-    unwanted_releases: BTreeSet<String>,
+    pub(crate) unwanted_releases: BTreeSet<String>,
     /// The plays of the last [`LOG_DAYS`] days, oldest first.
-    log: Vec<Play>,
+    pub(crate) log: Vec<Play>,
     /// The likes and dislikes of the last [`LOG_DAYS`] days, oldest first.
-    ratings: Vec<Rated>,
+    pub(crate) ratings: Vec<Rated>,
     /// When YouTube's Liked Music was last read
     /// ([`Listening::take_account`]): a like found there since is new.
-    likes_read: Option<u64>,
+    pub(crate) likes_read: Option<u64>,
     /// The songs Radar's station played, for their next time, and what
     /// became of each of its picks ([`crate::comeback`]).
     pub(crate) met: BTreeMap<String, Met>,
@@ -423,6 +435,14 @@ pub struct Listening {
     /// What the listener said as they tuned Radar ([`crate::tune`]), by
     /// song.
     pub(crate) answers: BTreeMap<String, Answer>,
+    /// When everything was last forgotten ([`Listening::forget`]), in seconds
+    /// since 1970 (0: never), for the listener's other computers.
+    #[serde(skip_serializing_if = "never")]
+    pub(crate) forgotten: u64,
+}
+
+fn never(at: &u64) -> bool {
+    *at == 0
 }
 
 /// The keys an artist is known by: its page (`id:UC...`), and its name
@@ -508,6 +528,7 @@ impl Listening {
             heard: heard.max(0.0).round() as u32,
             counted: Some(outcome),
             elsewhere: false,
+            about: 0,
         });
         self.trim(now);
         Some(outcome)
@@ -515,12 +536,19 @@ impl Listening {
 
     /// Keeps at most [`MOST_SONGS`], letting go of those played longest
     /// ago, and the plays of the last [`LOG_DAYS`] (at most [`LOG_MOST`]).
-    fn trim(&mut self, now: u64) {
+    pub(crate) fn trim(&mut self, now: u64) {
         let since = now.saturating_sub(LOG_DAYS * 86_400);
         self.log.retain(|play| play.at >= since);
         let over_log = self.log.len().saturating_sub(LOG_MOST);
         self.log.drain(..over_log);
-        self.ratings.retain(|rated| rated.at >= since);
+        // (Each song's last word stays: without it, an older one on another
+        // computer would count again.)
+        let mut last: HashMap<String, u64> = HashMap::new();
+        for rated in &self.ratings {
+            last.insert(rated.id.clone(), rated.at);
+        }
+        self.ratings
+            .retain(|rated| rated.at >= since || last.get(&rated.id) == Some(&rated.at));
         let over_ratings = self.ratings.len().saturating_sub(LOG_MOST);
         self.ratings.drain(..over_ratings);
         let over = self.songs.len().saturating_sub(MOST_SONGS);
@@ -562,9 +590,10 @@ impl Listening {
             self.trim(now);
         }
         match rating {
-            Rating::Dislike => self.unwant_song(track),
+            Rating::Dislike => self.unwant_song(track, now),
             Rating::Like | Rating::Indifferent => {
                 self.unwanted_songs.remove(&track.video_id);
+                self.unwanted_at.remove(&track.video_id);
             }
         }
     }
@@ -624,6 +653,7 @@ impl Listening {
                     heard: 0,
                     counted: Some(Outcome::Played),
                     elsewhere: true,
+                    about: (taken - newest).max(oldest - taken) as u32,
                 });
             }
             match track.like {
@@ -678,7 +708,9 @@ impl Listening {
             return;
         }
         self.heard_from(track, now);
-        if dated {
+        // (Against an older dated one, it is the newer word.)
+        let other = self.rated_lately(&track.video_id);
+        if dated || other.is_some_and(|other| other != rating) {
             self.rated(track, rating, now);
             return;
         }
@@ -686,28 +718,32 @@ impl Listening {
             song.rating = Some(rating);
         }
         match rating {
-            Rating::Dislike => self.unwant_song(track),
+            Rating::Dislike => self.unwant_song(track, now),
             Rating::Like | Rating::Indifferent => {
                 self.unwanted_songs.remove(&track.video_id);
+                self.unwanted_at.remove(&track.video_id);
             }
         }
     }
 
     /// "Not interested", on the Radar page.
-    pub fn not_interested(&mut self, what: &Unwanted) {
+    pub fn not_interested(&mut self, what: &Unwanted, now: u64) {
         match what {
-            Unwanted::Song(track) => self.unwant_song(track),
+            Unwanted::Song(track) => self.unwant_song(track, now),
             Unwanted::Artist { id, name } => {
-                self.unwanted_artists
-                    .extend(artist_keys(id.as_deref(), name));
+                for key in artist_keys(id.as_deref(), name) {
+                    self.unwanted_at.insert(key.clone(), now);
+                    self.unwanted_artists.insert(key);
+                }
             }
             Unwanted::Release(id) => {
+                self.unwanted_at.insert(id.clone(), now);
                 self.unwanted_releases.insert(id.clone());
             }
         }
     }
 
-    fn unwant_song(&mut self, track: &Track) {
+    fn unwant_song(&mut self, track: &Track, now: u64) {
         let mut keys = track_keys(track);
         if keys.is_empty()
             && let Some(song) = self.songs.get(&track.video_id)
@@ -716,7 +752,12 @@ impl Listening {
         }
         self.unwanted_songs
             .insert(track.video_id.clone(), keys.clone());
-        // Enough of one artist's songs unwanted: the artist too.
+        self.unwanted_at.insert(track.video_id.clone(), now);
+        self.unwant_artists_of(keys);
+    }
+
+    /// Enough of one artist's songs unwanted: the artist too.
+    pub(crate) fn unwant_artists_of(&mut self, keys: Vec<String>) {
         for key in keys {
             let count = self
                 .unwanted_songs
@@ -729,9 +770,66 @@ impl Listening {
         }
     }
 
-    /// Forgets everything noted (Settings).
-    pub fn forget(&mut self) {
-        *self = Self::default();
+    /// Forgets everything noted (Settings), at `now`; the listener's other
+    /// computers do too ([`crate::together`]).
+    pub fn forget(&mut self, now: u64) {
+        *self = Self {
+            forgotten: now,
+            ..Self::default()
+        };
+    }
+
+    /// Forgotten on another computer at `at`: what was noted here since
+    /// stays.
+    pub fn forget_before(&mut self, at: u64) {
+        let old = std::mem::take(self);
+        self.forgotten = at;
+        self.log = old.log.into_iter().filter(|play| play.at > at).collect();
+        self.ratings = old.ratings.into_iter().filter(|r| r.at > at).collect();
+        self.picks = old.picks.into_iter().filter(|pick| pick.at > at).collect();
+        let answers = old.answers.into_iter();
+        self.answers = answers.filter(|(_, answer)| answer.at > at).collect();
+        self.met = old.met.into_iter().filter(|(_, m)| m.first > at).collect();
+        self.unwanted_at = old.unwanted_at.into_iter().filter(|u| u.1 > at).collect();
+        for (id, keys) in old.unwanted_songs {
+            if self.unwanted_at.contains_key(&id) {
+                self.unwanted_songs.insert(id, keys);
+            }
+        }
+        let since = |key: &String| self.unwanted_at.contains_key(key);
+        self.unwanted_artists = old.unwanted_artists.into_iter().filter(since).collect();
+        self.unwanted_releases = old.unwanted_releases.into_iter().filter(since).collect();
+        self.unwant_artists_of(self.unwanted_songs.values().flatten().cloned().collect());
+        for (id, song) in old.songs {
+            let plays = self.log.iter().filter(|play| play.id == id);
+            let plays: Vec<&Play> = plays.collect();
+            let count = |how: fn(&Play) -> bool| plays.iter().filter(|p| how(p)).count() as u32;
+            let rating = self.rated_lately(&id);
+            if plays.is_empty() && rating.is_none() {
+                continue;
+            }
+            let song = Heard {
+                plays: plays.len() as u32,
+                finished: count(|p| p.outcome() == Outcome::Finished),
+                skipped: count(|p| p.outcome() == Outcome::Skipped),
+                elsewhere: count(|p| p.elsewhere),
+                rating,
+                often: None,
+                ..song
+            };
+            self.songs.insert(id, song);
+        }
+    }
+
+    /// Takes part in what others forgot before now, itself forgetting
+    /// nothing: as it joins them.
+    pub fn joins_at(&mut self, forgotten: u64) {
+        self.forgotten = forgotten;
+    }
+
+    /// When everything was last forgotten.
+    pub fn forgotten(&self) -> u64 {
+        self.forgotten
     }
 
     pub fn is_empty(&self) -> bool {
@@ -2597,7 +2695,7 @@ mod tests {
         };
         let radar = rank(&listening, &found, NOW);
         assert_eq!(radar.songs_left(&listening), 7);
-        listening.not_interested(&Unwanted::Song(song("x0", "X0")));
+        listening.not_interested(&Unwanted::Song(song("x0", "X0")), NOW);
         assert_eq!(radar.songs_left(&listening), 6, "its artist stays");
         // Three of one artist's songs disliked or unwanted: the artist goes.
         for n in 0..ARTIST_AFTER {
@@ -2646,10 +2744,13 @@ mod tests {
             assert!(!names.contains(&left_out), "{left_out}: {names:?}");
         }
         assert_eq!(radar.like, ["A", "B"]);
-        listening.not_interested(&Unwanted::Artist {
-            id: Some("UCBoth".into()),
-            name: "Both".into(),
-        });
+        listening.not_interested(
+            &Unwanted::Artist {
+                id: Some("UCBoth".into()),
+                name: "Both".into(),
+            },
+            NOW,
+        );
         let shown = radar.page(&listening);
         let cards = shown
             .sections
@@ -3092,14 +3193,14 @@ mod tests {
         let mut listening = Listening::default();
         finished(&mut listening, &song("a", "A"), 2, NOW);
         listening.set_genre("a", Some("J-Pop".into()));
-        listening.not_interested(&Unwanted::Release("MPREb_x".into()));
+        listening.not_interested(&Unwanted::Release("MPREb_x".into()), NOW);
         let saved = serde_json::to_string(&listening).unwrap();
         let read: Listening = serde_json::from_str(&saved).unwrap();
         assert_eq!(read, listening);
         // An older or damaged file starts empty rather than failing.
         let empty: Listening = serde_json::from_str("{}").unwrap();
         assert!(empty.is_empty());
-        listening.forget();
+        listening.forget(NOW);
         assert!(listening.is_empty());
     }
 
@@ -3472,7 +3573,7 @@ mod tests {
         let page = Radar::default().page(&listening);
         assert_eq!(page.sections[0].title, "Your finds");
         assert_eq!(page.tracks()[0].video_id, "found");
-        listening.not_interested(&Unwanted::Song(found));
+        listening.not_interested(&Unwanted::Song(found), NOW);
         assert!(Radar::default().page(&listening).sections.is_empty());
     }
 }

@@ -26,6 +26,7 @@ mod motion;
 mod opening;
 mod queue;
 mod radar_files;
+mod records;
 mod store;
 mod swipe;
 mod theme;

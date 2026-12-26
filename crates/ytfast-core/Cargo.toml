@@ -31,6 +31,9 @@ tokio ={ version = "1", features = ["rt-multi-thread", "macros", "process", "tim
 # client, is SHA-1. Downloads are checked with SHA-256.
 sha1 = "0.10"
 sha2 = "0.10"
+ring = "0.17"
+base64 = "0.22"
+flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 # The video mode's decoder (video.rs): H.264, the one kind of video YouTube
 # offers YouTube Music's web player that YTFast can download (it is offered
 # no AV1). rusty_h264 is pure Rust and safe (BSD-2-Clause), with portable
