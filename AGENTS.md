@@ -444,7 +444,7 @@ crates/ytfast/        the app: an egui window on fastframe
   assets/             icons (YouTube Music's own, from its web page, for
                       the owner's use: not open; Radar's is YTFast's
                       own), the Roboto and Noto Emoji fonts and those of
-                      the lyrics stage's posters (OFL), and the app's
+                      the lyrics stage's letters (OFL), and the app's
                       own mark
   build.rs            the icon and name in the Windows program
 crates/ytfast-window/ the curtain over a new window on Windows, so it is

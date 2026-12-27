@@ -7,6 +7,7 @@ use egui::ColorImage;
 
 use super::ink::{Lab, chance};
 use crate::lyrics::Line;
+use crate::theme::Letters;
 
 /// The time of day, by how light and how strong the cover's colours are.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -271,6 +272,48 @@ pub fn seed(id: &str) -> u64 {
     })
 }
 
+/// A song's letters: a few suit its light and its pace, and it always has the
+/// same one of them. Its words must all be in one hand: a script the fun ones
+/// lack has the plain ones.
+fn letters(seed: u64, hour: Hour, slow: bool, lines: &[Line]) -> Letters {
+    use Letters::*;
+    let every = || lines.iter().flat_map(|line| line.text.chars());
+    let kana = |c| matches!(c, '\u{3041}'..='\u{30ff}');
+    let some: &[Letters] = if every().any(kana) {
+        if slow {
+            &[Marker, Heavy]
+        } else {
+            &[Block, Marker, Heavy]
+        }
+    } else {
+        // (Latin, with its accents.)
+        let latin = |c: &char| matches!(c, '\0'..='\u{24f}' | '\u{1e00}'..='\u{1eff}');
+        let letters = every().filter(|c| c.is_alphabetic());
+        let (own, others): (Vec<char>, Vec<char>) = letters.partition(latin);
+        // (More than a word or two in another script.)
+        if others.len() * 10 > own.len() {
+            return Plain;
+        }
+        // (Polish, Czech, Turkish...: not all have their letters.)
+        let far = |c: &char| *c > '\u{ff}' && !matches!(c, '\u{152}' | '\u{153}');
+        if own.iter().any(far) {
+            &[Tall, Loud, Fashion, Script, Sign, Comic]
+        } else {
+            match (hour, slow) {
+                (Hour::Mist, true) => &[Fine, Script, Fashion, Soft],
+                (Hour::Mist, false) => &[Soft, Round, Groovy, Fashion, Brush],
+                (Hour::Blaze, true) => &[Soft, Groovy, Retro, Fashion],
+                (Hour::Blaze, false) => &[Loud, Comic, Groovy, Fat, Sign, Brush],
+                (Hour::Dusk, true) => &[Script, Fine, Soft, Retro],
+                (Hour::Dusk, false) => &[Round, Soft, Groovy, Fat, Brush, Retro],
+                (Hour::Night, true) => &[Fine, Fashion, Retro, Script],
+                (Hour::Night, false) => &[Tall, Synth, Sign, Retro, Brush, Comic],
+            }
+        }
+    };
+    some[(chance(seed ^ 0x1e77) * (some.len() as f32 - 0.01)) as usize]
+}
+
 /// A song as the stage sees it.
 #[derive(Clone, Debug)]
 pub struct Song {
@@ -284,10 +327,8 @@ pub struct Song {
     pub length: f64,
     /// When each thing a word leaves behind comes.
     pub marks: Vec<f64>,
-    /// Its words come slowly.
-    pub slow: bool,
-    /// Some of them are written in kana.
-    pub japanese: bool,
+    /// What its words are written with.
+    pub letters: Letters,
     /// How fast they come, from its start to its end, 0 to 1.
     outline: Vec<f32>,
 }
@@ -330,6 +371,7 @@ impl Song {
                 .map(|n| length * (f64::from(n) + 0.5) / 140.0)
                 .collect();
         }
+        let hour = palette.hour();
         const STEPS: usize = 128;
         let mut outline: Vec<f32> = (0..=STEPS)
             .map(|step| {
@@ -343,16 +385,12 @@ impl Song {
         let every = starts.len().div_ceil(MARKS);
         Self {
             seed,
-            hour: palette.hour(),
+            hour,
             palette,
             place,
             length,
             marks: starts.into_iter().step_by(every).collect(),
-            slow,
-            japanese: lines.unwrap_or_default().iter().any(|line| {
-                let kana = |c| matches!(c, '\u{3041}'..='\u{30ff}');
-                line.text.chars().any(kana)
-            }),
+            letters: letters(seed, hour, slow, lines.unwrap_or_default()),
             outline,
         }
     }
@@ -474,16 +512,75 @@ mod tests {
     #[test]
     fn a_fast_song_leaves_no_more_than_the_stage_can_hold() {
         let long = "one two three four five six seven eight nine ten";
-        let fast = Song::new(
-            "id",
-            "",
-            Palette::without(1),
-            200.0,
-            Some(&lines(&[long; 48])),
-        );
+        let song = |id: &str, words: &[&str]| {
+            Song::new(id, "", Palette::without(1), 200.0, Some(&lines(words)))
+        };
+        let fast = song("id", &[long; 48]);
         assert!(fast.marks.len() <= MARKS && fast.marks.len() > MARKS / 2);
-        assert!(!fast.slow);
-        let slow = Song::new("id", "", Palette::without(1), 200.0, Some(&lines(&["one"])));
-        assert!(slow.slow && slow.pace(0.03) > 0.9 && slow.pace(0.9) < 0.1);
+        let slow = song("id", &["one"]);
+        assert!(slow.pace(0.03) > 0.9 && slow.pace(0.9) < 0.1);
+        // (And its letters go with its pace.)
+        for id in ["a", "b", "c", "d", "e", "f", "g", "h"] {
+            let (fast, slow) = (song(id, &[long; 48]).letters, song(id, &["one"]).letters);
+            assert!(!matches!(fast, Letters::Script | Letters::Fine));
+            assert!(!matches!(
+                slow,
+                Letters::Round | Letters::Fat | Letters::Brush
+            ));
+        }
+    }
+
+    /// A song has the same letters each time, songs have different ones, and
+    /// none has letters its words are not all in.
+    #[test]
+    fn a_song_has_letters_of_its_own_that_can_write_it() {
+        use Letters::*;
+        let of = |n: usize, words: &str| {
+            let id = format!("s{n}");
+            let song = || {
+                let palette = Palette::without(seed(&id));
+                Song::new(&id, "", palette, 200.0, Some(&lines(&[words]))).letters
+            };
+            assert_eq!(song(), song());
+            song()
+        };
+        let kinds = |words: &str| {
+            let mut seen: Vec<Letters> = Vec::new();
+            for n in 0..400 {
+                let letters = of(n, words);
+                if !seen.contains(&letters) {
+                    seen.push(letters);
+                }
+            }
+            seen
+        };
+        assert!(kinds("Over the sea").len() >= 4);
+        // And by its light and its pace, all of them.
+        let mut seen: Vec<Letters> = Vec::new();
+        for hour in [Hour::Night, Hour::Dusk, Hour::Blaze, Hour::Mist] {
+            for slow in [false, true] {
+                let own = |n| letters(seed(&format!("s{n}")), hour, slow, &lines(&["Oh"]));
+                seen.extend((0..200).map(own));
+            }
+        }
+        for (letters, _) in Letters::FONTS {
+            let latin = !matches!(letters, Block | Marker);
+            assert_eq!(seen.contains(&letters), latin, "{letters:?}");
+        }
+        for letters in kinds("Zażółć gęślą jaźń") {
+            assert!([Tall, Loud, Fashion, Script, Sign, Comic].contains(&letters));
+        }
+        for letters in kinds("夜の街に光がともる") {
+            assert!([Block, Marker, Heavy].contains(&letters));
+        }
+        for words in [
+            "Я тебя люблю",
+            "사랑해 baby",
+            "मैं तुमसे प्यार",
+            "我爱你",
+            "حبيبي",
+        ] {
+            assert_eq!(kinds(words), [Plain], "{words}");
+        }
     }
 }

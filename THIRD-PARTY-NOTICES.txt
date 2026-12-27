@@ -15,8 +15,8 @@ Contents:
 
   1. Icons: YouTube Music's own (Google's) and Lucide (ISC licence; some
      from Feather, MIT licence)
-  2. The Roboto, Inter and Noto Emoji fonts, and the lyrics stage's Bebas
-     Neue, Anton, Lilita One and DM Serif Display (SIL Open Font License 1.1),
+  2. The Roboto, Inter and Noto Emoji fonts, and the lyrics stage's sixteen
+     from Google Fonts (SIL Open Font License 1.1),
      and Apple's SF Pro Display Bold (for the owner's own use only)
   3. egui's own fonts: Ubuntu Light, Noto Emoji, Hack, emoji-icon-font
   4. fastframe, code adapted from Spotifast, and what follows ytmusicapi
@@ -110,7 +110,7 @@ Copyright (c) 2016 The Inter Project Authors (https://github.com/rsms/inter)
 
 Copyright 2013 Google LLC (Noto Emoji)
 
-The letters of the lyrics stage's posters, from Google Fonts
+The letters of the lyrics stage, from Google Fonts
 (github.com/google/fonts), as they are there:
 
 Copyright (c) 2010 by Dharma Type (Bebas Neue)
@@ -124,6 +124,41 @@ Name Lilita (Lilita One)
 Copyright 2014-2018 Adobe (http://www.adobe.com/), with Reserved Font Name
 'Source'. All Rights Reserved. Source is a trademark of Adobe in the United
 States and/or other countries. Copyright 2019 Google LLC. (DM Serif Display)
+
+Copyright (c) 2015 Jonny Pinhorn (jonpinhorn.typedesign@gmail.com)
+(Shrikhand)
+
+Copyright 2023 The Caprasimo Project Authors
+(https://github.com/docrepair-fonts/caprasimo-fonts)
+
+Copyright (c) 2011 by Brian J. Bonislawsky DBA Astigmatic (AOETI)
+(astigma@astigmatic.com), with Reserved Font Names "Righteous"
+
+Copyright (c) 2011 by vernon adams (vern@newtypography.co.uk), with Reserved
+Font Names "Bowlby" "Bowlby One" and "Bowlby One SC"
+
+Copyright 2018 The Pacifico Project Authors
+(https://github.com/googlefonts/Pacifico)
+
+Copyright 2023 The Bungee Project Authors (https://github.com/djrrb/Bungee)
+
+Copyright 2010 The Bangers Project Authors
+(https://github.com/googlefonts/bangers)
+
+Copyright (c) 2011, TypeTogether (www.type-together.com), with Reserved Font
+Names "Abril" and "Abril Fatface"
+
+Copyright (c) 2010, Tyler Finck <hello@sursly.com>, with Reserved Font Name:
+"Knewave"
+
+Copyright (c) 2012, Brian J. Bonislawsky DBA Astigmatic (AOETI)
+(astigma@astigmatic.com), with Reserved Font Names "Audiowide"
+
+Copyright 2020 The Dela Gothic Project Authors
+(https://github.com/syakuzen/DelaGothic)
+
+Copyright 2020 The Yusei Magic Project Authors
+(https://github.com/tanukifont/YuseiMagic)
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:

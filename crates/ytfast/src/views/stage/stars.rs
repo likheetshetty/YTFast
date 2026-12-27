@@ -10,9 +10,10 @@ use egui::{Color32, Pos2, Rect, Stroke, Vec2, pos2, vec2};
 use super::ink::{Brush, Lab, Mark, chance, faint, light, smooth, within};
 use super::song::Song;
 use super::titles::{NAME, Part, named, phrases};
-use super::verse::{kept, letters};
+use super::verse::kept;
 use super::{Scene, coming, parts};
 use crate::motion::mix;
+use crate::theme::Letters;
 
 pub fn paper(song: &Song) -> Lab {
     song.palette.deep.tone(0.11, 0.02, 0.055)
@@ -270,7 +271,7 @@ struct Figure {
     last: Vec<(usize, usize)>,
     key: u64,
     words: Vec<(String, f64, f64)>,
-    japanese: bool,
+    letters: Letters,
 }
 
 impl Figure {
@@ -287,13 +288,14 @@ impl Figure {
         let count = parts.len();
         let n = (line * 8 + part) as u64;
         let key = song.seed.wrapping_mul(31).wrapping_add(n * 4_096);
-        let base = (h * 0.058).min(area.width() * 0.035)
+        let base = (h * 0.068).min(area.width() * 0.040)
+            * song.letters.size()
             * mix(1.12, 0.78, smooth(4.0, 14.0, count as f32));
         let own = kept(
             painter,
             parts.iter().map(|part| part.0).collect::<String>().as_str(),
         );
-        let font = letters(song.japanese, own);
+        let font = song.letters.font(own);
         let longest = parts
             .iter()
             .map(|part| part.2 - part.1)
@@ -433,7 +435,7 @@ impl Figure {
                 .collect(),
             key,
             words: parts.iter().map(|p| (p.0.to_string(), p.1, p.2)).collect(),
-            japanese: song.japanese,
+            letters: song.letters,
         }
     }
 
@@ -523,7 +525,7 @@ impl Figure {
             let sung = 1.0 - coming(at, *end, 0.9);
             let own = kept(painter, text);
             let galley =
-                painter.layout_no_wrap(text.clone(), letters(self.japanese, own), Color32::WHITE);
+                painter.layout_no_wrap(text.clone(), self.letters.font(own), Color32::WHITE);
             let scale = star.size / own * view.scale;
             let mut shape = TextShape::new(pos2(0.0, 0.0), galley, Color32::WHITE)
                 .with_opacity_factor(come * words * mix(0.80, 1.0, sung));

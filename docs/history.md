@@ -18,11 +18,29 @@ still pictures of three new styles, they chose "All three":
   line, and draws back in a rest.
 - **Stars, made again**: a sky in the cover's colours, no two constellations
   alike, each staying in the sky once sung.
+- **Letters of its own** for every song ("Use more fun fonts?"): one of
+  sixteen fonts, fourteen for Latin letters and two for Japanese, by its cover's
+  light, its pace and the song itself, the same each time. Songs in other
+  scripts keep the plain ones.
 - **The edge light** is a faint rim, on Stars and Messages.
 - **The buttons**: the song's name, and one style at a time, by arrows or in a
   menu. Every style but Messages begins with the song's name.
 
-MEASURED
+A fresh reviewer read the change before the letters came and found thirteen
+things, among them three crashes with rare words (a place kept in the window by
+egui's `clamp`, which panics where rounding leaves no room), One page jumping
+at each line and a second press on an arrow landing on the edge light. Twelve
+are mended, the serious ones with a test each; right-to-left scripts are left,
+as no part of the app sets them yet. All styles share one set of large letters,
+at 208 pixels: after all eight the demo took some 280 MB, and 370 before.
+
+Tested on the Mac: 779 tests, Clippy, and the demo's own window in Dynamic
+Background and YouTube Music: 7 to 12% of a core at some 30 pictures a second,
+186 MB on Places, no pictures while paused; the first frame takes no longer
+with the new fonts. The program is 34 MB (27 before: the fonts). The fourteen
+Latin fonts were each looked at in five styles. Not tested: with the owner's account and real songs,
+and on Windows. Once, in an earlier build, the demo's window stopped drawing
+partway through a tour of the styles; it did not happen again.
 
 1.27.0 (28 December 2026), at the owner's word ("I want it to be super cool,
 and somewhat unique to the songs"); shown still pictures of three ways to do

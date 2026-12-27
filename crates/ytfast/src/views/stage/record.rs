@@ -11,7 +11,7 @@ use egui::{Color32, Galley, Mesh, Pos2, Rect, Shape, Stroke, TextFormat, Vec2, p
 
 use super::ink::{Brush, Lab, faint, light, smooth};
 use super::song::{Hour, Song};
-use super::verse::{Look, kept, lay, letters};
+use super::verse::{Look, kept, lay};
 use super::{Scene, has_words, left, parts};
 use crate::lyrics::Line;
 use crate::motion::mix;
@@ -236,7 +236,7 @@ fn dial(scene: &Scene<'_>, centre: Pos2) {
         .accent
         .tone(if pale { 0.52 } else { 0.85 }, 0.09, 0.17)
         .rgb();
-    let (large, small) = (h * 0.086, h * 0.034);
+    let (large, small) = (h * 0.104, h * 0.034);
     let start = lines[now].start.unwrap_or(0.0);
     let t = smooth(0.0, 1.0, ((at - start + 0.35) / 0.55) as f32);
     let look = Look {
@@ -322,7 +322,7 @@ fn small_line(
     ink: Color32,
 ) -> (Arc<Galley>, f32) {
     let own = size.min(kept(scene.painter, &line.text));
-    let format = TextFormat::simple(letters(scene.song.japanese, own), ink);
+    let format = TextFormat::simple(scene.song.letters.small().font(own), ink);
     let mut job = LayoutJob::single_section(line.text.trim().to_string(), format);
     job.wrap = TextWrapping::truncate_at_width(wide * own / size);
     (scene.painter.layout_job(job), size / own)

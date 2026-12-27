@@ -13,7 +13,7 @@ use super::verse::{kept, small_print};
 use super::{Scene, coming, left, parts, unspaced};
 use crate::lyrics::Line;
 use crate::motion::mix;
-use crate::theme::{self, Poster};
+use crate::theme;
 
 /// A poster's few colours.
 pub struct Colours {
@@ -57,16 +57,6 @@ pub fn colours(song: &Song) -> Colours {
         ink,
         figure,
         now,
-    }
-}
-
-fn letters(song: &Song) -> Poster {
-    match song.hour {
-        Hour::Mist => Poster::Fine,
-        Hour::Blaze => Poster::Loud,
-        _ if song.slow => Poster::Fine,
-        Hour::Night => Poster::Tall,
-        Hour::Dusk => Poster::Round,
     }
 }
 
@@ -272,22 +262,20 @@ fn words(scene: &Scene<'_>, colours: &Colours) {
     }
 }
 
-/// A word as the song's letters have it. (The fine ones are small ones; the
-/// others stand best as capitals.)
+/// A word as the song's letters have it: those that stand best as capitals,
+/// or as they are written.
 pub fn cased(song: &Song, word: &str) -> String {
-    match letters(song) {
-        Poster::Fine => word.to_string(),
-        _ => word.to_uppercase(),
+    use theme::Letters::*;
+    match song.letters {
+        Fine | Groovy | Soft | Script | Fashion | Brush | Marker => word.to_string(),
+        Plain | Heavy | Tall | Loud | Round | Retro | Fat | Sign | Comic | Synth | Block => {
+            word.to_uppercase()
+        }
     }
 }
 
 pub fn font(painter: &egui::Painter, song: &Song, text: &str) -> FontId {
-    let size = kept(painter, text);
-    if text.chars().any(|c| unspaced(c.encode_utf8(&mut [0; 4]))) {
-        super::verse::letters(song.japanese, size)
-    } else {
-        theme::poster(letters(song), size)
-    }
+    song.letters.font(kept(painter, text))
 }
 
 /// Where each row of a line ends, `most` rows at most ([`rows`]).

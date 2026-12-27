@@ -933,10 +933,16 @@ fn font_definitions(
     fonts
 }
 
-/// The letters of the lyrics stage's posters, by the song's mood: open fonts
-/// from Google Fonts (THIRD-PARTY-NOTICES.txt).
+/// The letters a song has on the lyrics stage: open fonts from Google Fonts
+/// (THIRD-PARTY-NOTICES.txt), and the look's own bold.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Poster {
+pub enum Letters {
+    /// The look's own bold, which has every script.
+    Plain,
+    /// The same, with the computer's heavy Japanese letters behind it once
+    /// they are there ([`ScriptFonts::want_heavy`]): its others are a regular
+    /// weight.
+    Heavy,
     /// Bebas Neue, narrow capitals.
     Tall,
     /// Anton, heavy.
@@ -945,55 +951,152 @@ pub enum Poster {
     Round,
     /// DM Serif Display, slanted.
     Fine,
+    /// Shrikhand, a fat slanted hand of the seventies.
+    Groovy,
+    /// Caprasimo, a serif with everything rounded.
+    Soft,
+    /// Righteous, an old cinema's.
+    Retro,
+    /// Bowlby One, as fat as they come.
+    Fat,
+    /// Pacifico, a surfer's joined hand.
+    Script,
+    /// Bungee, a shop's sign.
+    Sign,
+    /// Bangers, a comic's.
+    Comic,
+    /// Abril Fatface, a fashion magazine's.
+    Fashion,
+    /// Knewave, a wet brush.
+    Brush,
+    /// Audiowide, a synthesizer's.
+    Synth,
+    /// Dela Gothic One, heavy Japanese.
+    Block,
+    /// Yusei Magic, Japanese with a marker.
+    Marker,
 }
 
-impl Poster {
+impl Letters {
+    /// Each but the plain ones, with its font.
+    pub const FONTS: [(Self, &[u8]); 16] = [
+        (
+            Self::Tall,
+            include_bytes!("../assets/fonts/BebasNeue-Regular.ttf"),
+        ),
+        (
+            Self::Loud,
+            include_bytes!("../assets/fonts/Anton-Regular.ttf"),
+        ),
+        (
+            Self::Round,
+            include_bytes!("../assets/fonts/LilitaOne-Regular.ttf"),
+        ),
+        (
+            Self::Fine,
+            include_bytes!("../assets/fonts/DMSerifDisplay-Italic.ttf"),
+        ),
+        (
+            Self::Groovy,
+            include_bytes!("../assets/fonts/Shrikhand-Regular.ttf"),
+        ),
+        (
+            Self::Soft,
+            include_bytes!("../assets/fonts/Caprasimo-Regular.ttf"),
+        ),
+        (
+            Self::Retro,
+            include_bytes!("../assets/fonts/Righteous-Regular.ttf"),
+        ),
+        (
+            Self::Fat,
+            include_bytes!("../assets/fonts/BowlbyOne-Regular.ttf"),
+        ),
+        (
+            Self::Script,
+            include_bytes!("../assets/fonts/Pacifico-Regular.ttf"),
+        ),
+        (
+            Self::Sign,
+            include_bytes!("../assets/fonts/Bungee-Regular.ttf"),
+        ),
+        (
+            Self::Comic,
+            include_bytes!("../assets/fonts/Bangers-Regular.ttf"),
+        ),
+        (
+            Self::Fashion,
+            include_bytes!("../assets/fonts/AbrilFatface-Regular.ttf"),
+        ),
+        (
+            Self::Brush,
+            include_bytes!("../assets/fonts/Knewave-Regular.ttf"),
+        ),
+        (
+            Self::Synth,
+            include_bytes!("../assets/fonts/Audiowide-Regular.ttf"),
+        ),
+        (
+            Self::Block,
+            include_bytes!("../assets/fonts/DelaGothicOne-Regular.ttf"),
+        ),
+        (
+            Self::Marker,
+            include_bytes!("../assets/fonts/YuseiMagic-Regular.ttf"),
+        ),
+    ];
+
     fn family(self) -> egui::FontFamily {
-        egui::FontFamily::Name(format!("poster-{self:?}").into())
+        match self {
+            Self::Plain => fastframe_fonts::Weight::Bold.family(),
+            Self::Heavy => heavy_kana_family(),
+            _ => egui::FontFamily::Name(format!("stage-{self:?}").into()),
+        }
     }
-}
 
-pub fn poster(letters: Poster, size: f32) -> FontId {
-    FontId::new(size, letters.family())
+    /// How much larger they are set to look as large as the others: narrow ones,
+    /// and ones with low small letters.
+    pub fn size(self) -> f32 {
+        match self {
+            Self::Tall => 1.30,
+            Self::Comic => 1.22,
+            Self::Loud | Self::Script => 1.12,
+            Self::Fine | Self::Fashion => 1.08,
+            Self::Fat | Self::Sign => 0.94,
+            _ => 1.0,
+        }
+    }
+
+    /// How far a row is from the next, in their size.
+    pub fn row(self) -> f32 {
+        match self {
+            // (Its loops go far up and down.)
+            Self::Script => 1.32,
+            Self::Tall => 0.96,
+            _ => 1.10,
+        }
+    }
+
+    /// What small words beside them are written with.
+    pub fn small(self) -> Self {
+        match self {
+            Self::Heavy | Self::Block | Self::Marker => Self::Heavy,
+            _ => Self::Plain,
+        }
+    }
+
+    /// With what stands behind them for a letter they lack.
+    pub fn font(self, size: f32) -> FontId {
+        FontId::new(size, self.family())
+    }
 }
 
 fn heavy_kana_family() -> egui::FontFamily {
     egui::FontFamily::Name("heavy-kana".into())
 }
 
-/// [`bold`], with the computer's heavy Japanese letters behind it once they
-/// are there ([`ScriptFonts::want_heavy`]): its others are a regular weight.
-pub fn heavy_kana(size: f32) -> FontId {
-    FontId::new(size, heavy_kana_family())
-}
-
 fn stage_fonts(fonts: &mut egui::FontDefinitions, heavy: bool) {
-    let bold = fonts.families[&fastframe_fonts::Weight::Bold.family()].clone();
-    for (letters, bytes) in [
-        (
-            Poster::Tall,
-            include_bytes!("../assets/fonts/BebasNeue-Regular.ttf").as_slice(),
-        ),
-        (
-            Poster::Loud,
-            include_bytes!("../assets/fonts/Anton-Regular.ttf").as_slice(),
-        ),
-        (
-            Poster::Round,
-            include_bytes!("../assets/fonts/LilitaOne-Regular.ttf").as_slice(),
-        ),
-        (
-            Poster::Fine,
-            include_bytes!("../assets/fonts/DMSerifDisplay-Italic.ttf").as_slice(),
-        ),
-    ] {
-        let name = format!("poster-{letters:?}");
-        let data = egui::FontData::from_static(bytes);
-        fonts.font_data.insert(name.clone(), Arc::new(data));
-        let behind = std::iter::once(name).chain(bold.iter().cloned());
-        fonts.families.insert(letters.family(), behind.collect());
-    }
-    let mut kana = bold;
+    let mut kana = fonts.families[&fastframe_fonts::Weight::Bold.family()].clone();
     // (Hiragino on a Mac, Yu Gothic or Meiryo on Windows.)
     let read = || {
         let windows = std::env::var("WINDIR").unwrap_or_default();
@@ -1009,6 +1112,13 @@ fn stage_fonts(fonts: &mut egui::FontDefinitions, heavy: bool) {
         let data = egui::FontData::from_owned(bytes);
         fonts.font_data.insert("heavy-kana".into(), Arc::new(data));
         kana.insert(1.min(kana.len()), "heavy-kana".into());
+    }
+    for (letters, bytes) in Letters::FONTS {
+        let name = format!("stage-{letters:?}");
+        let data = egui::FontData::from_static(bytes);
+        fonts.font_data.insert(name.clone(), Arc::new(data));
+        let behind = std::iter::once(name).chain(kana.iter().cloned());
+        fonts.families.insert(letters.family(), behind.collect());
     }
     fonts.families.insert(heavy_kana_family(), kana);
 }
@@ -2245,6 +2355,50 @@ pub fn clock(seconds: f64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Each of the stage's fonts has every letter it may be asked for, so no
+    /// word has one in another hand.
+    #[test]
+    fn the_stages_letters_can_write_their_songs() {
+        use Letters::*;
+        const LATIN: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789\
+            .,!?'\"()-&:;\u{2019}\u{2018}\u{201c}\u{201d}\u{2026}\u{2013}\u{2014}\u{bf}\u{a1}\
+            áàâäãåçéèêëíìîïñóòôöõøúùûüýßæœÁÀÂÄÃÅÇÉÈÊËÍÌÎÏÑÓÒÔÖÕØÚÙÛÜÆŒ";
+        const FAR: &str = "ąćęłńśźżčďěňřšťůžőűğışțșĄĆĘŁŃŚŹŻČŘŠŽĞİŞ";
+        const KANA: &str =
+            "あいうえおかがきぎアイウエオカガッャュョー夜街光声聞風乗歌星空下踊、。「」";
+        for (letters, bytes) in Letters::FONTS {
+            let mut fonts = egui::FontDefinitions::empty();
+            let name = "own".to_string();
+            let data = Arc::new(egui::FontData::from_static(bytes));
+            fonts.font_data.insert(name.clone(), data);
+            // (`has_glyph` sees none of the face that has the empty box: that
+            // is another one's here, without letters.)
+            fonts.font_data.insert("box".into(), noto_emoji());
+            for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
+                fonts
+                    .families
+                    .insert(family, vec![name.clone(), "box".into()]);
+            }
+            let ctx = egui::Context::default();
+            ctx.set_fonts(fonts);
+            let mut output = ctx.run_ui(egui::RawInput::default(), |_| {});
+            output.textures_delta.clear();
+            let has = |text: &str| {
+                let own = FontId::proportional(20.0);
+                let lacks = |c: &char| !ctx.fonts_mut(|f| f.has_glyph(&own, *c));
+                let lacking: String = text.chars().filter(lacks).collect();
+                assert!(lacking.is_empty(), "{letters:?} lacks {lacking}");
+            };
+            has(LATIN);
+            if matches!(letters, Tall | Loud | Fashion | Script | Sign | Comic) {
+                has(FAR);
+            }
+            if matches!(letters, Block | Marker) {
+                has(KANA);
+            }
+        }
+    }
 
     /// A frame asked for 66 ms on comes 66 ms on, on a 60 Hz screen,
     /// where egui alone would bring it 16.7 ms forward.

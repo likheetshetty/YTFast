@@ -197,14 +197,14 @@ fn the_words_fit_in_any_window() {
     use ytfast_core::lyrics as core;
     let long = "And I would have told you everything that I ever wanted to say to you \
                 if only you had stayed another minute with me";
-    let texts = [
+    let latin = [
         "Yes",
         "Extraordinarily unbelievable misunderstandings",
         long,
-        "夜の街に光がともる君の声が聞こえる風に乗って歌おう星空の下で踊ろう",
         "Stay, stay a while",
         "नमस्ते दुनिया",
     ];
+    let japanese = ["夜の街に光がともる君の声が聞こえる風に乗って歌おう星空の下で踊ろう"];
     // (Five seconds sung, three of rest.)
     let line = |(n, text): (usize, &&str)| core::LyricLine {
         start_ms: Some(8_000 * n as u64),
@@ -212,16 +212,28 @@ fn the_words_fit_in_any_window() {
         text: text.to_string(),
         words: Vec::new(),
     };
-    let lyrics = crate::lyrics::Lyrics::from(core::Lyrics {
-        lines: texts.iter().enumerate().map(line).collect(),
-        synced: true,
-        ..Default::default()
-    });
-    for size in [egui::vec2(960.0, 600.0), egui::vec2(3440.0, 1440.0)] {
+    let timed = |texts: &[&str]| {
+        crate::lyrics::Lyrics::from(core::Lyrics {
+            lines: texts.iter().enumerate().map(line).collect(),
+            synced: true,
+            ..Default::default()
+        })
+    };
+    let (small, wide) = (egui::vec2(960.0, 600.0), egui::vec2(3440.0, 1440.0));
+    // (Songs whose letters are of every kind: see `song::letters`.)
+    let mut all = Vec::new();
+    for id in ["a", "b", "c", "d", "e", "f"] {
+        let size = if all.len() % 2 == 0 { small } else { wide };
+        all.push((id, timed(&latin), size));
+        all.push((id, timed(&japanese), size));
+    }
+    for (id, lyrics, size) in all {
         for style in Style::ALL {
             let mut w = Window::new(Theme::DynamicBackground);
             w.size = size;
             on_stage(&mut w, false);
+            w.h.play(&[id, "next"]);
+            w.h.ready();
             w.h.app.notice = None;
             w.h.act(Action::StageStyle(style));
             // (At rest its moment is the one set, however slow the test.)

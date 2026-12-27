@@ -51,6 +51,15 @@ paths:
   window), `page::Page` (each line as long as the page so far, so its numbers
   grow geometrically: `f64`, and turned not too often, or it makes one
   giddy).
+- **A song's letters** (from 1.28.0; the owner: "Use more fun fonts?"): each
+  song has one of sixteen fonts (`theme::Letters`, all OFL from Google Fonts,
+  two of them Japanese) in every style but Messages. `song::letters` takes a
+  few by its light and its pace, and the song's seed picks one, always the
+  same. A song with more than a word or two in a script they lack has the
+  plain ones throughout: no line in two hands. A new font needs every accent
+  (`the_stages_letters_can_write_their_songs`), a place in `song::letters`, its
+  size beside the others (`Letters::size`, `row`) and its notice in
+  THIRD-PARTY-NOTICES.txt. The rest of the app keeps its fonts.
 - **Easy to get wrong on the stage** (from 1.28.0). egui's `clamp` on a
   place panics where rounding leaves it no room: keep a thing in the window
   with `ink::within`. The view of One page goes on from wherever it is

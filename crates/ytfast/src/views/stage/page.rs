@@ -172,7 +172,7 @@ impl Page {
         let last = self.0.last().and_then(|block| block.words.last());
         let over = last.map_or(-9.0, |word| word.1 + 0.6 * (word.2 - word.1));
         let lead = if turned {
-            (start - over).clamp(0.60, LEAD + 0.40)
+            (start - over).clamp(0.66, LEAD + 0.40)
         } else {
             LEAD
         };

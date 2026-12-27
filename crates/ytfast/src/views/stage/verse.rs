@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use egui::epaint::TextShape;
 use egui::text::LayoutJob;
-use egui::{Align, Color32, FontId, Galley, Painter, Rect, TextFormat, pos2, vec2};
+use egui::{Align, Color32, Galley, Painter, Rect, TextFormat, pos2, vec2};
 
 use super::{Scene, coming, has_words, left, parts, unspaced};
 use crate::lyrics::Line;
@@ -40,16 +40,6 @@ pub fn kept(painter: &Painter, text: &str) -> f32 {
 pub fn shared(painter: &Painter, text: &str, size: f32) -> f32 {
     let kept = kept(painter, text);
     if size * 2.0 > kept { kept } else { size }
-}
-
-/// The font of whole lines: the look's bold, with heavy letters behind it
-/// for a song in Japanese.
-pub fn letters(japanese: bool, size: f32) -> FontId {
-    if japanese {
-        theme::heavy_kana(size)
-    } else {
-        theme::bold(size)
-    }
 }
 
 /// The line sung now, in `room`; `under` paints what goes behind it (given
@@ -126,8 +116,10 @@ fn put(
 /// (Always laid out at one size: every other would be more letters to keep.)
 pub fn lay(scene: &Scene<'_>, line: &Line, room: Rect, look: &Look) -> (Arc<Galley>, f32, f32) {
     let painter = scene.painter;
-    let own = shared(painter, &line.text, look.size);
-    let font = letters(scene.song.japanese, own);
+    let letters = scene.song.letters;
+    let size = look.size * letters.size();
+    let own = shared(painter, &line.text, size);
+    let font = letters.font(own);
     let job = |wide: f32, at: Option<f64>| {
         let mut job = LayoutJob::default();
         job.wrap.max_width = wide;
@@ -136,7 +128,7 @@ pub fn lay(scene: &Scene<'_>, line: &Line, room: Rect, look: &Look) -> (Arc<Gall
         }
         let mut add = |text: &str, color: Color32| {
             let mut format = TextFormat::simple(font.clone(), color);
-            format.line_height = Some(own * 1.10);
+            format.line_height = Some(own * letters.row());
             job.append(text, 0.0, format);
         };
         let Some(at) = at.filter(|_| !line.words.is_empty()) else {
@@ -170,14 +162,14 @@ pub fn lay(scene: &Scene<'_>, line: &Line, room: Rect, look: &Look) -> (Arc<Gall
         galley.size().x * 1.02
     };
     let longest = whole.map(wide).fold(0.0, f32::max);
-    let most = look.size / own;
+    let most = size / own;
     let mut scale = most.min(room.width() / longest.max(1.0));
     // How many rows there are at a scale, and how much too large they are.
     let rows = |wide: f32, scale: f32| {
         let galley = painter.layout_job(job(wide, None));
-        let size = galley.size() * scale;
-        let over = (size.y / room.height()).max((size.x / room.width()).powi(2));
-        (galley.rows.len(), size.x / scale, over)
+        let all = galley.size() * scale;
+        let over = (all.y / room.height()).max((all.x / room.width()).powi(2));
+        (galley.rows.len(), all.x / scale, over)
     };
     let mut set = rows(room.width() / scale, scale);
     for _ in 0..6 {

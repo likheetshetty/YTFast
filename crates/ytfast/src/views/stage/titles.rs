@@ -2,12 +2,17 @@
 //! large, in one of many layouts, with line drawings that draw themselves
 //! about it. The drawings, the layouts and the colours are the song's.
 
+use std::sync::Arc;
+
 use egui::epaint::TextShape;
-use egui::{Color32, FontId, Painter, Pos2, Rect, Shape, Stroke, Vec2, pos2, vec2};
+use egui::text::LayoutJob;
+use egui::{
+    Color32, FontId, Galley, Painter, Pos2, Rect, Shape, Stroke, TextFormat, Vec2, pos2, vec2,
+};
 
 use super::ink::{Brush, Lab, chance, faint, light, smooth, within};
 use super::song::{Hour, Song};
-use super::verse::{kept, letters};
+use super::verse::kept;
 use super::{Scene, coming, left, parts, unspaced};
 use crate::motion::mix;
 
@@ -79,12 +84,17 @@ struct Letters<'a> {
 }
 
 impl Letters<'_> {
+    /// (Letters one under another stand close, however tall their font's own
+    /// rows are.)
+    fn laid(&self, text: &str) -> Arc<Galley> {
+        let mut format = TextFormat::simple(self.font.clone(), Color32::WHITE);
+        format.line_height = Some(self.font.size * 1.08);
+        let job = LayoutJob::single_section(text.to_string(), format);
+        self.painter.layout_job(job)
+    }
+
     fn bounds(&self, text: &str) -> Rect {
-        let font = self.font.clone();
-        let galley = self
-            .painter
-            .layout_no_wrap(text.to_string(), font, Color32::WHITE);
-        galley.mesh_bounds
+        self.laid(text).mesh_bounds
     }
 
     /// How wide and tall a word's own ink is, in letters of size 1.
@@ -173,9 +183,13 @@ pub fn show(scene: &Scene<'_>) {
     );
     let set = Letters {
         painter,
-        font: letters(song.japanese, own),
+        font: song.letters.font(own),
     };
-    let words = fitted(&set, composed(&set, phrase, area, key), area);
+    let words = fitted(
+        &set,
+        composed(&set, phrase, area, key, song.letters.size()),
+        area,
+    );
     // The view drifts, and comes nearer.
     let t = (at - start).clamp(0.0, 8.0) as f32;
     let drift = Vec2::angled(chance(key + 1) * std::f32::consts::TAU) * h * 0.003 * t;
@@ -202,7 +216,7 @@ pub fn show(scene: &Scene<'_>) {
             continue;
         }
         let sung = 1.0 - coming(at, to, 0.6);
-        let galley = painter.layout_no_wrap(word.text.clone(), set.font.clone(), Color32::WHITE);
+        let galley = set.laid(&word.text);
         let bounds = galley.mesh_bounds;
         let scale = word.size / set.font.size * near * mix(1.12, 1.0, come);
         let color = if word.hero {
@@ -243,7 +257,7 @@ fn halo(painter: &Painter, shape: &TextShape, color: Color32, out: f32, strength
 }
 
 /// The phrase's words in their places: the hero, and the others about it.
-fn composed(set: &Letters<'_>, phrase: &[Part<'_>], area: Rect, key: u64) -> Vec<Set> {
+fn composed(set: &Letters<'_>, phrase: &[Part<'_>], area: Rect, key: u64, size: f32) -> Vec<Set> {
     let (w, h) = (area.width(), area.height());
     let joined = phrase.iter().all(|part| unspaced(part.0));
     // (Chinese and Japanese are written downwards too; Thai is not.)
@@ -283,7 +297,7 @@ fn composed(set: &Letters<'_>, phrase: &[Part<'_>], area: Rect, key: u64) -> Vec
             hero: n == hero,
         });
     };
-    let small = h * 0.105;
+    let small = h * 0.105 * size;
     let kind = if phrase.len() == 1 {
         0
     } else {
@@ -776,7 +790,7 @@ mod tests {
                     .map(|n| (words[n], n as f64, n as f64 + long[n]))
                     .collect();
                 for key in 0..60 {
-                    let sets = fitted(&set, composed(&set, &phrase, area, key * 97), area);
+                    let sets = fitted(&set, composed(&set, &phrase, area, key * 97, 1.0), area);
                     let order: Vec<usize> = sets.iter().map(|set| set.n).collect();
                     assert_eq!(order, [0, 1, 2]);
                     for one in &sets {

@@ -484,8 +484,9 @@ fn parts(line: &Line) -> Vec<(&str, f64, f64)> {
     for (word, end) in line.words.iter().zip(ends.chain([line.text.len()])) {
         let end = end.max(word.to);
         // Scripts without spaces are timed by the letter: a few together
-        // make a word to look at.
-        let few = |text: &str| text.chars().count() <= 4 && unspaced(text);
+        // make a word to look at, and none stands alone at the end.
+        let last = line.text[end..].trim().is_empty();
+        let few = |text: &str| text.chars().count() <= 4 + usize::from(last) && unspaced(text);
         // (And Korean's syllables, each with a time, are its words again:
         // whatever has no space between.)
         let tight = !parts.is_empty()
@@ -1022,6 +1023,8 @@ mod tests {
         assert_eq!(moments, [(0.0, 2.0), (2.0, 4.0), (4.0, 6.0)]);
         assert_eq!(words(&timed("Over the sea", true)), ["Over", "the", "sea"]);
         assert_eq!(words(&timed("海へ行こうよ", false)), ["海へ行こ", "うよ"]);
+        let alone = timed("山の向こうへ歌おう", false);
+        assert_eq!(words(&alone), ["山の向こ", "うへ歌おう"]);
         assert_eq!(words(&timed("海 baby", true)), ["海", "baby"]);
         for quiet in ["", " ", "\u{266a}", "\u{266a} \u{266b}"] {
             assert!(parts(&timed(quiet, true)).is_empty());
