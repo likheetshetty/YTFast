@@ -4,6 +4,25 @@ Newest first: what changed, at whose word, what was tested and where. No
 chat loads this file: search it when you need to know why something is as
 it is. Put a new entry at the top, in a few sentences.
 
+1.26.1 (28 December 2026), at the owner's word ("after clicking update on
+YTFast mac, it doesn't relaunch automatically"):
+
+- **A Mac's YTFast opens again after "Restart to update".** The Mac's log of
+  the owner's update showed why it did not: the helper asked for YTFast
+  0.14 s after the old one ended, the Mac still listed that one for 0.13 s
+  more, and `open` tried to wake it, failed (-600) and opened nothing. The
+  helper now asks for a new copy (`open -n`), after an update, after one put
+  in without a window, and after a move to Applications.
+
+The old version's helper does the opening, so the update to 1.26.1 itself may
+still leave YTFast closed; those after it do not. Tested on the owner's Mac:
+a unit test that fails on the code before; an unseen stand-in app asked for at
+the instant it ended: plain `open` failed 4 times of 12, `open -n` never in
+12; and the mended helper itself brought the stand-in back 16 times of 16,
+with and without a window, and left it closed when told to. Formatting,
+Clippy, all tests. Not tested: YTFast itself updated from 1.26.1 (it needs a
+next release).
+
 1.26.0 (27 December 2026), at the owner's word, after a film of two paid
 apps ("Yes do the 2"):
 

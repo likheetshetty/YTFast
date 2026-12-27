@@ -174,7 +174,7 @@ pub fn finish_move(args: &[String]) -> i32 {
     } else {
         Path::new(from)
     };
-    let _ = Command::new("/usr/bin/open").arg(opened).status();
+    let _ = open_again(opened, false).status();
     i32::from(result.is_err())
 }
 
@@ -516,20 +516,30 @@ pub fn finish(args: &[String]) -> i32 {
     // without its window, or closed (the next start says what happened).
     match reopen {
         Reopen::Shown => {
-            let _ = Command::new("/usr/bin/open").arg(&target).status();
+            let _ = open_again(&target, false).status();
         }
         Reopen::Hidden => {
-            let _ = Command::new("/usr/bin/open")
-                .arg("-g")
-                .arg("-a")
-                .arg(&target)
-                .arg("--args")
-                .arg(crate::login::HIDDEN)
-                .status();
+            let _ = open_again(&target, true).status();
         }
         Reopen::No => {}
     }
     i32::from(result.is_err())
+}
+
+/// Opens `app` once the YTFast before it has ended, always as a new copy
+/// (`-n`): the Mac keeps an app that has ended on its list for a moment, and
+/// `open` would ask that one to come forward, fail, and open nothing. Two
+/// never run: a second YTFast hands over to the first (`instance.rs`).
+fn open_again(app: &Path, hidden: bool) -> Command {
+    let mut open = Command::new("/usr/bin/open");
+    open.arg("-n");
+    if hidden {
+        open.arg("-g").arg("-a").arg(app);
+        open.arg("--args").arg(crate::login::HIDDEN);
+    } else {
+        open.arg(app);
+    }
+    open
 }
 
 /// Waits until the process `pid` has ended, for at most [`CLOSE_WAIT`].
@@ -688,6 +698,33 @@ mod tests {
         assert!(finish_args(&restart[..3]).is_none());
         assert!(finish_args(&words(&["1", "2", "3", "4", "5"])).is_none());
         assert!(finish_args(&[]).is_none());
+    }
+
+    /// YTFast is opened as a new copy each time. Without `-n`, `open` finds
+    /// the YTFast that has just ended still on the Mac's list, asks it to
+    /// come forward and opens nothing (1.26.0, on the owner's Mac).
+    #[test]
+    fn ytfast_opens_again_though_the_mac_still_lists_the_one_that_ended() {
+        let app = Path::new("/Applications/YTFast.app");
+        let words = |hidden| -> Vec<String> {
+            let open = open_again(app, hidden);
+            assert_eq!(open.get_program(), "/usr/bin/open");
+            open.get_args()
+                .map(|word| word.to_string_lossy().into_owned())
+                .collect()
+        };
+        assert_eq!(words(false), ["-n", "/Applications/YTFast.app"]);
+        assert_eq!(
+            words(true),
+            [
+                "-n",
+                "-g",
+                "-a",
+                "/Applications/YTFast.app",
+                "--args",
+                "--hidden"
+            ]
+        );
     }
 
     #[test]

@@ -483,7 +483,7 @@ Paolino), as `audio.rs` does.
 
 ## Current state
 
-- The newest release is 1.26.0 (27 December 2026), for Windows and the Mac.
+- The newest release is 1.26.1 (28 December 2026), for Windows and the Mac.
   What each version changed, and what was tested, is in
   [docs/history.md](docs/history.md), newest first.
 - Not yet tested: 1.19.0 to 1.26.0 with the owner's account (real covers, a

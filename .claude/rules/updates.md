@@ -92,7 +92,9 @@ paths:
   Full Disk Access), asks it its `--version`; "Restart to update" starts a
   helper (`--finish-mac-update`) that waits for YTFast to close, moves the
   old app aside and the new one in (the old one back if that fails), and
-  opens it; the next start says how it went. Quitting YTFast starts the
+  opens it (`open -n`, `update_mac::open_again`: the Mac lists an app that
+  has ended for a moment longer, and plain `open` then wakes that one, fails,
+  and opens nothing); the next start says how it went. Quitting YTFast starts the
   same helper with `--stay-closed` as its last word: it does not open
   YTFast. Only a copy in a folder it
   may write in (Applications) does this; any other is told a version is
