@@ -11,14 +11,19 @@ paths:
 - **The lyrics stage** (`views/stage.rs`, from 1.26.0, the owner's wish after
   a film of two other apps, Verci and Lumn: our own designs, none of theirs):
   the whole window, in full screen, for the words of the song. V, or the
-  round button on the Lyrics tab; Esc leaves. Six styles: Places, Posters and
-  Living cover are made of the song (from 1.27.0, below); Big words, Stars and
-  Messages are the same for every song, with the edge light round them.
+  round button on the Lyrics tab; Esc leaves. Eight styles: Places, Record,
+  Moving words, One page, Posters, Living cover and Stars are made of the song
+  (below) and show its name until its first words; Messages is the same for
+  every song. Big words are gone (from 1.28.0, the owner's word:
+  "I don't think they're needed"); a saved choice of them is Moving words
+  (`Style::Titles`, a serde alias).
   Where each word stands follows from the song's moment alone, never from
   what was drawn before. Its light round the window follows the bass
   (`ytfast_core::beat`): measured on each sample as it is given to the
   device, before the volume, and read for the moment heard
-  (`Player::sound`), or it would run 0.2 s ahead. It rises quickly and falls
+  (`Player::sound`), or it would run 0.2 s ahead. Only Stars and Messages have
+  it, and it is quiet: a faint rim, no frame ("more low key", the owner, 28
+  December 2026). It rises quickly and falls
   slowly, so it never flashes. 30 pictures a second while the song sounds
   (about 10% of one core in the demo, whatever the style), none while it
   rests.
@@ -34,14 +39,36 @@ paths:
   one day to the next. Nothing uses `rand` or the date. Each word sung leaves
   something lit in a place (`Song::marks`, at most 260), and the sun crosses
   it once: a song without words fills evenly.
+- **The styles after other apps' ideas** (from 1.28.0; the owner: "get
+  inspiration from those"): Record, Moving words and One page came of looking
+  at Folia, Lyricly, Spicy Lyrics, Beautiful Lyrics and others. Ideas only:
+  Folia, Spicy Lyrics and Apple Music-like Lyrics are AGPL and Better Lyrics
+  GPL, so never open their code to write ours, nor copy a drawing.
+  Everything in them is chosen by the song's seed and the line's number, so a
+  line looks the same each time and no two alike: `titles::composed` (four
+  layouts and eight drawings), `stars::Figure` (the best of 56 made by
+  chance: words clear of each other and of the lines, and always in the
+  window), `page::Page` (each line as long as the page so far, so its numbers
+  grow geometrically: `f64`, and turned not too often, or it makes one
+  giddy).
+- **Easy to get wrong on the stage** (from 1.28.0). egui's `clamp` on a
+  place panics where rounding leaves it no room: keep a thing in the window
+  with `ink::within`. The view of One page goes on from wherever it is
+  (`Page::seen`), or it jumps at each line. The arrows for the styles never
+  move, and a button that only some styles have comes after them, or a second
+  press lands on it. Test words that are strange (no ink, no spaces, forty
+  letters) at many window heights: 600 and 1440 alone hid a crash.
 - The stage's scenes are meshes, as a shader needs `unsafe` with glow
   (`ink::Brush`: one mesh a layer, its shapes from one small texture). What
   does not move is made once a song and size (`place::Ground`,
   `cover::Print`). Nothing of a place may reach the words' part of the sky
   (`place::WORDS`), and the words must read on every cover
-  (`ink::contrast`): tests hold both. Letters are kept at 320 pixels at most
+  (`ink::contrast`): tests hold both. Letters are kept at 208 pixels at most
   (160 for scripts of many letters) and drawn larger from there
-  (`verse::kept`).
+  (`verse::kept`), one set for all the styles (`verse::shared`). egui keeps
+  them all in one picture, in memory and on the graphics card, which doubles
+  when it is full: a set for each style, or 272 pixels, took 330 MB and more
+  once a few styles had been seen.
 
 - Lyrics: timed word by word when anyone has them so (Musixmatch's, else
   LRCLIB's), else by the line (YouTube Music's, else LRCLIB's), else YouTube

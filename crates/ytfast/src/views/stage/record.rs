@@ -1,5 +1,5 @@
 //! The song as a record: its cover on the label of a record in its colours,
-//! turning at 33 and a third, the grooves as dense as the words, those
+//! turning slowly, the grooves as dense as the words, those
 //! played lit, the needle where the song is. The lines go round it as the
 //! hand of a dial, the one sung now straight across.
 
@@ -11,8 +11,8 @@ use egui::{Color32, Galley, Mesh, Pos2, Rect, Shape, Stroke, TextFormat, Vec2, p
 
 use super::ink::{Brush, Lab, faint, light, smooth};
 use super::song::{Hour, Song};
-use super::verse::{kept, letters};
-use super::{Scene, coming, left, parts};
+use super::verse::{Look, kept, lay, letters};
+use super::{Scene, has_words, left, parts};
 use crate::lyrics::Line;
 use crate::motion::mix;
 
@@ -62,9 +62,16 @@ pub fn show(scene: &Scene<'_>) {
     let (centre, rim) = disc(area);
     let mut brush = Brush::new(scene.marks);
     // The cover's light behind it, with the bass.
-    let halo = p.accent.tone(if pale { 0.84 } else { 0.55 }, 0.08, 0.18).rgb();
+    let halo = p
+        .accent
+        .tone(if pale { 0.84 } else { 0.55 }, 0.08, 0.18)
+        .rgb();
     let strength = mix(0.55, 0.9, bass);
-    let halo = if pale { faint(halo, strength) } else { light(halo, strength) };
+    let halo = if pale {
+        faint(halo, strength)
+    } else {
+        light(halo, strength)
+    };
     brush.glow(centre, rim * mix(1.75, 1.95, bass), halo);
     // The record, black or in the song's colour.
     let own = match song.hour {
@@ -74,7 +81,11 @@ pub fn show(scene: &Scene<'_>) {
         Hour::Night => p.deep.tone(0.10, 0.01, 0.04),
     };
     brush.paint(painter);
-    painter.circle_filled(centre + vec2(0.0, rim * 0.012), rim * 1.012, faint(Color32::BLACK, 0.22));
+    painter.circle_filled(
+        centre + vec2(0.0, rim * 0.012),
+        rim * 1.012,
+        faint(Color32::BLACK, 0.22),
+    );
     painter.circle_filled(centre, rim, own.rgb());
     let mut brush = Brush::new(scene.marks);
     let label = rim * 0.44;
@@ -94,32 +105,40 @@ fn grooves(brush: &mut Brush, scene: &Scene<'_>, centre: Pos2, rim: f32, label: 
     let song = scene.song;
     let through = song.through(scene.at);
     let lit = song.palette.accent.tone(0.78, 0.10, 0.18).rgb();
-    let line = own.tone(own.l + if own.l > 0.6 { -0.16 } else { 0.17 }, 0.0, 0.12).rgb();
+    let line = own
+        .tone(own.l + if own.l > 0.6 { -0.16 } else { 0.17 }, 0.0, 0.12)
+        .rgb();
     let area = scene.area.expand(4.0);
+    // (The lamp's gleams are the same for every ring.)
+    let round: Vec<(Vec2, f32)> = (0..=STEPS)
+        .map(|step| {
+            let turn = step as f32 / STEPS as f32 * std::f32::consts::TAU;
+            let gleam = (turn + 0.62).cos().abs().powf(26.0) * 0.75
+                + (turn - 1.05).cos().abs().powf(60.0) * 0.35;
+            (Vec2::angled(turn), gleam)
+        })
+        .collect();
     for ring in 0..RINGS {
         let moment = (ring as f32 + 0.5) / RINGS as f32;
-        let round = mix(rim * 0.975, label * 1.09, moment);
+        let far = mix(rim * 0.975, label * 1.09, moment);
         let pace = song.pace(moment);
         let played = moment <= through;
         let near = (-((moment - through) * 22.0).powi(2)).exp();
         let base = mix(0.16, 0.55, pace);
         let thick = rim * mix(0.0011, 0.0026, pace);
-        brush.ribbon((0..=STEPS).filter_map(|step| {
-            let turn = step as f32 / STEPS as f32 * std::f32::consts::TAU;
-            let way = Vec2::angled(turn);
-            let at = centre + way * round;
+        brush.ribbon(round.iter().filter_map(|&(way, gleam)| {
+            let at = centre + way * far;
             if !area.contains(at) && !area.contains(at - way * rim * 0.1) {
                 return None;
             }
-            let gleam = (turn + 0.62).cos().abs().powf(26.0) * 0.75
-                + (turn - 1.05).cos().abs().powf(60.0) * 0.35;
             let color = if played {
                 line.lerp_to_gamma(lit, 0.55 + 0.45 * near)
             } else {
                 line
             };
             let color = color.lerp_to_gamma(Color32::WHITE, 0.5 * gleam);
-            let shown = (base + 0.7 * gleam + if played { 0.22 } else { 0.0 } + 0.5 * near).min(1.0);
+            let shown =
+                (base + 0.7 * gleam + if played { 0.22 } else { 0.0 } + 0.5 * near).min(1.0);
             Some((at, way * thick, faint(color, shown)))
         }));
     }
@@ -160,9 +179,15 @@ fn needle(scene: &Scene<'_>, centre: Pos2, rim: f32, label: f32) {
     let tip = centre + Vec2::angled(-0.80) * round;
     let from = centre + vec2(rim * 1.02, -rim * 0.98);
     let (metal, dark) = if pale {
-        (Color32::from_rgb(120, 126, 134), Color32::from_rgb(70, 76, 84))
+        (
+            Color32::from_rgb(120, 126, 134),
+            Color32::from_rgb(70, 76, 84),
+        )
     } else {
-        (Color32::from_rgb(214, 216, 222), Color32::from_rgb(150, 152, 160))
+        (
+            Color32::from_rgb(214, 216, 222),
+            Color32::from_rgb(150, 152, 160),
+        )
     };
     let way = (tip - from).normalized();
     let bend = tip - way * rim * 0.13 + way.rot90() * rim * -0.02;
@@ -171,7 +196,11 @@ fn needle(scene: &Scene<'_>, centre: Pos2, rim: f32, label: f32) {
     painter.add(Shape::line(vec![bend, tip], Stroke::new(wide * 2.6, dark)));
     painter.circle_filled(from, rim * 0.055, dark);
     painter.circle_filled(from, rim * 0.032, metal);
-    painter.circle_filled(tip, wide * 0.7, scene.song.palette.accent.tone(0.8, 0.12, 0.2).rgb());
+    painter.circle_filled(
+        tip,
+        wide * 0.7,
+        scene.song.palette.accent.tone(0.8, 0.12, 0.2).rgb(),
+    );
 }
 
 /// The lines round the record.
@@ -183,12 +212,18 @@ fn dial(scene: &Scene<'_>, centre: Pos2) {
         at,
         ..
     } = *scene;
-    let lines: Vec<&Line> = scene
-        .lines
+    // (The song's name before them all.)
+    let name = Line {
+        start: Some(-9.0),
+        text: scene.title.to_string(),
+        words: Vec::new(),
+    };
+    let sung = scene.lines.iter().filter(|line| has_words(line));
+    let lines: Vec<&Line> = std::iter::once(&name).chain(sung).collect();
+    let Some(now) = lines
         .iter()
-        .filter(|line| !parts(line).is_empty())
-        .collect();
-    let Some(now) = lines.iter().rposition(|line| line.start.is_some_and(|s| s <= at + 0.2)) else {
+        .rposition(|line| line.start.is_some_and(|s| s <= at + 0.2))
+    else {
         return;
     };
     let h = area.height();
@@ -196,13 +231,25 @@ fn dial(scene: &Scene<'_>, centre: Pos2) {
     let round = room.left() - centre.x;
     let ink = ink(song).rgb();
     let pale = song.hour == Hour::Mist;
-    let tone = song.palette.accent.tone(if pale { 0.52 } else { 0.85 }, 0.09, 0.17).rgb();
+    let tone = song
+        .palette
+        .accent
+        .tone(if pale { 0.52 } else { 0.85 }, 0.09, 0.17)
+        .rgb();
     let (large, small) = (h * 0.086, h * 0.034);
     let start = lines[now].start.unwrap_or(0.0);
     let t = smooth(0.0, 1.0, ((at - start + 0.35) / 0.55) as f32);
+    let look = Look {
+        size: large,
+        ink,
+        now: tone,
+        coming: 0.34,
+        centred: false,
+    };
+    let own = Rect::from_center_size(room.center(), vec2(room.width(), h * 0.40));
     let sung = |n: usize| {
-        let look = |rows| (large, room.width(), rows);
-        set(scene, lines[n], look(4), ink, tone, true)
+        let (galley, scale, _) = lay(scene, lines[n], own, &look);
+        (galley, scale)
     };
     // How far along the rim each line is from the hand, with `n` at it.
     let gap = h * 0.030;
@@ -213,12 +260,18 @@ fn dial(scene: &Scene<'_>, centre: Pos2) {
     };
     let far = |n: usize, hand: usize, tall: f32| {
         let away = n as f32 - hand as f32;
-        away.signum() * (tall / 2.0 + gap + one / 2.0 + (away.abs() - 1.0).max(0.0) * (one + gap))
+        away.signum()
+            * (tall / 2.0 + gap + one / 2.0 + (away.abs() - 1.0).max(0.0) * (one + gap))
             * away.abs().min(1.0)
     };
     let before = now.saturating_sub(1);
     let (tall_now, tall_before) = (tall(now), tall(before));
-    for n in now.saturating_sub(9)..(now + 9).min(lines.len()) {
+    let near = lines
+        .iter()
+        .enumerate()
+        .skip(now.saturating_sub(9))
+        .take(18);
+    for (n, line) in near {
         let along = mix(far(n, before, tall_before), far(n, now, tall_now), t);
         let turn = along / round;
         if turn.abs() > 1.25 {
@@ -241,53 +294,51 @@ fn dial(scene: &Scene<'_>, centre: Pos2) {
         };
         if hand > 0.0 {
             let (galley, scale) = sung(n);
-            let left = if n == now { left(&parts(lines[n]), at).max(0.45) } else { 1.0 };
-            put(galley, scale * mix(0.6, 1.0, hand), hand * left);
+            // (A line over stays, fainter, until the next.)
+            let over = n == now && n > 0;
+            let left = if over {
+                left(&parts(line), at).max(0.45)
+            } else {
+                1.0
+            };
+            // (The small one is gone before this comes: never both.)
+            let shown = smooth(0.30, 0.90, hand) * left;
+            put(galley, scale * mix(0.6, 1.0, hand), shown);
         }
         if hand < 1.0 {
-            let (galley, scale) = set(scene, lines[n], (small, room.width(), 1), ink, ink, false);
+            let (galley, scale) = small_line(scene, line, small, room.width(), ink);
             let shown = 0.50 * (1.0 - (turn.abs() / 1.2)).max(0.0).powf(0.8);
-            put(galley, scale, shown * (1.0 - hand));
+            put(galley, scale, shown * (1.0 - smooth(0.0, 0.35, hand)));
         }
     }
 }
 
-/// A line in letters of a size, so wide and so many rows at most.
-fn set(
+/// A line to come or gone by, on one row, cut where it is too long.
+fn small_line(
     scene: &Scene<'_>,
     line: &Line,
-    (size, wide, rows): (f32, f32, usize),
+    size: f32,
+    wide: f32,
     ink: Color32,
-    now: Color32,
-    follows: bool,
 ) -> (Arc<Galley>, f32) {
-    let painter = scene.painter;
-    let own = size.min(kept(painter, &line.text));
-    let font = letters(scene.song.japanese, own);
-    let mut job = LayoutJob::default();
-    job.wrap = TextWrapping {
-        max_width: wide * own / size,
-        max_rows: rows,
-        ..Default::default()
-    };
-    let mut from = 0;
-    let mut add = |text: &str, color: Color32| {
-        let mut format = TextFormat::simple(font.clone(), color);
-        format.line_height = Some(own * 1.12);
-        job.append(text, 0.0, format);
-    };
-    for (n, word) in line.words.iter().enumerate().filter(|_| follows) {
-        let to = line.words.get(n + 1).map_or(line.text.len(), |next| next.from);
-        let Some(text) = line.text.get(from..to) else {
-            break;
-        };
-        let sung = coming(scene.at + 0.05, word.start, 0.2);
-        let over = coming(scene.at, word.end, 0.4);
-        add(text, faint(ink, 0.34).lerp_to_gamma(now.lerp_to_gamma(ink, over), sung));
-        from = to;
+    let own = size.min(kept(scene.painter, &line.text));
+    let format = TextFormat::simple(letters(scene.song.japanese, own), ink);
+    let mut job = LayoutJob::single_section(line.text.trim().to_string(), format);
+    job.wrap = TextWrapping::truncate_at_width(wide * own / size);
+    (scene.painter.layout_job(job), size / own)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::ink::contrast;
+    use super::super::song::some_songs;
+    use super::*;
+
+    #[test]
+    fn the_words_can_be_read_beside_every_record() {
+        for song in some_songs() {
+            let found = contrast(ink(&song).rgb(), paper(&song).rgb());
+            assert!(found >= 7.0, "{found}: {:?}", song.palette);
+        }
     }
-    if from < line.text.len() {
-        add(&line.text[from..], ink);
-    }
-    (painter.layout_job(job), size / own)
 }

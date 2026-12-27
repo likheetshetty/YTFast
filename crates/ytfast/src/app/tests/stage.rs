@@ -86,7 +86,7 @@ fn every_style_draws_at_every_moment_and_rests_with_the_song() {
                 w.h.ctx.repaint_causes()
             );
             let named = |name: &str| w.named.iter().any(|(n, _)| n == name);
-            assert!(named("Stars") && named("Edge light") && named("Leave the stage"));
+            assert!(named("Style: Messages") && named("Edge light") && named("Leave the stage"));
             for state in [crate::lyrics::State::Missing, crate::lyrics::State::Loading] {
                 let id = w.h.entry().1.to_string();
                 w.h.app.lyrics.insert(id, state);
@@ -97,8 +97,10 @@ fn every_style_draws_at_every_moment_and_rests_with_the_song() {
     crate::theme::set(Theme::YouTubeMusic);
 }
 
-/// The styles made of the song.
-const OF_THE_SONG: [Style; 3] = [Style::Place, Style::Poster, Style::Cover];
+/// The styles made of the song: all but Messages.
+fn of_the_song() -> impl Iterator<Item = Style> {
+    Style::ALL.into_iter().filter(|s| *s != Style::Messages)
+}
 
 /// The stage, some way into `lines`, in one style.
 fn sung(w: &mut Window, id: &str, lines: &[&str], seconds: f64) {
@@ -172,7 +174,7 @@ fn a_song_has_its_own_stage_each_time() {
         }
         drawn(&w)
     };
-    for style in OF_THE_SONG {
+    for style in of_the_song() {
         let first = shown(style, &["one"]);
         assert!(!first.is_empty(), "{style:?}");
         let again = shown(style, &["other", "one"]);
@@ -182,65 +184,259 @@ fn a_song_has_its_own_stage_each_time() {
             (again.len(), None),
             "{style:?} changed"
         );
-        if style != Style::Poster {
-            assert!(first != shown(style, &["other"]), "{style:?} is anyone's");
+        assert!(first != shown(style, &["other"]), "{style:?} is anyone's");
+    }
+    crate::theme::set(Theme::YouTubeMusic);
+}
+
+/// Every word shows whole and inside the window as it is sung, in any
+/// script and any style, however long the line, in the smallest window and
+/// in a wide one.
+#[test]
+fn the_words_fit_in_any_window() {
+    use ytfast_core::lyrics as core;
+    let long = "And I would have told you everything that I ever wanted to say to you \
+                if only you had stayed another minute with me";
+    let texts = [
+        "Yes",
+        "Extraordinarily unbelievable misunderstandings",
+        long,
+        "夜の街に光がともる君の声が聞こえる風に乗って歌おう星空の下で踊ろう",
+        "Stay, stay a while",
+        "नमस्ते दुनिया",
+    ];
+    // (Five seconds sung, three of rest.)
+    let line = |(n, text): (usize, &&str)| core::LyricLine {
+        start_ms: Some(8_000 * n as u64),
+        end_ms: Some(8_000 * n as u64 + 5_000),
+        text: text.to_string(),
+        words: Vec::new(),
+    };
+    let lyrics = crate::lyrics::Lyrics::from(core::Lyrics {
+        lines: texts.iter().enumerate().map(line).collect(),
+        synced: true,
+        ..Default::default()
+    });
+    for size in [egui::vec2(960.0, 600.0), egui::vec2(3440.0, 1440.0)] {
+        for style in Style::ALL {
+            let mut w = Window::new(Theme::DynamicBackground);
+            w.size = size;
+            on_stage(&mut w, false);
+            w.h.app.notice = None;
+            w.h.act(Action::StageStyle(style));
+            // (At rest its moment is the one set, however slow the test.)
+            w.h.app
+                .audio
+                .set_status(|s| (s.paused, s.running) = (true, false));
+            let id = w.h.entry().1.to_string();
+            let state = crate::lyrics::State::Ready(lyrics.clone());
+            w.h.app.lyrics.insert(id, state);
+            let window = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
+            for line in &lyrics.lines {
+                for word in &line.words {
+                    // (While it is sung.)
+                    let long = word.end - word.start;
+                    at(&mut w.h, word.start + (long * 0.4).min(0.45));
+                    w.frame(Vec::new());
+                    let word = line.text[word.from..word.to].to_lowercase();
+                    let word = word.trim_matches(|c: char| c.is_ascii_punctuation());
+                    let seen = w.shapes.iter().any(|shape| {
+                        let egui::Shape::Text(text) = shape else {
+                            return false;
+                        };
+                        let place = text.visual_bounding_rect().shrink(2.0);
+                        let words = text.galley.text().replace('\n', "").to_lowercase();
+                        words.contains(word) && !text.galley.elided && window.contains_rect(place)
+                    });
+                    assert!(seen, "{style:?} {size:?} {word:?} of {:?}", line.text);
+                }
+            }
         }
     }
     crate::theme::set(Theme::YouTubeMusic);
 }
 
-/// Every word of a line shows whole and inside the window, in any script,
-/// however long the line, in the smallest window and a wide one.
+/// No word stops the app, however strange, in a window of any height: one of
+/// letters without ink, one taller or wider than its place, no name at all.
 #[test]
-fn the_words_fit_in_any_window() {
-    let long = "And I would have told you everything that I ever wanted to say to you \
-                if only you had stayed another minute with me";
+fn no_word_is_too_strange_for_any_window() {
+    let (long, held) = ("ทะเลและท้องฟ้า".repeat(5), "O".repeat(40));
     let lines = [
-        "Yes",
-        "Extraordinarily unbelievable misunderstandings",
-        long,
-        "夜の街に光がともる君の声が聞こえる風に乗って歌おう星空の下で踊ろう",
-        "नमस्ते दुनिया",
+        "\u{200b}",
+        "मुझे",
+        "हूँ",
+        &held,
+        &long,
+        "?!",
+        "\u{266a}",
+        "",
+        "क्यूँ क्यूँ",
     ];
-    for size in [egui::vec2(960.0, 600.0), egui::vec2(3440.0, 1440.0)] {
+    let sizes = [
+        (960.0, 600.0),
+        (1280.0, 720.0),
+        (1440.0, 847.0),
+        (1536.0, 864.0),
+        (1707.0, 1019.0),
+        (1800.0, 1169.0),
+        (5120.0, 1440.0),
+        (700.0, 1300.0),
+    ];
+    for size in sizes {
         let mut w = Window::new(Theme::DynamicBackground);
-        w.size = size;
+        w.size = size.into();
         on_stage(&mut w, false);
-        w.h.app.notice = None;
+        w.h.app
+            .audio
+            .set_status(|s| (s.paused, s.running) = (true, false));
         let id = w.h.entry().1.to_string();
-        for style in OF_THE_SONG {
+        for style in Style::ALL {
             w.h.act(Action::StageStyle(style));
             for n in 0..lines.len() {
-                sung(&mut w, &id, &lines, 4.0 * n as f64 + 1.0);
+                sung(&mut w, &id, &lines, 4.0 * n as f64 + 1.5);
                 w.frame(Vec::new());
-                let window = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
-                let mut letters = 0;
-                for shape in &w.shapes {
-                    let egui::Shape::Text(text) = shape else {
-                        continue;
-                    };
-                    if text.galley.text().is_empty() {
-                        continue;
-                    }
-                    let place = text.visual_bounding_rect();
-                    let inside = window.contains_rect(place.shrink(2.0));
-                    let what = text.galley.text();
-                    assert!(inside, "{style:?} {size:?} {what:?} {place:?}");
-                    // No word in two: a row ends where a word does.
-                    let latin = what.is_ascii() && what.len() > 3;
-                    for row in text.galley.rows.iter().filter(|_| latin) {
-                        let words = row.text();
-                        let last = words.trim().split(' ').next_back().unwrap_or("");
-                        let whole = |word: &str| word.eq_ignore_ascii_case(last);
-                        assert!(what.split(' ').any(whole), "{style:?} {last:?}");
-                    }
-                    letters = letters.max(what.len());
-                }
-                assert!(letters >= lines[n].len().min(3), "{style:?} {n}");
+            }
+        }
+        // And as a song's name, before its first line.
+        for name in [
+            "",
+            "\u{200b}",
+            "मुझे",
+            &held,
+            "あの日見た花の名前を僕達はまだ知らない。",
+        ] {
+            let mut track = song(&format!("named {name}"));
+            track.title = name.to_string();
+            track.artists = String::new();
+            let id = track.video_id.clone();
+            w.h.act(Action::PlayTracks {
+                tracks: vec![track],
+                start: 0,
+                source: None,
+            });
+            w.h.ready();
+            sung(&mut w, &id, &["", "Words"], 1.0);
+            for style in Style::ALL {
+                w.h.act(Action::StageStyle(style));
+                w.frame(Vec::new());
             }
         }
     }
     crate::theme::set(Theme::YouTubeMusic);
+}
+
+/// Lyrics that begin with a note have no words yet: the song's name stays
+/// until they do.
+#[test]
+fn the_songs_name_waits_for_the_first_words() {
+    let mut w = Window::new(Theme::DynamicBackground);
+    on_stage(&mut w, false);
+    w.h.app
+        .audio
+        .set_status(|s| (s.paused, s.running) = (true, false));
+    w.h.app.notice = None;
+    let id = w.h.entry().1.to_string();
+    let playing = w.h.app.playback.entry.as_ref().unwrap();
+    let name = playing.track.title.to_lowercase();
+    for style in of_the_song() {
+        w.h.act(Action::StageStyle(style));
+        for lines in [["\u{266a}", "Over the sea"], ["", "Over the sea"]] {
+            sung(&mut w, &id, &lines, 3.0);
+            for _ in 0..12 {
+                w.frame(Vec::new());
+            }
+            // (Large: not the name on the buttons, or a poster's foot.)
+            let says = |word: &str| {
+                w.shapes.iter().any(|shape| {
+                    matches!(shape, egui::Shape::Text(text)
+                        if shape.visual_bounding_rect().size().min_elem() > 30.0
+                            && text.galley.text().to_lowercase().contains(word))
+                })
+            };
+            let word = name.split_whitespace().last().unwrap();
+            assert!(says(word), "{style:?} {name:?} {lines:?}");
+        }
+    }
+    crate::theme::set(Theme::YouTubeMusic);
+}
+
+/// One press after another on an arrow goes through the styles and does
+/// nothing else: it is where it was, whatever the style.
+#[test]
+fn an_arrow_pressed_again_and_again_only_changes_the_style() {
+    for (arrow, look) in [
+        ("Next style", Theme::DynamicBackground),
+        ("Previous style", Theme::YouTubeMusic),
+    ] {
+        let mut w = Window::new(look);
+        w.size = egui::vec2(960.0, 600.0);
+        on_stage(&mut w, false);
+        w.h.app
+            .audio
+            .set_status(|s| (s.paused, s.running) = (true, false));
+        w.h.frame();
+        for _ in 0..4 {
+            w.frame(Vec::new());
+        }
+        let light = w.h.app.settings.stage_light;
+        let find = |w: &Window| w.named.iter().find(|(n, _)| n == arrow).unwrap().1;
+        let place = find(&w).center();
+        let mut seen = Vec::new();
+        for _ in Style::ALL {
+            seen.push(w.h.app.settings.stage_kind);
+            assert_eq!(find(&w).center(), place, "at {:?}", seen.last());
+            w.click(place);
+            w.frame(Vec::new());
+        }
+        assert_eq!(w.h.app.settings.stage_kind, seen[0], "round again");
+        for style in Style::ALL {
+            assert!(seen.contains(&style), "{style:?}");
+        }
+        assert_eq!(w.h.app.settings.stage_light, light);
+    }
+    crate::theme::set(Theme::YouTubeMusic);
+}
+
+/// A click while the buttons are hidden only brings them: it presses none,
+/// though they show by the time it is over. The next one does.
+#[test]
+fn a_click_on_hidden_buttons_presses_nothing() {
+    let mut w = Window::new(Theme::DynamicBackground);
+    on_stage(&mut w, false);
+    // (The pointer long still.)
+    let find = |w: &Window, name: &str| w.named.iter().find(|(n, _)| n == name).map(|b| b.1);
+    w.frame(Vec::new());
+    for name in ["Next style", "Style: Places"] {
+        let at = find(&w, name).unwrap().center();
+        w.point(at);
+        for _ in 0..40 {
+            w.frame(Vec::new());
+        }
+        w.button(at, true);
+        for _ in 0..4 {
+            w.frame(Vec::new());
+        }
+        w.button(at, false);
+        for _ in 0..3 {
+            w.frame(Vec::new());
+        }
+        assert_eq!(w.h.app.settings.stage_kind, Style::Place, "{name}");
+        assert!(find(&w, "Record").is_none(), "{name}: no menu");
+    }
+    let next = find(&w, "Next style").unwrap().center();
+    w.click(next);
+    assert_eq!(w.h.app.settings.stage_kind, Style::Record);
+    crate::theme::set(Theme::YouTubeMusic);
+}
+
+/// Big words are gone: whoever had them chosen has Moving words, and all
+/// their other settings.
+#[test]
+fn big_words_give_way_to_moving_words() {
+    let old: Settings =
+        serde_json::from_str(r#"{"stage_kind":"Words","stage_light":false}"#).unwrap();
+    assert_eq!(old.stage_kind, Style::Titles);
+    assert!(!old.stage_light);
 }
 
 /// Without words, or with ones that have no times, a place still fills as
@@ -286,9 +482,11 @@ fn a_song_without_words_has_a_place_too() {
     crate::theme::set(Theme::YouTubeMusic);
 }
 
-/// The edge light is the older styles'; the buttons fit the smallest window.
+/// The arrows go through every style and round again, the menu has them
+/// all; the edge light is offered where there is one; and the buttons fit
+/// the smallest window.
 #[test]
-fn the_buttons_fit_and_say_what_there_is() {
+fn the_styles_are_chosen_by_arrows_or_in_a_menu() {
     let mut w = Window::new(Theme::YouTubeMusic);
     w.size = egui::vec2(960.0, 600.0);
     on_stage(&mut w, false);
@@ -296,28 +494,43 @@ fn the_buttons_fit_and_say_what_there_is() {
     w.h.app
         .audio
         .set_status(|s| (s.paused, s.running) = (true, false));
-    for style in Style::ALL {
-        w.h.act(Action::StageStyle(style));
+    w.h.frame();
+    for _ in 0..4 {
         w.frame(Vec::new());
-        w.frame(Vec::new());
-        let named = |name: &str| w.named.iter().find(|(n, _)| n == name).map(|(_, r)| *r);
-        assert_eq!(
-            named("Edge light").is_none(),
-            OF_THE_SONG.contains(&style),
-            "{style:?}"
-        );
-        let leave = named("Leave the stage").unwrap();
-        let last = Style::ALL
-            .iter()
-            .filter_map(|style| named(style.name()))
-            .chain(named("Edge light"))
-            .map(|place| place.right())
-            .fold(0.0, f32::max);
-        assert!(
-            last < leave.left() && leave.right() < 960.0,
-            "{style:?} {last}"
-        );
     }
+    for style in Style::ALL {
+        assert_eq!(w.h.app.settings.stage_kind, style);
+        let named = |name: &str| w.named.iter().find(|(n, _)| n == name).map(|(_, r)| *r);
+        let light = matches!(style, Style::Stars | Style::Messages);
+        assert_eq!(named("Edge light").is_some(), light, "{style:?}");
+        let chosen = named(&format!("Style: {}", style.name())).unwrap();
+        let (skip, leave) = (named("Next").unwrap(), named("Leave the stage").unwrap());
+        assert!(
+            skip.right() + 80.0 < chosen.left(),
+            "{style:?}: the song's name"
+        );
+        assert!(chosen.right() < leave.left() && leave.right() < 960.0);
+        let next = named("Next style").unwrap();
+        w.click(next.center());
+        w.frame(Vec::new());
+    }
+    assert_eq!(w.h.app.settings.stage_kind, Style::Place);
+    let named = |w: &Window, name: &str| {
+        let found = w.named.iter().find(|(n, _)| n == name);
+        found.map(|(_, place)| place.center())
+    };
+    let chosen = named(&w, "Style: Places").unwrap();
+    w.click(chosen);
+    for _ in 0..3 {
+        w.frame(Vec::new());
+    }
+    for style in Style::ALL {
+        assert!(named(&w, style.name()).is_some(), "{style:?} in the menu");
+    }
+    let record = named(&w, "Record").unwrap();
+    w.click(record);
+    w.frame(Vec::new());
+    assert_eq!(w.h.app.settings.stage_kind, Style::Record);
     crate::theme::set(Theme::YouTubeMusic);
 }
 
@@ -355,7 +568,7 @@ fn a_place_stays_while_its_words_are_looked_for_again() {
 /// its own, and the cover's once it is here.
 #[test]
 fn the_words_do_not_wait_for_a_slow_cover() {
-    for style in OF_THE_SONG {
+    for style in of_the_song() {
         let mut w = Window::new(Theme::DynamicBackground);
         w.h.app.settings.stage_kind = style;
         let mut track = song("slow");
@@ -394,7 +607,7 @@ fn the_words_do_not_wait_for_a_slow_cover() {
             w.frame(Vec::new());
         }
         assert!(says(&w));
-        if style != Style::Poster {
+        if !matches!(style, Style::Poster | Style::Page) {
             assert!(drawn(&w) != before, "{style:?}: the cover's colours");
         }
     }

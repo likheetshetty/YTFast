@@ -105,6 +105,23 @@ pub fn smooth(from: f32, to: f32, at: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
+/// Where the middle of a thing so large goes to be in `room`, as near to `at`
+/// as it can: the room's own middle where it does not fit. (egui's `clamp`
+/// panics where rounding leaves no room at all.)
+pub fn within(at: Pos2, size: Vec2, room: Rect) -> Pos2 {
+    let one = |at: f32, half: f32, from: f32, to: f32| {
+        if from + half < to - half && at.is_finite() {
+            at.max(from + half).min(to - half)
+        } else {
+            (from + to) / 2.0
+        }
+    };
+    pos2(
+        one(at.x, size.x / 2.0, room.left(), room.right()),
+        one(at.y, size.y / 2.0, room.top(), room.bottom()),
+    )
+}
+
 /// A number from 0 to 1, always the same for `n`.
 pub fn chance(n: u64) -> f32 {
     let mut x = n.wrapping_add(0x9e37_79b9_7f4a_7c15);
@@ -305,6 +322,19 @@ pub fn contrast(a: Color32, b: Color32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_thing_is_kept_in_its_room_whatever_the_numbers() {
+        let room = Rect::from_min_max(pos2(70.4, 39.0), pos2(1209.6, 561.0));
+        let far = pos2(9_000.0, -9_000.0);
+        assert_eq!(within(far, Vec2::splat(100.0), room), pos2(1159.6, 89.0));
+        for size in [room.size(), room.size() * 2.0, Vec2::splat(f32::NAN)] {
+            let middle = within(far, size, room);
+            assert!((middle - room.center()).length() < 0.01, "{middle:?}");
+        }
+        let nowhere = within(pos2(f32::NAN, f32::INFINITY), Vec2::ZERO, room);
+        assert!(room.contains(nowhere));
+    }
 
     #[test]
     fn colours_come_back_and_a_grey_stays_grey() {

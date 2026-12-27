@@ -7,7 +7,7 @@ use egui::epaint::TextShape;
 use egui::text::LayoutJob;
 use egui::{Align, Color32, FontId, Galley, Painter, Rect, TextFormat, pos2, vec2};
 
-use super::{Scene, coming, left, parts, unspaced};
+use super::{Scene, coming, has_words, left, parts, unspaced};
 use crate::lyrics::Line;
 use crate::theme;
 
@@ -31,7 +31,15 @@ pub fn kept(painter: &Painter, text: &str) -> f32 {
     let hangul = |c| matches!(c, '\u{ac00}'..='\u{d7a3}');
     let many = |c: char| hangul(c) || unspaced(c.encode_utf8(&mut [0; 4]));
     let many = text.chars().any(many);
-    (if many { 160.0 } else { 320.0 }) / painter.pixels_per_point()
+    (if many { 160.0 } else { 208.0 }) / painter.pixels_per_point()
+}
+
+/// The size letters shown at `size` are kept at: the one all the styles
+/// share, or each would keep a set of its own (350 MB in all, before); a size
+/// much smaller has its own, as letters made far smaller tremble.
+pub fn shared(painter: &Painter, text: &str, size: f32) -> f32 {
+    let kept = kept(painter, text);
+    if size * 2.0 > kept { kept } else { size }
 }
 
 /// The font of whole lines: the look's bold, with heavy letters behind it
@@ -50,6 +58,20 @@ pub fn verse(scene: &Scene<'_>, room: Rect, look: &Look, under: impl Fn(&TextSha
     /// A line comes so long before it is sung, as it lights elsewhere.
     const LEAD: f64 = 0.2;
     let Some(now) = scene.now else {
+        // The song's name, until just before its first line.
+        let worded = scene.lines.iter().find(|line| has_words(line));
+        let first = worded.and_then(|line| line.start);
+        let Some(first) = first else {
+            return;
+        };
+        let name = Line {
+            start: Some(0.0),
+            text: scene.title.to_string(),
+            words: Vec::new(),
+        };
+        let gone = coming(scene.at, first - LEAD - 0.45, 0.4);
+        let shown = coming(scene.at, 0.3, 0.6) * (1.0 - gone);
+        put(scene, &name, room, look, (shown, 0.0), &under);
         return;
     };
     let from = scene.lines[now].start.unwrap_or(0.0) - LEAD;
@@ -66,33 +88,45 @@ pub fn verse(scene: &Scene<'_>, room: Rect, look: &Look, under: impl Fn(&TextSha
             continue;
         };
         let shown = shown * left(&parts(line), scene.at);
-        if shown <= 0.0 || !line.text.chars().any(char::is_alphanumeric) {
-            continue;
-        }
-        let (galley, scale, size) = lay(scene, line, room, look);
-        let tall = galley.size().y * scale;
-        let x = if look.centred {
-            room.center().x
-        } else {
-            room.left()
-        };
-        let at = pos2(x, room.center().y - tall / 2.0 + down * size);
-        let mut shape = TextShape::new(pos2(0.0, 0.0), galley, look.ink);
-        if scale != 1.0 {
-            shape.transform(egui::emath::TSTransform::from_scaling(scale));
-        }
-        shape.pos = at;
-        let shape = shape.with_opacity_factor(shown);
-        under(&shape, size);
-        scene.painter.add(shape);
+        put(scene, line, room, look, (shown, down), &under);
     }
+}
+
+/// A line in the middle of `room`, so strong and so far down (of its
+/// letters' size).
+fn put(
+    scene: &Scene<'_>,
+    line: &Line,
+    room: Rect,
+    look: &Look,
+    (shown, down): (f32, f32),
+    under: &impl Fn(&TextShape, f32),
+) {
+    if shown <= 0.0 || !line.text.chars().any(char::is_alphanumeric) {
+        return;
+    }
+    let (galley, scale, size) = lay(scene, line, room, look);
+    let tall = galley.size().y * scale;
+    let x = if look.centred {
+        room.center().x
+    } else {
+        room.left()
+    };
+    let mut shape = TextShape::new(pos2(0.0, 0.0), galley, look.ink);
+    if scale != 1.0 {
+        shape.transform(egui::emath::TSTransform::from_scaling(scale));
+    }
+    shape.pos = pos2(x, room.center().y - tall / 2.0 + down * size);
+    let shape = shape.with_opacity_factor(shown);
+    under(&shape, size);
+    scene.painter.add(shape);
 }
 
 /// The line's rows, how much larger they are drawn, and their letters' size.
 /// (Always laid out at one size: every other would be more letters to keep.)
-fn lay(scene: &Scene<'_>, line: &Line, room: Rect, look: &Look) -> (Arc<Galley>, f32, f32) {
+pub fn lay(scene: &Scene<'_>, line: &Line, room: Rect, look: &Look) -> (Arc<Galley>, f32, f32) {
     let painter = scene.painter;
-    let own = look.size.min(kept(painter, &line.text));
+    let own = shared(painter, &line.text, look.size);
     let font = letters(scene.song.japanese, own);
     let job = |wide: f32, at: Option<f64>| {
         let mut job = LayoutJob::default();

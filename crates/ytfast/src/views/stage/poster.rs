@@ -8,8 +8,10 @@ use egui::{Color32, FontId, Rect, Shape, Stroke, TextFormat, Vec2, pos2, vec2};
 
 use super::ink::{Lab, chance, faint};
 use super::song::{Hour, Song};
+use super::titles::named;
 use super::verse::{kept, small_print};
 use super::{Scene, coming, left, parts, unspaced};
+use crate::lyrics::Line;
 use crate::motion::mix;
 use crate::theme::{self, Poster};
 
@@ -68,7 +70,7 @@ fn letters(song: &Song) -> Poster {
     }
 }
 
-pub fn show(scene: &Scene<'_>, title: &str, artists: &str) {
+pub fn show(scene: &Scene<'_>) {
     let Scene {
         painter,
         area,
@@ -85,8 +87,8 @@ pub fn show(scene: &Scene<'_>, title: &str, artists: &str) {
     let ink = colours.ink.rgb();
     let (size, edge) = ((h * 0.018).clamp(12.0, 24.0), vec2(w * 0.06, h * 0.045));
     let print = |text: &str| small_print(painter, &text.to_uppercase(), size, w * 0.42, ink);
-    painter.galley(area.min + edge, print(title), ink);
-    let galley = print(artists);
+    painter.galley(area.min + edge, print(scene.title), ink);
+    let galley = print(scene.artists);
     let from = area.right() - edge.x - galley.size().x;
     painter.galley(pos2(from, area.top() + edge.y), galley, ink);
     let clock = |seconds: f64| format!("{}:{:02}", seconds as u32 / 60, seconds as u32 % 60);
@@ -194,19 +196,28 @@ fn words(scene: &Scene<'_>, colours: &Colours) {
         at,
         ..
     } = *scene;
-    let Some(now) = scene.now else {
-        return;
+    // (Before the first line, the song's name.)
+    let name = Line {
+        start: Some(0.4),
+        text: scene.title.to_string(),
+        words: Vec::new(),
     };
-    let line = &scene.lines[now];
-    let parts = parts(line);
-    let shown = left(&parts, at);
+    let (line, parts) = match scene.now {
+        Some(now) => (&scene.lines[now], parts(&scene.lines[now])),
+        None => (&name, named(scene.title)),
+    };
+    let shown = if scene.now.is_some() {
+        left(&parts, at)
+    } else {
+        1.0
+    };
     if parts.is_empty() || shown <= 0.0 {
         return;
     }
     let (w, h) = (area.width(), area.height());
     let joined = parts.iter().all(|part| unspaced(part.0));
     let words: Vec<String> = parts.iter().map(|part| cased(song, part.0)).collect();
-    let font = font(painter, song, line);
+    let font = font(painter, song, &line.text);
     let room = vec2(w * 0.88, h * 0.78);
     let gap = h * 0.026;
     let rows = broken(painter, &words, joined, &font, room, gap, 5);
@@ -270,9 +281,9 @@ pub fn cased(song: &Song, word: &str) -> String {
     }
 }
 
-pub fn font(painter: &egui::Painter, song: &Song, line: &crate::lyrics::Line) -> FontId {
-    let size = kept(painter, &line.text);
-    if line.text.chars().any(|c| unspaced(c.encode_utf8(&mut [0; 4]))) {
+pub fn font(painter: &egui::Painter, song: &Song, text: &str) -> FontId {
+    let size = kept(painter, text);
+    if text.chars().any(|c| unspaced(c.encode_utf8(&mut [0; 4]))) {
         super::verse::letters(song.japanese, size)
     } else {
         theme::poster(letters(song), size)
@@ -290,7 +301,11 @@ pub fn broken(
     most: usize,
 ) -> Vec<usize> {
     let wide = |text: &str| wide(painter, text, font);
-    let space = if joined { 0.0 } else { wide("n n") - wide("nn") };
+    let space = if joined {
+        0.0
+    } else {
+        wide("n n") - wide("nn")
+    };
     let widths: Vec<f32> = words.iter().map(|word| wide(word)).collect();
     rows(&widths, space, font.size * 0.74, room, gap, most)
 }

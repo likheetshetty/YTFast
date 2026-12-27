@@ -4,6 +4,26 @@ Newest first: what changed, at whose word, what was tested and where. No
 chat loads this file: search it when you need to know why something is as
 it is. Put a new entry at the top, in a few sentences.
 
+1.28.0 (28 December 2026), at the owner's word ("the edge lightings should be
+more low key. The big words, I don't think they're needed. And the stars, can
+you like randomize them more?", and ideas "from those" best lyric apps); shown
+still pictures of three new styles, they chose "All three":
+
+- **Record**: the song as a record in its colour, its cover on the label,
+  turning slowly; the grooves light up as they play and the lines
+  go round it like a dial.
+- **Moving words**, in place of Big words: each phrase composed anew, one word
+  large, with line drawings that draw themselves.
+- **One page**: the whole song as one poster; the view flies from line to
+  line, and draws back in a rest.
+- **Stars, made again**: a sky in the cover's colours, no two constellations
+  alike, each staying in the sky once sung.
+- **The edge light** is a faint rim, on Stars and Messages.
+- **The buttons**: the song's name, and one style at a time, by arrows or in a
+  menu. Every style but Messages begins with the song's name.
+
+MEASURED
+
 1.27.0 (28 December 2026), at the owner's word ("I want it to be super cool,
 and somewhat unique to the songs"); shown still pictures of three ways to do
 it, they chose "ALL 3 LOL":

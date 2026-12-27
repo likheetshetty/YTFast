@@ -357,7 +357,7 @@ crates/ytfast-core/   the engine (no user interface)
   src/audio.rs        decoding, the player; the next song following on
                       (gapless) or fading in (crossfade)
   src/beat.rs         how loud the song and its bass are at the moment
-                      heard, for the lyrics stage's light
+                      heard, for the lyrics stage
   src/eq.rs           the equalizer: ten bands and presets, kept from
                       distorting (adapted from Spotifast's)
   src/video.rs        the video mode's pictures: YouTube's H.264 read as
@@ -485,13 +485,14 @@ Paolino), as `audio.rs` does.
 
 ## Current state
 
-- The newest release is 1.27.0 (28 December 2026), for Windows and the Mac.
+- The newest release is 1.28.0 (28 December 2026), for Windows and the Mac.
   What each version changed, and what was tested, is in
   [docs/history.md](docs/history.md), newest first.
-- Not yet tested: 1.19.0 to 1.27.0 with the owner's account (real covers, the
-  lyrics stage with real songs, a real music video, songs in the place of videos, playlists shared with
-  other people) and on the Mac; a daily check that GitHub starts by itself
-  and that is red, with its e-mail; a release without a CI run of its tag.
+- Not yet tested: 1.19.0 to 1.28.0 with the owner's account (real covers, the
+  lyrics stage with real songs, a real music video, songs in the place of
+  videos, playlists shared with other people) and on the Mac; a daily check
+  that GitHub starts by itself and that is red, with its e-mail; a release
+  without a CI run of its tag.
 - Known and not mended (from the review of 13 November 2026; look in the
   code first): uninstalling removes the whole
   install folder. Radar: every new song comes from YouTube's own radios.
