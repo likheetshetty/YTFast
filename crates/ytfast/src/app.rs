@@ -117,8 +117,9 @@ pub struct Settings {
     pub computer: String,
     /// Radar's playlist, for the phone.
     pub radar_playlist: Option<String>,
-    /// The lyrics stage's style, and its light round the window.
-    pub stage_style: crate::views::stage::Style,
+    /// The lyrics stage's style (`stage_style` until 1.27.0, let go so that
+    /// everyone saw the new ones once), and its light round the window.
+    pub stage_kind: crate::views::stage::Style,
     pub stage_light: bool,
 }
 
@@ -194,7 +195,7 @@ impl Default for Settings {
             linked: false,
             computer: String::new(),
             radar_playlist: None,
-            stage_style: Default::default(),
+            stage_kind: Default::default(),
             stage_light: true,
         }
     }
@@ -2181,6 +2182,7 @@ impl App {
         self.stage = on;
         if on {
             self.fullscreen_before_stage = self.fullscreen;
+            self.script_fonts.want_heavy();
             self.set_fullscreen(true);
             self.notify("Press Esc to leave the stage");
         } else if !self.fullscreen_before_stage {
@@ -2665,6 +2667,11 @@ impl App {
     /// The cover at `url` at 24 × 24, once it has arrived.
     pub fn soft_cover(&self, url: &str) -> Option<egui::ColorImage> {
         self.images.borrow_mut().soft(url, &self.backend)
+    }
+
+    /// The pixels of the cover at `url`, when it has arrived.
+    pub fn cover_pixels(&self, url: &str) -> Option<egui::ColorImage> {
+        self.images.borrow_mut().pixels(url, &self.backend)
     }
 
     /// The cover texture for a picture address, when it has arrived.
@@ -5878,7 +5885,7 @@ impl App {
             }
             Action::ToggleFullscreen => self.set_fullscreen(!self.fullscreen),
             Action::ToggleStage => self.set_stage(!self.stage),
-            Action::StageStyle(style) => self.settings.stage_style = style,
+            Action::StageStyle(style) => self.settings.stage_kind = style,
             Action::StageLight => self.settings.stage_light = !self.settings.stage_light,
             Action::VideoMode(on) => self.set_video_mode(on),
             Action::PlayNext(track) | Action::AddToQueue(track) if !track.playable => {
@@ -8008,6 +8015,8 @@ mod tests {
     struct Window {
         h: Harness,
         time: f64,
+        /// The window's inside, in points.
+        size: egui::Vec2,
         named: Vec<(String, egui::Rect)>,
         /// Words on screen (egui's labels, which screen readers get as a
         /// value, not a name).
@@ -8037,6 +8046,7 @@ mod tests {
             Self {
                 h,
                 time: 0.0,
+                size: egui::vec2(1280.0, 820.0),
                 named: Vec::new(),
                 texts: Vec::new(),
                 commands: Vec::new(),
@@ -8050,10 +8060,7 @@ mod tests {
         fn frame(&mut self, events: Vec<egui::Event>) {
             self.time += 0.1;
             let input = egui::RawInput {
-                screen_rect: Some(egui::Rect::from_min_size(
-                    egui::Pos2::ZERO,
-                    egui::vec2(1280.0, 820.0),
-                )),
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, self.size)),
                 time: Some(self.time),
                 events,
                 ..Default::default()

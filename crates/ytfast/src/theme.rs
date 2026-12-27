@@ -907,10 +907,14 @@ pub fn install_in(ctx: &egui::Context, fonts: &mut ScriptFonts) {
 /// Background theme sets everything in Inter, on Roboto's lines). The
 /// Better Lyrics looks take Inter on Roboto's lines too, with SF Pro in
 /// front of it for bold words.
+///
+/// The lyrics stage's own are always there (`stage_fonts`), `heavy` with
+/// the computer's heavy Japanese letters.
 fn font_definitions(
     rendering: fastframe_text::TextRendering,
     scripts: bool,
     face: Face,
+    heavy: bool,
 ) -> egui::FontDefinitions {
     let mut fonts = fastframe_fonts::FontSetup::default()
         .companion("noto-emoji", noto_emoji())
@@ -924,8 +928,89 @@ fn font_definitions(
             sf_pro(&mut fonts);
         }
     }
+    stage_fonts(&mut fonts, heavy);
     rendering.apply_to(&mut fonts);
     fonts
+}
+
+/// The letters of the lyrics stage's posters, by the song's mood: open fonts
+/// from Google Fonts (THIRD-PARTY-NOTICES.txt).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Poster {
+    /// Bebas Neue, narrow capitals.
+    Tall,
+    /// Anton, heavy.
+    Loud,
+    /// Lilita One, soft and round.
+    Round,
+    /// DM Serif Display, slanted.
+    Fine,
+}
+
+impl Poster {
+    fn family(self) -> egui::FontFamily {
+        egui::FontFamily::Name(format!("poster-{self:?}").into())
+    }
+}
+
+pub fn poster(letters: Poster, size: f32) -> FontId {
+    FontId::new(size, letters.family())
+}
+
+fn heavy_kana_family() -> egui::FontFamily {
+    egui::FontFamily::Name("heavy-kana".into())
+}
+
+/// [`bold`], with the computer's heavy Japanese letters behind it once they
+/// are there ([`ScriptFonts::want_heavy`]): its others are a regular weight.
+pub fn heavy_kana(size: f32) -> FontId {
+    FontId::new(size, heavy_kana_family())
+}
+
+fn stage_fonts(fonts: &mut egui::FontDefinitions, heavy: bool) {
+    let bold = fonts.families[&fastframe_fonts::Weight::Bold.family()].clone();
+    for (letters, bytes) in [
+        (
+            Poster::Tall,
+            include_bytes!("../assets/fonts/BebasNeue-Regular.ttf").as_slice(),
+        ),
+        (
+            Poster::Loud,
+            include_bytes!("../assets/fonts/Anton-Regular.ttf").as_slice(),
+        ),
+        (
+            Poster::Round,
+            include_bytes!("../assets/fonts/LilitaOne-Regular.ttf").as_slice(),
+        ),
+        (
+            Poster::Fine,
+            include_bytes!("../assets/fonts/DMSerifDisplay-Italic.ttf").as_slice(),
+        ),
+    ] {
+        let name = format!("poster-{letters:?}");
+        let data = egui::FontData::from_static(bytes);
+        fonts.font_data.insert(name.clone(), Arc::new(data));
+        let behind = std::iter::once(name).chain(bold.iter().cloned());
+        fonts.families.insert(letters.family(), behind.collect());
+    }
+    let mut kana = bold;
+    // (Hiragino on a Mac, Yu Gothic or Meiryo on Windows.)
+    let read = || {
+        let windows = std::env::var("WINDIR").unwrap_or_default();
+        [
+            "/System/Library/Fonts/ヒラギノ角ゴシック W7.ttc".to_owned(),
+            format!("{windows}\\Fonts\\YuGothB.ttc"),
+            format!("{windows}\\Fonts\\meiryob.ttc"),
+        ]
+        .into_iter()
+        .find_map(|file| std::fs::read(file).ok())
+    };
+    if let Some(bytes) = heavy.then(read).flatten() {
+        let data = egui::FontData::from_owned(bytes);
+        fonts.font_data.insert("heavy-kana".into(), Arc::new(data));
+        kana.insert(1.min(kana.len()), "heavy-kana".into());
+    }
+    fonts.families.insert(heavy_kana_family(), kana);
 }
 
 /// Apple's SF Pro Display Bold for the Better Lyrics looks' bold words
@@ -1114,6 +1199,8 @@ pub struct ScriptFonts {
     unsure: std::collections::BTreeSet<char>,
     /// The font in front (see [`ScriptFonts::set_face`]).
     face: Face,
+    /// The lyrics stage was opened: with them, heavy Japanese letters.
+    heavy: bool,
 }
 
 enum Loading {
@@ -1142,13 +1229,22 @@ impl ScriptFonts {
             state: Loading::NotWanted,
             unsure: std::collections::BTreeSet::new(),
             face: Face::Roboto,
+            heavy: false,
+        }
+    }
+
+    /// The lyrics stage opened: once the fonts for other scripts are wanted
+    /// (or if they are here), heavy Japanese letters come with them.
+    pub fn want_heavy(&mut self) {
+        if !std::mem::replace(&mut self.heavy, true) && !matches!(self.state, Loading::NotWanted) {
+            self.read();
         }
     }
 
     /// A window opened: its fonts, and the fonts for other scripts again
     /// when they were wanted (read on their own thread).
     fn attach(&mut self, ctx: &egui::Context) {
-        ctx.set_fonts(font_definitions(self.rendering, false, self.face));
+        ctx.set_fonts(font_definitions(self.rendering, false, self.face, false));
         self.ctx = Some(ctx.clone());
         if !matches!(self.state, Loading::NotWanted) {
             self.read();
@@ -1180,7 +1276,7 @@ impl ScriptFonts {
         let Some(ctx) = &self.ctx else {
             return;
         };
-        ctx.set_fonts(font_definitions(self.rendering, false, face));
+        ctx.set_fonts(font_definitions(self.rendering, false, face, false));
         // The fonts for other scripts, once wanted, are read again in the
         // new order on their own thread (a reading under way is let go).
         if !matches!(self.state, Loading::NotWanted) {
@@ -1223,11 +1319,11 @@ impl ScriptFonts {
             return;
         };
         let (sender, receiver) = std::sync::mpsc::channel();
-        let (rendering, face) = (self.rendering, self.face);
+        let (rendering, face, heavy) = (self.rendering, self.face, self.heavy);
         let reading = std::thread::Builder::new()
             .name("ytfast-fonts".into())
             .spawn(move || {
-                let _ = sender.send(font_definitions(rendering, true, face));
+                let _ = sender.send(font_definitions(rendering, true, face, heavy));
                 ctx.request_repaint();
             });
         self.state = match reading {
@@ -2304,7 +2400,7 @@ mod tests {
             } else {
                 Face::Roboto
             };
-            let fonts = font_definitions(rendering, false, face);
+            let fonts = font_definitions(rendering, false, face, false);
             fonts.families[&egui::FontFamily::Proportional][0].clone()
         };
         assert_eq!(first(false), "roboto");
@@ -2367,7 +2463,7 @@ mod tests {
                 Face::Roboto
             };
             for font in [regular(14.0), medium(14.0), bold(14.0)] {
-                let ours = font_definitions(rendering, false, face);
+                let ours = font_definitions(rendering, false, face, false);
                 for (c, drawn) in pictures(ours, font.clone(), emoji) {
                     assert_eq!(drawn, Drawn::Picture, "{c} (Inter first: {inter_first})");
                 }
@@ -2375,7 +2471,7 @@ mod tests {
         }
         // The variation selector after an emoji ("✨️") is drawn as
         // nothing, not as the box.
-        let ours = font_definitions(rendering, false, Face::Roboto);
+        let ours = font_definitions(rendering, false, Face::Roboto, false);
         let found = pictures(ours, regular(14.0), "✨\u{FE0F}");
         assert!(
             !found.iter().any(|(_, drawn)| *drawn == Drawn::Box),
@@ -2422,8 +2518,8 @@ mod tests {
             output.textures_delta.clear();
             lines
         };
-        let roboto = measure(font_definitions(rendering, false, Face::Roboto));
-        let inter = measure(font_definitions(rendering, false, Face::Inter));
+        let roboto = measure(font_definitions(rendering, false, Face::Roboto, false));
+        let inter = measure(font_definitions(rendering, false, Face::Inter, false));
         let mut own = fastframe_fonts::FontSetup::default()
             .system_fallbacks(false)
             .definitions();
@@ -2470,9 +2566,14 @@ mod tests {
             output.textures_delta.clear();
             line
         };
-        let sf_pro = |font| measure(font_definitions(rendering, false, Face::SfPro), font);
-        let inter = |font| measure(font_definitions(rendering, false, Face::Inter), font);
-        let roboto = |font| measure(font_definitions(rendering, false, Face::Roboto), font);
+        let sf_pro = |font| measure(font_definitions(rendering, false, Face::SfPro, false), font);
+        let inter = |font| measure(font_definitions(rendering, false, Face::Inter, false), font);
+        let roboto = |font| {
+            measure(
+                font_definitions(rendering, false, Face::Roboto, false),
+                font,
+            )
+        };
         for size in [12.0, 14.0, 16.0, 24.0] {
             let (light, heavy) = (sf_pro(regular(size)), sf_pro(bold(size)));
             // SF Pro Display is narrow: its bold sets words no wider than

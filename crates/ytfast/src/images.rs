@@ -39,6 +39,9 @@ pub struct Images {
     /// each frame ([`UPLOAD_PER_FRAME`]), so a page's covers arriving
     /// together do not hold one frame up (a pause in scrolling).
     waiting: VecDeque<(String, crate::backend::Picture)>,
+    /// The one cover whose pixels are wanted too (the lyrics stage), and
+    /// them once it has arrived.
+    whole: Option<(String, Option<egui::ColorImage>)>,
 }
 
 /// How much picture goes to the graphics card in one frame, in bytes:
@@ -146,6 +149,18 @@ impl Images {
         }
     }
 
+    /// The pixels of the cover at `url`, which a texture does not give back:
+    /// kept for one cover at a time, the last asked for.
+    pub fn pixels(&mut self, url: &str, backend: &Backend) -> Option<egui::ColorImage> {
+        if self.whole.as_ref().is_none_or(|(whole, _)| whole != url) {
+            self.whole = Some((url.to_string(), None));
+            // (One here already comes again, from the backend's memory.)
+            self.skipped(url);
+        }
+        let _texture = self.get(url, backend)?;
+        self.whole.as_ref()?.1.clone()
+    }
+
     /// A picture the backend skipped, as it had scrolled past: asked for
     /// again when it next shows.
     pub fn skipped(&mut self, url: &str) {
@@ -190,6 +205,9 @@ impl Images {
                 continue;
             };
             sent += bytes;
+            if let Some((_, whole)) = self.whole.as_mut().filter(|(whole, _)| *whole == url) {
+                *whole = Some(picture.image.clone());
+            }
             let texture = ctx.load_texture(&url, picture.image, egui::TextureOptions::LINEAR);
             cached.slot = Slot::Ready(texture, picture.summary, picture.soft);
             self.bytes = self.bytes - cached.bytes + bytes;

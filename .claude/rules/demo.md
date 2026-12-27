@@ -64,7 +64,11 @@ paths:
   not while the owner uses the laptop. The demo's covers are pastel;
   `YTFAST_DEMO_COVERS` makes them dark, bright or pale: look at a
   background with each kind before it ships (1.13.0's Apple Music Refine
-  was matched to dark covers and was neon with a pale one). A large
+  was matched to dark covers and was neon with a pale one); `mixed` gives
+  each album one of the four, with something on it. Six songs have words and
+  a pace of their own (`demo::OWN_WORDS`), for the lyrics stage: Neon
+  Harbour, Low Tide, Honey & Thunder, Kites Over Lisbon, Wildflower Static
+  and Faraway Radio. A large
   screen, on that laptop's
   smaller one: `YTFAST_DEMO_ZOOM` lays the demo out as another screen's
   (0.4962 at 1707 by 715 is a 3440 by 1440 screen, at 1270 by 715 a 2560
@@ -98,6 +102,13 @@ paths:
   `YTFAST_DEMO_OPENING` (seconds) opens the demo as YTFast is opened: the
   last run's Home and menu at once, the sign-in taking so long, and then
   Home with its shelves in another order (`demo::seen`).
+- On a Mac (tried on 28 December 2026) the same flags work by hand:
+  `YTFAST_DEMO_AWAY=1 ytfast --demo &`, then `--press`, `--names`, `--shot`
+  and `--quit`; its window is on no screen. From 1.27.0 it never comes in
+  front (`native_options`: a program macOS may not put there; asking it not to
+  did nothing). One built before takes the keyboard from whoever types, as it
+  opens: never start one while the owner uses the Mac. Processor use: `ps -o cputime= -p <pid>` twice; memory:
+  `footprint <pid>`.
 - The owner's own YTFast can be looked at without touching it:
   `tools/look/window.ps1` saves a picture of the installed copy's window
   as it is (`PrintWindow`: no press, no key, no focus), in

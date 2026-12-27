@@ -289,8 +289,21 @@ fn native_options(
             .with_active(false)
             .with_taskbar(false);
     }
+    // (A Mac makes a program just started the one in front, and gives it the
+    // keyboard, whatever its window asks for: this one may never be.)
+    #[cfg(target_os = "macos")]
+    let event_loop_builder: Option<eframe::EventLoopBuilderHook> = away.then(|| {
+        use winit::platform::macos::{ActivationPolicy, EventLoopBuilderExtMacOS};
+        let hook: eframe::EventLoopBuilderHook = Box::new(|builder| {
+            builder.with_activation_policy(ActivationPolicy::Prohibited);
+        });
+        hook
+    });
+    #[cfg(not(target_os = "macos"))]
+    let event_loop_builder = None;
     eframe::NativeOptions {
         viewport,
+        event_loop_builder,
         persistence_path,
         // Out of the way, the window's place is neither read (eframe would
         // open it where it last was, on the screen) nor saved.

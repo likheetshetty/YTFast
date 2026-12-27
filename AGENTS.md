@@ -435,15 +435,17 @@ crates/ytfast/        the app: an egui window on fastframe
                       page, player bar, player page (now_playing), the
                       video mode's switch and picture (video), the
                       lyrics' words lit as sung and Translate
-                      (lyric_lines), the lyrics stage (stage), Up next, settings, the listener's
-                      numbers (stats), dialogs, sign-in, Dynamic
+                      (lyric_lines), the lyrics stage (stage; its scenes
+                      made of the song: stage/), Up next, settings,
+                      the listener's numbers (stats), dialogs, sign-in, Dynamic
                       Background's own corners and lyrics (dynamic), and
                       the store looks' lyrics (glassy: Glassy Blur's and
                       Apple Music Refine's)
   assets/             icons (YouTube Music's own, from its web page, for
                       the owner's use: not open; Radar's is YTFast's
-                      own), the Roboto and Noto Emoji fonts (OFL) and the
-                      app's own mark
+                      own), the Roboto and Noto Emoji fonts and those of
+                      the lyrics stage's posters (OFL), and the app's
+                      own mark
   build.rs            the icon and name in the Windows program
 crates/ytfast-window/ the curtain over a new window on Windows, so it is
                       first seen whole: the one crate with an `unsafe` call
@@ -483,11 +485,11 @@ Paolino), as `audio.rs` does.
 
 ## Current state
 
-- The newest release is 1.26.1 (28 December 2026), for Windows and the Mac.
+- The newest release is 1.27.0 (28 December 2026), for Windows and the Mac.
   What each version changed, and what was tested, is in
   [docs/history.md](docs/history.md), newest first.
-- Not yet tested: 1.19.0 to 1.26.0 with the owner's account (real covers, a
-  real music video, songs in the place of videos, playlists shared with
+- Not yet tested: 1.19.0 to 1.27.0 with the owner's account (real covers, the
+  lyrics stage with real songs, a real music video, songs in the place of videos, playlists shared with
   other people) and on the Mac; a daily check that GitHub starts by itself
   and that is red, with its e-mail; a release without a CI run of its tag.
 - Known and not mended (from the review of 13 November 2026; look in the

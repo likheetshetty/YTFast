@@ -3,21 +3,45 @@ paths:
   - "crates/ytfast-core/src/{lyrics,lrclib,musixmatch,translate,video}.rs"
   - "crates/ytfast/src/lyrics.rs"
   - "crates/ytfast/src/views/{lyric_lines,now_playing,video,glassy,stage}.rs"
+  - "crates/ytfast/src/views/stage/**"
 ---
 
 # Lyrics and the video mode
 
 - **The lyrics stage** (`views/stage.rs`, from 1.26.0, the owner's wish after
   a film of two other apps, Verci and Lumn: our own designs, none of theirs):
-  the whole window, in full screen, for the words of the song: Big words,
-  Stars or Messages. V, or the round button on the Lyrics tab; Esc leaves.
+  the whole window, in full screen, for the words of the song. V, or the
+  round button on the Lyrics tab; Esc leaves. Six styles: Places, Posters and
+  Living cover are made of the song (from 1.27.0, below); Big words, Stars and
+  Messages are the same for every song, with the edge light round them.
   Where each word stands follows from the song's moment alone, never from
   what was drawn before. Its light round the window follows the bass
   (`ytfast_core::beat`): measured on each sample as it is given to the
   device, before the volume, and read for the moment heard
   (`Player::sound`), or it would run 0.2 s ahead. It rises quickly and falls
   slowly, so it never flashes. 30 pictures a second while the song sounds
-  (about 10% of one core in the demo), none while it rests.
+  (about 10% of one core in the demo, whatever the style), none while it
+  rests.
+- **What a song's stage is made of** (`views/stage/song.rs`): only what is
+  the same each time it plays. Its cover's colours choose the time of day
+  (`Palette::hour`: night, dusk, a burning evening, or a pale morning, the
+  one light stage, its words dark); its words, the title counted three
+  times, one of six places and what is in the air (`names_of`, `names_in`,
+  in several languages: whole words in Latin letters, so a season is no sea);
+  how fast they come, the skyline (`Song::pace`); its ID the rest (`seed`).
+  A song whose words name no place has one by its ID. Its genre is not used:
+  it is known only when Musixmatch names it, so the stage would change from
+  one day to the next. Nothing uses `rand` or the date. Each word sung leaves
+  something lit in a place (`Song::marks`, at most 260), and the sun crosses
+  it once: a song without words fills evenly.
+- The stage's scenes are meshes, as a shader needs `unsafe` with glow
+  (`ink::Brush`: one mesh a layer, its shapes from one small texture). What
+  does not move is made once a song and size (`place::Ground`,
+  `cover::Print`). Nothing of a place may reach the words' part of the sky
+  (`place::WORDS`), and the words must read on every cover
+  (`ink::contrast`): tests hold both. Letters are kept at 320 pixels at most
+  (160 for scripts of many letters) and drawn larger from there
+  (`verse::kept`).
 
 - Lyrics: timed word by word when anyone has them so (Musixmatch's, else
   LRCLIB's), else by the line (YouTube Music's, else LRCLIB's), else YouTube

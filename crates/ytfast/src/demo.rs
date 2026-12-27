@@ -2099,13 +2099,16 @@ pub fn tuned_radio(key: &str, playlist_id: &str) -> Vec<Track> {
 /// What the demo's covers are like: pastel, or with `YTFAST_DEMO_COVERS`
 /// dark (deep colours near black), bright (as strong as colours get) or
 /// pale (nearly white), to see a look's background with each kind: a rule
-/// that suits one kind can be ugly with another.
+/// that suits one kind can be ugly with another. `mixed` has all of them,
+/// to see songs beside each other (the lyrics stage).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Covers {
     Pastel,
     Dark,
     Bright,
     Pale,
+    /// Each album one of the others, with something on it.
+    Mixed,
 }
 
 impl Covers {
@@ -2115,6 +2118,7 @@ impl Covers {
             Some("dark") => Self::Dark,
             Some("bright") => Self::Bright,
             Some("pale") => Self::Pale,
+            Some("mixed") => Self::Mixed,
             _ => Self::Pastel,
         }
     }
@@ -2127,6 +2131,8 @@ impl Covers {
             Self::Dark => (0.85, 0.08),
             Self::Bright => (0.95, 1.0),
             Self::Pale => (0.12, 0.97),
+            // (Never asked: one of the others each time.)
+            Self::Mixed => (0.0, 0.0),
         }
     }
 }
@@ -2148,6 +2154,15 @@ pub fn cover_of(url: &str, kind: Covers) -> egui::ColorImage {
         (96, 96)
     };
     let s = seed(url);
+    if kind == Covers::Mixed {
+        let own = match album_of(url) {
+            "Night Ferries" | "Insert Coin" | "Signals" => Covers::Dark,
+            "Low Tide" | "Frequencies" => Covers::Pale,
+            "Harvest" => Covers::Bright,
+            _ => Covers::Pastel,
+        };
+        return with_a_moon(cover_of(url, own), s);
+    }
     let (strength, light) = kind.tone();
     let colour = |shift: u32| {
         let hue = ((s >> shift) % 360) as f32;
@@ -2169,6 +2184,108 @@ pub fn cover_of(url: &str, kind: Covers) -> egui::ColorImage {
     }
     egui::ColorImage::new([width, height], pixels)
 }
+
+/// The album whose cover is at `url`.
+fn album_of(url: &str) -> &str {
+    url.strip_prefix("demo://cover/").unwrap_or(url)
+}
+
+/// A cover with a disc on it, as far in colour as its two are apart, so
+/// that there is something to see on it.
+fn with_a_moon(mut cover: egui::ColorImage, s: u64) -> egui::ColorImage {
+    let [wide, high] = cover.size;
+    let part = |shift: u32| 0.3 + 0.4 * ((s >> shift) % 100) as f32 / 100.0;
+    let middle = egui::vec2(wide as f32 * part(8), high as f32 * part(16));
+    let (light, dark) = (cover.pixels[wide * high - 1], cover.pixels[0]);
+    for (n, pixel) in cover.pixels.iter_mut().enumerate() {
+        let at = egui::vec2((n % wide) as f32, (n / wide) as f32);
+        let far = (at - middle).length() / high as f32;
+        if far < 0.22 {
+            *pixel = light.lerp_to_gamma(egui::Color32::WHITE, 0.35);
+        } else if at.y > high as f32 * 0.78 {
+            *pixel = dark.lerp_to_gamma(egui::Color32::BLACK, 0.45);
+        }
+    }
+    cover
+}
+
+/// Some made-up songs have words of their own, and a pace (the seconds from
+/// a line to the next), so that they are unlike each other: the title, the
+/// seconds, the lines.
+const OWN_WORDS: [(&str, f64, [&str; 6]); 6] = [
+    (
+        "Neon Harbour",
+        2.6,
+        [
+            "Neon on the water, engines in the rain",
+            "Every window in the city knows my name",
+            "We run, we run, we run the wet streets home",
+            "Hold me at the corner till the last train goes",
+            "Rain on the glass and the radio on",
+            "Dance till the last of the taxis are gone",
+        ],
+    ),
+    (
+        "Low Tide",
+        6.2,
+        [
+            "The tide goes out so slowly",
+            "And leaves the shore to you",
+            "Salt on the window, blue on blue",
+            "Stay a while, stay a while",
+            "The sea will do what it has to do",
+            "Birds on the sand, one by one",
+        ],
+    ),
+    (
+        "Honey & Thunder",
+        3.0,
+        [
+            "Honey and thunder, down on the road",
+            "Burn it up, burn it up, let it all go",
+            "Gold in the dust and a fire in my chest",
+            "Run with the thunder and never you rest",
+            "Heat on the highway, smoke in the sun",
+            "Burn it up, burn it up, we have only begun",
+        ],
+    ),
+    (
+        "Kites Over Lisbon",
+        4.4,
+        [
+            "Fly me over the clouds tonight",
+            "Every star is a kite on a string",
+            "Shine a little light on me",
+            "Sky on sky and nothing below",
+            "Dream me a moon we can hold",
+            "Fly, fly, and never come down",
+        ],
+    ),
+    (
+        "Wildflower Static",
+        3.8,
+        [
+            "Under the trees where the wild flowers grow",
+            "Autumn leaves on a garden gone slow",
+            "I built us a home in the wood",
+            "Roses for sleeping and grass for a bed",
+            "Every leaf is a word that you said",
+            "Bloom where you fall, bloom where you fall",
+        ],
+    ),
+    (
+        "Faraway Radio",
+        5.0,
+        [
+            "Snow on the hill and a voice on the air",
+            "Winter came over the mountain to stay",
+            "Climb with me, climb with me",
+            "Ice on the wire and the valley asleep",
+            "Tell me the way to the snow",
+            "Nobody up here but you",
+        ],
+    ),
+];
 
 /// Made-up lines in Japanese, in Latin letters and in English, for the
 /// songs sung in Japanese ([`sung_in_japanese`]).
@@ -2256,7 +2373,12 @@ pub fn lyrics(video_id: &str) -> crate::lyrics::Lyrics {
         "So turn it up, the chorus coming through",
         "Every road I take comes back to you",
     ];
-    let japanese = sung_in_japanese(video_id);
+    let own = SONGS
+        .iter()
+        .enumerate()
+        .find(|(i, _)| format!("demo{i:07}") == video_id)
+        .and_then(|(_, song)| OWN_WORDS.iter().find(|own| own.0 == song.0));
+    let japanese = own.is_none() && sung_in_japanese(video_id);
     let seed = seed(video_id) as usize;
     let length = length(video_id);
     let mut lines: Vec<ytfast_core::lyrics::LyricLine> = Vec::new();
@@ -2265,6 +2387,8 @@ pub fn lyrics(video_id: &str) -> crate::lyrics::Lyrics {
     while at < length - 8.0 {
         let text = if i % 9 == 8 {
             "♪".to_string()
+        } else if let Some((_, _, words)) = own {
+            words[i % 9 % words.len()].to_string()
         } else if japanese {
             JAPANESE[(seed + i) % JAPANESE.len()].0.to_string()
         } else {
@@ -2279,7 +2403,11 @@ pub fn lyrics(video_id: &str) -> crate::lyrics::Lyrics {
             text,
             ..Default::default()
         });
-        at += 3.5 + ((seed + i * 7) % 5) as f64 * 0.6;
+        let varied = ((seed + i * 7) % 5) as f64;
+        at += match own {
+            Some((_, every, _)) => every * (0.8 + 0.1 * varied),
+            None => 3.5 + varied * 0.6,
+        };
         i += 1;
     }
     crate::lyrics::Lyrics::from(ytfast_core::lyrics::Lyrics {

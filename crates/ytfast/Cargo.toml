@@ -64,6 +64,11 @@ ron = "0.12"
 # The computer's own password store, for the shared Radar's link.
 keyring = "4.2"
 
+[target.'cfg(target_os = "macos")'.dependencies]
+# eframe's own window library, to open the demo out of the way without the
+# keyboard (`native_options`).
+winit = { version = "0.30", default-features = false }
+
 [target.'cfg(windows)'.dependencies]
 # "Start with the computer": the registry's Run list (`login`).
 winreg = "0.56"

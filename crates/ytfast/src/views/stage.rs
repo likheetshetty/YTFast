@@ -1,12 +1,24 @@
-//! The lyrics stage: the whole window for the words of the song playing, in
-//! one of three styles, and round it a light in the cover's colours that
-//! moves with the music. YTFast's own (the owner's wish of 27 December
-//! 2026, after a film of two other apps; none of their designs).
+//! The lyrics stage: the whole window for the words of the song playing.
+//! YTFast's own (the owner's wish of 27 December 2026, after a film of two
+//! other apps; none of their designs).
+//!
+//! Three of its styles are made of the song itself (`song.rs`): a place for
+//! it (`place.rs`), posters of its lines (`poster.rs`), its cover come alive
+//! (`cover.rs`). The other three are the same for every song, with a light
+//! round them in the cover's colours that moves with the music.
 //!
 //! Where every word stands follows from the song's moment alone, so a jump,
 //! a pause or a slow frame leaves nothing behind. It is drawn 30 times a
 //! second while the song sounds, and not at all while it does not.
 
+mod cover;
+mod ink;
+mod place;
+mod poster;
+mod song;
+mod verse;
+
+use std::sync::Arc;
 use std::time::Duration;
 
 use egui::epaint::{TextShape, Vertex, WHITE_UV};
@@ -24,8 +36,14 @@ use crate::theme::{self, Icon, Round};
 /// How the words show.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Style {
-    /// A few very large words, each pushing the ones before away.
+    /// A place made of the song, which fills as its words are sung.
     #[default]
+    Place,
+    /// Each line a poster.
+    Poster,
+    /// The cover in pieces, moved by the bass.
+    Cover,
+    /// A few very large words, each pushing the ones before away.
     Words,
     /// Each line a constellation, a star for each word.
     Stars,
@@ -34,14 +52,29 @@ pub enum Style {
 }
 
 impl Style {
-    pub const ALL: [Self; 3] = [Self::Words, Self::Stars, Self::Messages];
+    pub const ALL: [Self; 6] = [
+        Self::Place,
+        Self::Poster,
+        Self::Cover,
+        Self::Words,
+        Self::Stars,
+        Self::Messages,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
+            Self::Place => "Places",
+            Self::Poster => "Posters",
+            Self::Cover => "Living cover",
             Self::Words => "Big words",
             Self::Stars => "Stars",
             Self::Messages => "Messages",
         }
+    }
+
+    /// Made of the song: with a light of its own, and none round it.
+    fn of_the_song(self) -> bool {
+        matches!(self, Self::Place | Self::Poster | Self::Cover)
     }
 }
 
@@ -54,6 +87,18 @@ const OVER: f64 = 1.6;
 pub fn show(app: &App, ui: &mut egui::Ui) {
     let area = ui.max_rect();
     let sounds = app.playback.state == PlayState::Playing && !app.audio_status.paused;
+    let style = app.settings.stage_kind;
+    if style.of_the_song() {
+        if area.width() < 1.0 || area.height() < 1.0 {
+            return;
+        }
+        if sounds {
+            theme::repaint_in(ui.ctx(), FRAME);
+        }
+        let ink = of_the_song(app, ui, area, style, sounds);
+        controls(app, ui, area, sounds, ink);
+        return;
+    }
     let entry = app.playback.entry.as_ref();
     let words = entry.and_then(|entry| app.lyrics.get(&entry.track.video_id));
     let follows = matches!(words, Some(State::Ready(lyrics)) if lyrics.synced);
@@ -68,44 +113,265 @@ pub fn show(app: &App, ui: &mut egui::Ui) {
     if app.settings.stage_light {
         light(app, ui, area, cover.as_ref(), sounds);
     }
-    controls(app, ui, area, sounds);
+    controls(app, ui, area, sounds, Color32::WHITE);
 }
 
 /// The words at the song's moment, or why there are none.
 fn lyrics(app: &App, ui: &egui::Ui, painter: &egui::Painter, area: Rect) {
+    if let Some((lines, now, at)) = sung(app) {
+        said(ui, area, &lines[now]);
+        match app.settings.stage_kind {
+            Style::Stars => stars(painter, area, lines, now, at),
+            Style::Messages => messages(painter, area, lines, now, at),
+            _ => big_words(painter, area, &lines[now], at),
+        }
+    }
+    no_words(app, ui, painter, area, soft(0.6));
+}
+
+/// The song's lines, the one it is at, and its moment, for words that
+/// follow it.
+fn sung(app: &App) -> Option<(&[Line], usize, f64)> {
+    let entry = app.playback.entry.as_ref()?;
+    let Some(State::Ready(lyrics)) = app.lyrics.get(&entry.track.video_id) else {
+        return None;
+    };
+    let at = app.lyrics_clock()?;
+    Some((&lyrics.lines, lyrics.current(at)?, at))
+}
+
+/// The line for a screen reader.
+fn said(ui: &egui::Ui, area: Rect, line: &Line) {
+    ui.interact(area, Id::new("stage-line"), Sense::hover())
+        .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, &line.text));
+}
+
+/// Why there are no words that follow the song, when there are none.
+fn no_words(app: &App, ui: &egui::Ui, painter: &egui::Painter, area: Rect, ink: Color32) {
     let Some(entry) = &app.playback.entry else {
         return;
     };
     let why = match app.lyrics.get(&entry.track.video_id) {
-        Some(State::Ready(lyrics)) if lyrics.synced => {
-            let Some(at) = app.lyrics_clock() else {
-                return;
-            };
-            let Some(now) = lyrics.current(at) else {
-                return;
-            };
-            ui.interact(area, Id::new("stage-line"), Sense::hover())
-                .widget_info(|| {
-                    let line = &lyrics.lines[now].text;
-                    egui::WidgetInfo::labeled(egui::WidgetType::Label, true, line)
-                });
-            match app.settings.stage_style {
-                Style::Words => big_words(painter, area, &lyrics.lines[now], at),
-                Style::Stars => stars(painter, area, &lyrics.lines, now, at),
-                Style::Messages => messages(painter, area, &lyrics.lines, now, at),
-            }
-            return;
-        }
+        Some(State::Ready(lyrics)) if lyrics.synced => return,
         Some(State::Ready(_)) => {
             "This song\u{2019}s lyrics have no times, so they cannot follow it."
         }
         Some(State::Missing) => "No lyrics were found for this song.",
-        Some(State::Loading) | None => "",
+        Some(State::Loading) | None => return,
     };
-    let font = theme::medium(18.0);
-    let galley = theme::fit_centered(ui, why, font, soft(0.6), area.width(), 2);
+    let galley = theme::fit_centered(ui, why, theme::medium(18.0), ink, area.width(), 2);
     let at = area.center() - vec2(0.0, galley.size().y / 2.0);
-    painter.galley(at, galley, soft(0.6));
+    painter.galley(at, galley, ink);
+}
+
+// ---- The styles made of the song ----
+
+/// What such a style draws from.
+#[derive(Clone, Copy)]
+struct Scene<'a> {
+    painter: &'a egui::Painter,
+    area: Rect,
+    song: &'a song::Song,
+    lines: &'a [Line],
+    /// The line sung now, or last.
+    now: Option<usize>,
+    /// The song's moment, in seconds.
+    at: f64,
+    /// 0 to 1, down slowly after each beat.
+    bass: f32,
+    /// The brush's shapes (`ink::marks`).
+    marks: egui::TextureId,
+}
+
+/// The song as the stage sees it, and what of its scene never moves, kept
+/// while it plays: one song's.
+#[derive(Clone)]
+struct Kept {
+    of: Of,
+    song: Arc<song::Song>,
+    /// When it came, and when its place did, by egui's clock.
+    since: f64,
+    placed: f64,
+    ground: Option<(Rect, Arc<place::Ground>)>,
+    print: Option<(Rect, Arc<cover::Print>)>,
+}
+
+/// What a stage was made of.
+#[derive(Clone, PartialEq)]
+struct Of {
+    video_id: String,
+    /// Its cover, once here.
+    cover: Option<String>,
+    /// Whether it has words; `None` until that is known.
+    words: Option<bool>,
+    length: f64,
+}
+
+/// The song playing, once its cover's colours are known.
+fn kept(app: &App, ui: &egui::Ui) -> Option<Kept> {
+    /// A cover that takes longer than this does not hold the words up, in
+    /// seconds: the song has colours of its own until it comes.
+    const WAIT: f64 = 1.2;
+    let id = Id::new("stage-song");
+    let track = &app.playback.entry.as_ref()?.track;
+    let now = ui.input(|i| i.time);
+    let before = ui.data(|data| data.get_temp::<Kept>(id));
+    let same = before.filter(|kept| kept.of.video_id == track.video_id);
+    let lyrics = app.lyrics.get(&track.video_id);
+    let words = match lyrics {
+        Some(State::Ready(_)) => Some(true),
+        Some(State::Missing) => Some(false),
+        // (Asked for again, as a song without words plays once more.)
+        Some(State::Loading) | None => same.as_ref().and_then(|kept| kept.of.words),
+    };
+    // (Its row may not say how long it is; then the player does.)
+    let plays = app.playback.version.as_ref() == Some(&track.video_id);
+    let length = match track.duration_seconds {
+        Some(seconds) => f64::from(seconds),
+        None if plays => app.audio_status.length.round(),
+        None => 0.0,
+    };
+    let url = track.thumbnail.as_ref().map(|thumb| thumb.sized(120));
+    let mut of = Of {
+        video_id: track.video_id.clone(),
+        cover: url.clone(),
+        words,
+        length,
+    };
+    if let Some(kept) = same.as_ref().filter(|kept| kept.of == of) {
+        return Some(kept.clone());
+    }
+    let soft = url.as_ref().and_then(|url| app.soft_cover(url));
+    let palette = match soft {
+        Some(soft) => song::Palette::of(&soft),
+        None => {
+            // Its cover is still on its way.
+            of.cover = None;
+            if let Some(kept) = same.as_ref().filter(|kept| kept.of == of) {
+                return Some(kept.clone());
+            }
+            let waits = Id::new("stage-waits");
+            let since = ui.data_mut(|data| {
+                let (song, since) = data
+                    .get_temp::<(String, f64)>(waits)
+                    .filter(|(song, _)| *song == track.video_id)
+                    .unwrap_or_else(|| (track.video_id.clone(), now));
+                data.insert_temp(waits, (song, since));
+                since
+            });
+            let failed = url.as_ref().is_none_or(|url| app.picture_failed(url));
+            if !failed && now - since < WAIT {
+                theme::repaint_in(ui.ctx(), FRAME);
+                return None;
+            }
+            song::Palette::without(song::seed(&track.video_id))
+        }
+    };
+    let lines = match (lyrics, words) {
+        (Some(State::Ready(lyrics)), _) => Some(&lyrics.lines[..]),
+        (_, Some(false)) => Some(&[][..]),
+        _ => None,
+    };
+    let song = song::Song::new(&track.video_id, &track.title, palette, length, lines);
+    // It comes out of the dark when its colours are new, and its place comes
+    // up when it is.
+    let recoloured = same.as_ref().is_none_or(|kept| kept.of.cover != of.cover);
+    let moved = same
+        .as_ref()
+        .is_none_or(|kept| kept.song.place != song.place);
+    let kept = Kept {
+        since: match &same {
+            Some(kept) if !recoloured => kept.since,
+            _ => now,
+        },
+        placed: match &same {
+            None => f64::MIN,
+            Some(kept) if !moved => kept.placed,
+            Some(_) => now,
+        },
+        of,
+        song: Arc::new(song),
+        ground: None,
+        print: None,
+    };
+    ui.data_mut(|data| data.insert_temp(id, kept.clone()));
+    Some(kept)
+}
+
+/// Draws one, and gives the colour words have on it.
+fn of_the_song(app: &App, ui: &egui::Ui, area: Rect, style: Style, sounds: bool) -> Color32 {
+    let bass = beat(app, ui, sounds).bass;
+    let painter = ui.painter().with_clip_rect(area);
+    let dark = Color32::from_rgb(12, 12, 14);
+    let Some(mut kept) = kept(app, ui) else {
+        painter.rect_filled(area, 0.0, dark);
+        return Color32::WHITE;
+    };
+    let song = Arc::clone(&kept.song);
+    let sung = sung(app);
+    let marks = ink::marks(ui.ctx());
+    let scene = Scene {
+        painter: &painter,
+        area,
+        song: &song,
+        lines: sung.map_or(&[], |sung| sung.0),
+        now: sung.map(|sung| sung.1),
+        at: app.lyrics_clock().unwrap_or(0.0),
+        bass,
+        marks,
+    };
+    let now = ui.input(|i| i.time);
+    let come = coming(now, kept.since, 0.7);
+    let placed = coming(now, kept.placed, 0.9);
+    let track = app.playback.entry.as_ref().map(|entry| &entry.track);
+    let mut made = false;
+    let (ink, words) = match style {
+        Style::Poster => {
+            let (title, artists) = track.map_or(("", ""), |t| (&t.title, &t.artists));
+            poster::show(&scene, title, artists);
+            (poster::colours(&song).ink, area)
+        }
+        Style::Cover => {
+            if kept.print.as_ref().is_none_or(|print| print.0 != area)
+                && let Some(cover) = track
+                    .and_then(|track| track.thumbnail.as_ref())
+                    .and_then(|thumb| app.cover_pixels(&thumb.sized(150)))
+            {
+                let print = cover::Print::new(&song, area, &cover);
+                kept.print = Some((area, Arc::new(print)));
+                made = true;
+            }
+            let print = kept.print.as_ref().filter(|print| print.0 == area);
+            cover::show(&scene, print.map(|print| &*print.1));
+            (cover::ink(&song), verse::left_room(area))
+        }
+        _ => {
+            if kept.ground.as_ref().is_none_or(|ground| ground.0 != area) {
+                let ground = place::Ground::new(&song, area, marks);
+                kept.ground = Some((area, Arc::new(ground)));
+                made = true;
+            }
+            if let Some((_, ground)) = &kept.ground {
+                place::show(&scene, ground, placed);
+            }
+            (place::ink(&song), place::sky_room(area))
+        }
+    };
+    if made {
+        ui.data_mut(|data| data.insert_temp(Id::new("stage-song"), kept));
+    }
+    if let Some((lines, now, _)) = sung {
+        said(ui, area, &lines[now]);
+    }
+    no_words(app, ui, &painter, words, ink.rgb().gamma_multiply(0.7));
+    // A new song comes out of the dark.
+    if come < 1.0 {
+        painter.rect_filled(area, 0.0, dark.gamma_multiply(1.0 - come));
+    }
+    if come < 1.0 || placed < 1.0 {
+        theme::repaint_in(ui.ctx(), FRAME);
+    }
+    ink.rgb()
 }
 
 fn soft(strength: f32) -> Color32 {
@@ -540,7 +806,8 @@ impl Glow {
     }
 }
 
-fn light(app: &App, ui: &egui::Ui, area: Rect, cover: Option<&Colours>, sounds: bool) {
+/// The music's beat now, followed from frame to frame.
+fn beat(app: &App, ui: &egui::Ui, sounds: bool) -> Glow {
     let now = ui.input(|i| i.time);
     let id = Id::new("stage-glow");
     let glow = ui
@@ -552,6 +819,11 @@ fn light(app: &App, ui: &egui::Ui, area: Rect, cover: Option<&Colours>, sounds: 
         theme::repaint_in(ui.ctx(), FRAME);
     }
     ui.data_mut(|data| data.insert_temp(id, glow));
+    glow
+}
+
+fn light(app: &App, ui: &egui::Ui, area: Rect, cover: Option<&Colours>, sounds: bool) {
+    let glow = beat(app, ui, sounds);
     let white = [Color32::WHITE];
     let edge = cover.map_or(&white[..], |cover| &cover.edge);
     let reach = area.size().min_elem() * mix(0.07, 0.17, glow.bass);
@@ -632,7 +904,7 @@ fn ring(area: Rect, edge: &[Color32], reach: f32, strength: f32, turn: f32) -> M
 
 /// The song's name, the styles and the player's buttons, while the pointer
 /// moves or the song rests.
-fn controls(app: &App, ui: &mut egui::Ui, area: Rect, sounds: bool) {
+fn controls(app: &App, ui: &mut egui::Ui, area: Rect, sounds: bool, ink: Color32) {
     let id = Id::new("stage-pointer");
     let (now, moved) = ui.input(|i| {
         (
@@ -658,7 +930,7 @@ fn controls(app: &App, ui: &mut egui::Ui, area: Rect, sounds: bool) {
     let taken = |pressed: bool| pressed && !(unseen && ctx.input(|i| i.pointer.any_click()));
     // (Seen on any cover and any word.)
     let bar = Rect::from_min_max(pos2(inside.left(), inside.bottom() - 56.0), inside.max);
-    let bar = Rect::from_center_size(bar.center(), vec2(bar.width().min(760.0), 56.0));
+    let bar = Rect::from_center_size(bar.center(), vec2(bar.width().min(860.0), 56.0));
     ui.painter()
         .rect_filled(bar, 28.0, Color32::from_black_alpha(150));
     let mut row = ui.new_child(
@@ -688,32 +960,39 @@ fn controls(app: &App, ui: &mut egui::Ui, area: Rect, sounds: bool) {
     }
     row.add_space(10.0);
     for style in Style::ALL {
-        let chosen = style == app.settings.stage_style;
+        let chosen = style == app.settings.stage_kind;
         if taken(theme::chip(&mut row, style.name(), chosen, 36.0).clicked()) {
             app.act(Action::StageStyle(style));
         }
     }
-    row.add_space(10.0);
-    if taken(theme::chip(&mut row, "Edge light", app.settings.stage_light, 36.0).clicked()) {
-        app.act(Action::StageLight);
+    let style = app.settings.stage_kind;
+    if !style.of_the_song() {
+        row.add_space(10.0);
+        if taken(theme::chip(&mut row, "Edge light", app.settings.stage_light, 36.0).clicked()) {
+            app.act(Action::StageLight);
+        }
     }
     row.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
         if button(ui, Icon::Close, "Leave the stage") {
             app.act(Action::ToggleStage);
         }
     });
-    if let Some(entry) = &app.playback.entry {
+    // (A poster has them in its small print; beside the cover, they are
+    // over the words.)
+    let named = app.playback.entry.as_ref();
+    if let Some(entry) = named.filter(|_| style != Style::Poster) {
+        let ink = ink.gamma_multiply(0.85);
         let words = format!("{} \u{2022} {}", entry.track.title, entry.track.artists);
-        let galley = theme::fit(
-            &ui,
-            &words,
-            theme::medium(15.0),
-            soft(0.85),
-            inside.width(),
-            1,
-        );
-        let place = Align2::CENTER_TOP.anchor_size(inside.center_top(), galley.size());
-        ui.painter().galley(place.min, galley, soft(0.85));
+        let (from, side) = if style == Style::Cover {
+            let left = verse::left_room(area).x_range();
+            let room = Rect::from_x_y_ranges(left, inside.y_range());
+            (room, Align2::LEFT_TOP)
+        } else {
+            (inside, Align2::CENTER_TOP)
+        };
+        let galley = theme::fit(&ui, &words, theme::medium(15.0), ink, from.width(), 1);
+        let place = side.anchor_size(side.pos_in_rect(&from), galley.size());
+        ui.painter().galley(place.min, galley, ink);
     }
     if unseen {
         ctx.set_cursor_icon(egui::CursorIcon::None);

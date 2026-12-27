@@ -4,6 +4,38 @@ Newest first: what changed, at whose word, what was tested and where. No
 chat loads this file: search it when you need to know why something is as
 it is. Put a new entry at the top, in a few sentences.
 
+1.27.0 (28 December 2026), at the owner's word ("I want it to be super cool,
+and somewhat unique to the songs"); shown still pictures of three ways to do
+it, they chose "ALL 3 LOL":
+
+- **Places**: the lyrics stage as a place made of the song. Its words choose
+  among a city, a sea, mountains, dunes, a forest and clouds, and the weather;
+  its cover, the colours and the time of day; how fast the words come, the
+  skyline. Each word sung leaves something lit, and the sun or the moon
+  crosses once as the song plays. The stage opens on it.
+- **Posters**: each line as large as it goes, in a few of the cover's
+  colours, with letters and a figure that are the song's.
+- **Living cover**: the cover in dots, tiles, lines or rings, which the bass
+  runs through and which come apart behind the words.
+- Big words, Stars and Messages stay, with their edge light.
+- The demo out of the way stays behind on a Mac too: it took the keyboard as
+  it opened.
+
+The same song has the same stage each time. A song without words has a place
+too, which fills as it plays.
+
+Tested on the owner's Mac: formatting, Clippy, all tests (764, 17 of them
+new: the words readable on 55 made-up covers, nothing of a place reaching
+them, the same stage each time, no frames once the song rests), and pictures
+drawn by the app's own code without a window: every place at every time of
+day, photographs as covers, English and Japanese, 960 by 600 to 2560 by 1440.
+In the demo, a song playing: Places 9.3% of one core and 190 MB, Posters 9.1%
+and 185 MB, Living cover 10.2% and 183 MB, where 1.26's Big words took 8.5%
+and 179 MB; at rest none draws. A review by another who had not made it found six faults,
+all mended (the worst: a song in Korean filled the memory with its letters).
+Not tested: real songs and covers with the owner's account, the bass of a
+real song, how it feels in motion for a whole song, Windows.
+
 1.26.1 (28 December 2026), at the owner's word ("after clicking update on
 YTFast mac, it doesn't relaunch automatically"):
 
