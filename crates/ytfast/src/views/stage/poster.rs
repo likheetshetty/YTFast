@@ -205,35 +205,11 @@ fn words(scene: &Scene<'_>, colours: &Colours) {
     }
     let (w, h) = (area.width(), area.height());
     let joined = parts.iter().all(|part| unspaced(part.0));
-    let letters = letters(song);
-    // (The fine letters are small ones; the others stand best as capitals.)
-    let words: Vec<String> = parts
-        .iter()
-        .map(|part| match letters {
-            Poster::Fine => part.0.to_string(),
-            _ => part.0.to_uppercase(),
-        })
-        .collect();
-    let size = kept(painter, &line.text);
-    let font = if line
-        .text
-        .chars()
-        .any(|c| unspaced(c.encode_utf8(&mut [0; 4])))
-    {
-        super::verse::letters(song.japanese, size)
-    } else {
-        theme::poster(letters, size)
-    };
-    let wide = |text: &str| wide(painter, text, &font);
-    let space = if joined {
-        0.0
-    } else {
-        wide("n n") - wide("nn")
-    };
-    let widths: Vec<f32> = words.iter().map(|word| wide(word)).collect();
+    let words: Vec<String> = parts.iter().map(|part| cased(song, part.0)).collect();
+    let font = font(painter, song, line);
     let room = vec2(w * 0.88, h * 0.78);
     let gap = h * 0.026;
-    let rows = rows(&widths, space, size * 0.74, room, gap);
+    let rows = broken(painter, &words, joined, &font, room, gap, 5);
 
     // (On a dark paper a faint word is fainter still.)
     let coming_strength = if song.hour == Hour::Night { 0.36 } else { 0.28 };
@@ -285,6 +261,40 @@ fn words(scene: &Scene<'_>, colours: &Colours) {
     }
 }
 
+/// A word as the song's letters have it. (The fine ones are small ones; the
+/// others stand best as capitals.)
+pub fn cased(song: &Song, word: &str) -> String {
+    match letters(song) {
+        Poster::Fine => word.to_string(),
+        _ => word.to_uppercase(),
+    }
+}
+
+pub fn font(painter: &egui::Painter, song: &Song, line: &crate::lyrics::Line) -> FontId {
+    let size = kept(painter, &line.text);
+    if line.text.chars().any(|c| unspaced(c.encode_utf8(&mut [0; 4]))) {
+        super::verse::letters(song.japanese, size)
+    } else {
+        theme::poster(letters(song), size)
+    }
+}
+
+/// Where each row of a line ends, `most` rows at most ([`rows`]).
+pub fn broken(
+    painter: &egui::Painter,
+    words: &[String],
+    joined: bool,
+    font: &FontId,
+    room: Vec2,
+    gap: f32,
+    most: usize,
+) -> Vec<usize> {
+    let wide = |text: &str| wide(painter, text, font);
+    let space = if joined { 0.0 } else { wide("n n") - wide("nn") };
+    let widths: Vec<f32> = words.iter().map(|word| wide(word)).collect();
+    rows(&widths, space, font.size * 0.74, room, gap, most)
+}
+
 fn wide(painter: &egui::Painter, text: &str, font: &FontId) -> f32 {
     let galley = painter.layout_no_wrap(text.to_string(), font.clone(), Color32::WHITE);
     galley.size().x
@@ -293,17 +303,16 @@ fn wide(painter: &egui::Painter, text: &str, font: &FontId) -> f32 {
 /// Where each row of a line ends: the way to break it whose rows, each made
 /// as wide as the poster, cover the most of it and are most alike. `tall`
 /// is how high a row is before.
-fn rows(widths: &[f32], space: f32, tall: f32, room: Vec2, gap: f32) -> Vec<usize> {
-    const MOST: usize = 5;
+fn rows(widths: &[f32], space: f32, tall: f32, room: Vec2, gap: f32, most: usize) -> Vec<usize> {
     let count = widths.len();
     let wide = |from: usize, to: usize| {
         widths[from..to].iter().sum::<f32>() + space * (to - from).saturating_sub(1) as f32
     };
     // The most even rows for each number of them: the least sum of squares
     // up to each word, and where its last row starts.
-    let mut best = vec![vec![(f32::MAX, 0usize); count + 1]; MOST + 1];
+    let mut best = vec![vec![(f32::MAX, 0usize); count + 1]; most + 1];
     best[0][0].0 = 0.0;
-    for row in 1..=MOST.min(count) {
+    for row in 1..=most.min(count) {
         for to in row..=count {
             for from in row - 1..to {
                 let before = best[row - 1][from].0;
@@ -331,11 +340,11 @@ fn rows(widths: &[f32], space: f32, tall: f32, room: Vec2, gap: f32) -> Vec<usiz
             .collect();
         let whole = heights.iter().sum::<f32>() + gap * (heights.len() - 1) as f32;
         let fit = (room.y / whole).min(1.0);
-        let most = heights.iter().copied().fold(0.0, f32::max);
+        let highest = heights.iter().copied().fold(0.0, f32::max);
         let least = heights.iter().copied().fold(f32::MAX, f32::min);
-        fit * fit * whole.min(room.y) / room.y * (least / most).powf(0.35)
+        fit * fit * whole.min(room.y) / room.y * (least / highest).powf(0.35)
     };
-    let row = (1..=MOST.min(count)).max_by(|a, b| score(a).total_cmp(&score(b)));
+    let row = (1..=most.min(count)).max_by(|a, b| score(a).total_cmp(&score(b)));
     ends(row.unwrap_or(1))
 }
 
@@ -361,17 +370,17 @@ mod tests {
     fn a_line_breaks_where_it_covers_the_most() {
         let room = vec2(1500.0, 800.0);
         // One word is one row; a long line is some, all of its words in them.
-        assert_eq!(rows(&[300.0], 40.0, 200.0, room, 20.0), [1]);
-        let long = rows(&[300.0; 12], 40.0, 200.0, room, 20.0);
+        assert_eq!(rows(&[300.0], 40.0, 200.0, room, 20.0, 5), [1]);
+        let long = rows(&[300.0; 12], 40.0, 200.0, room, 20.0, 5);
         assert!((2..=5).contains(&long.len()), "{long:?}");
         assert_eq!(long.last(), Some(&12));
         assert!(long.windows(2).all(|pair| pair[0] < pair[1]));
         // Rows alike in length.
         assert_eq!(
-            rows(&[400.0, 380.0, 410.0, 390.0], 40.0, 300.0, room, 20.0),
+            rows(&[400.0, 380.0, 410.0, 390.0], 40.0, 300.0, room, 20.0, 5),
             [2, 4]
         );
-        let many = rows(&[60.0; 40], 20.0, 200.0, room, 20.0);
+        let many = rows(&[60.0; 40], 20.0, 200.0, room, 20.0, 5);
         assert_eq!(many.last(), Some(&40));
     }
 }

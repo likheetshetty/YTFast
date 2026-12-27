@@ -748,9 +748,9 @@ fn edge(soft: &egui::ColorImage) -> Vec<Color32> {
             hsv.s = if hsv.s < 0.12 {
                 hsv.s
             } else {
-                (hsv.s * 1.7).min(0.95)
+                (hsv.s * 1.2).min(0.80)
             };
-            hsv.v = hsv.v.max(0.92);
+            hsv.v = hsv.v.max(0.80);
             hsv.into()
         })
         .collect()
@@ -826,8 +826,9 @@ fn light(app: &App, ui: &egui::Ui, area: Rect, cover: Option<&Colours>, sounds: 
     let glow = beat(app, ui, sounds);
     let white = [Color32::WHITE];
     let edge = cover.map_or(&white[..], |cover| &cover.edge);
-    let reach = area.size().min_elem() * mix(0.07, 0.17, glow.bass);
-    let strength = 0.34 + 0.26 * glow.all + 0.38 * glow.bass;
+    // (Quiet: something at the edge of sight, no frame.)
+    let reach = area.size().min_elem() * mix(0.030, 0.062, glow.bass);
+    let strength = 0.13 + 0.09 * glow.all + 0.16 * glow.bass;
     ui.painter()
         .add(Shape::mesh(ring(area, edge, reach, strength, glow.turn)));
 }
