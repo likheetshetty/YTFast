@@ -11,6 +11,7 @@
 //! - [`read`]: reading YouTube's replies (the only place that does), and
 //!   the page model the app draws.
 //! - [`lyrics`]: lyrics, and LRCLIB for songs YouTube has none for.
+//! - [`hear`]: lyrics put in time by listening to the song.
 //! - [`musixmatch`]: lyrics timed word by word, people's translations, and
 //!   each song's genre ([`genre`] names its family).
 //! - [`translate`]: lyrics in another language and in Latin letters.
@@ -39,6 +40,7 @@ pub mod cookies;
 pub mod direct;
 pub mod eq;
 pub mod genre;
+pub mod hear;
 pub mod helpers;
 pub mod innertube;
 pub mod invite;

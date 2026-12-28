@@ -496,6 +496,54 @@ fn big_words_give_way_to_moving_words() {
     assert!(!old.stage_light);
 }
 
+/// Lyrics put in time by listening take the place of the ones showing, and
+/// the stage follows them at once; for a song whose lyrics are not there
+/// any more, they are let go.
+#[test]
+fn lyrics_heard_in_the_song_take_their_place() {
+    let mut w = Window::new(Theme::DynamicBackground);
+    on_stage(&mut w, false);
+    w.h.act(Action::StageStyle(Style::Messages));
+    let id = w.h.entry().1.to_string();
+    let Some(crate::lyrics::State::Ready(before)) = w.h.app.lyrics.get(&id).cloned() else {
+        panic!("the song has lyrics");
+    };
+    let mut heard = before.clone();
+    heard.heard = true;
+    for line in &mut heard.lines {
+        line.start = line.start.map(|at| at + 0.4);
+        for word in &mut line.words {
+            (word.start, word.end) = (word.start + 0.4, word.end + 0.4);
+        }
+    }
+    let word = before.lines.iter().flat_map(|line| &line.words).nth(12);
+    let word = word.expect("a word").start;
+    at(&mut w.h, word + 0.2);
+    let look = |w: &mut Window| {
+        for _ in 0..3 {
+            w.frame(Vec::new());
+        }
+        format!("{:?}", drawn(w))
+    };
+    let early = look(&mut w);
+    w.h.answer(Event::LyricsHeard(id.clone(), heard.clone()));
+    assert_ne!(look(&mut w), early, "it is not sung yet");
+    assert!(matches!(
+        w.h.app.lyrics.get(&id),
+        Some(crate::lyrics::State::Ready(now)) if *now == heard
+    ));
+    w.h.app.lyrics.remove(&id);
+    w.h.app
+        .lyrics
+        .insert(id.clone(), crate::lyrics::State::Missing);
+    w.h.answer(Event::LyricsHeard(id.clone(), heard));
+    assert!(matches!(
+        w.h.app.lyrics.get(&id),
+        Some(crate::lyrics::State::Missing)
+    ));
+    crate::theme::set(Theme::YouTubeMusic);
+}
+
 /// Without words, or with ones that have no times, a place still fills as
 /// the song plays, and says why no words follow.
 #[test]
@@ -511,6 +559,7 @@ fn a_song_without_words_has_a_place_too() {
                 }],
                 synced: false,
                 source: String::new(),
+                heard: false,
                 timed_words: false,
                 musixmatch: None,
             }),

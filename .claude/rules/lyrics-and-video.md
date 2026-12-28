@@ -1,6 +1,6 @@
 ---
 paths:
-  - "crates/ytfast-core/src/{lyrics,lrclib,musixmatch,translate,video}.rs"
+  - "crates/ytfast-core/src/{lyrics,lrclib,musixmatch,translate,hear,video}.rs"
   - "crates/ytfast/src/lyrics.rs"
   - "crates/ytfast/src/views/{lyric_lines,now_playing,video,glassy,stage}.rs"
   - "crates/ytfast/src/views/stage/**"
@@ -80,6 +80,17 @@ paths:
   strong words told, only where the words' times are the singer's own
   (`Lyrics::timed_words`). The plan is made once (`Chat::new`); a frame looks
   only at the messages on screen.
+- **Messages' emoji** (`stage/emoji.rs`, from 1.30.0; the owner: "maybe add
+  emojis or something in between randomly instead of the text? like say the
+  goat emoji instead of goat?"). In a bubble a word that names one of 110
+  things may be sent as its emoji: by the song's seed, one a message (a word
+  said twice alike both times), the rarer the more the song says it, and never
+  within two messages of another or of a note, a picture or a voice message
+  ("Don't overdo the emojis... there's decent gap, so it doesn't feel like
+  repeated").
+  In colour, from one picture (`assets/emoji.webp`, 240 KB, Noto Emoji); only
+  those a song uses go to the graphics card. Only words that mean the thing:
+  "call" is seldom a phone.
 - Ideas for both came of Stanza and JIZURA (both MIT, named in
   THIRD-PARTY-NOTICES.txt) and the owner's films. No code of theirs is here;
   should some come, credit it there.
@@ -115,6 +126,27 @@ paths:
   when it is full: a set for each style, or 272 pixels, took 330 MB and more
   once a few styles had been seen.
 
+- **Lyrics are put in time by listening to the song** (`ytfast_core::hear`,
+  from 1.30.0; the owner: "It's still sometimes a bit too quick or too slow",
+  "it needs to be perfect as ppl might sing along"). Every source's times are
+  tapped by people: of 40 well-known songs half the words stood over 0.2 s
+  from the singer, early as a rule, some songs' 0.4 s throughout (Lemon,
+  Sunflower). YTFast's clock was right; the times were not. So once a song has
+  downloaded and its lyrics are here (`backend::hear`, whichever comes second),
+  it is decoded and heard through once (0.35 s of one core for a whole song,
+  some 10 MB for that moment): a network of 67 KB (`ear.bin`) says of each
+  hundredth of a second whether a word or a line begins and about which sound
+  is sung, all of the times are moved together to where they fit best, then
+  each word is laid where its own letters are heard, near its time
+  (`Heard::fit`). The lyrics show at once with the times they came with, and
+  take the new ones when they come (`Event::LyricsHeard`): seconds after a
+  click, before the start for the next song. Nothing waits for it and nothing
+  is asked of anyone. Rules: the sound is held weakly meanwhile, or a skipped
+  song would go on downloading; one song at a time; only a song's own sound,
+  never its video's; `Lyrics::heard` says it was done, and the stage lays its
+  scenes out again by it. How it was made, and what it gains, is in
+  `tools/ear/README.md`: measure there before changing a number of `Fit`. A
+  Bluetooth device's own delay is what macOS and Windows say it is.
 - Lyrics: timed word by word when anyone has them so (Musixmatch's, else
   LRCLIB's), else by the line (YouTube Music's, else LRCLIB's), else YouTube
   Music's plain ones (`lyrics::choose`, given what `backend::find_lyrics`

@@ -4,6 +4,32 @@ Newest first: what changed, at whose word, what was tested and where. No
 chat loads this file: search it when you need to know why something is as
 it is. Put a new entry at the top, in a few sentences.
 
+1.30.0 (28 December 2026), at the owner's word ("Can we perfect the lyrics
+syncing? It's still sometimes a bit too quick or too slow", "it needs to be
+perfect as ppl might sing along"):
+
+- **Lyrics keep time with the singer.** YTFast listens to each song once it
+  has downloaded, and puts every word where it hears it sung. Measured first:
+  the clock was right, the times people had tapped were not (half of the words
+  over 0.2 s off, early as a rule). On 79 songs it had not learned from, given
+  such mistakes: words timed one by one went from 0.18 to 0.06 s off (83%
+  within 0.2 s, from 59%), those timed by the line from 0.28 to 0.10 s (68%,
+  from 43%); what was right stayed right. 0.35 s of work a song; the network is
+  67 KB. How: `tools/ear/README.md`.
+- **Messages sends emoji** in place of some words ("like say the goat emoji
+  instead of goat? Wouldn't that be fun?"): 110 of them, in colour, by the
+  song, one a message and seldom ("Don't overdo the emojis").
+
+LRCLIB, which the owner had seen elsewhere, was one of YTFast's three sources
+already. AMLL TTML DB (CC0, some 3,500 songs timed by hand) was used
+to measure, not in the app: too few songs. Speech models that align words
+(MMS, Qwen3 ForcedAligner) are hundreds of times larger, or not free to ship.
+
+Tested on the Mac: the tests, Clippy; the listening on those 79 songs and, all
+of it from the file on, on three as AAC; Messages in the demo, its window out of the way
+(6% of a core, nothing while paused, memory as before). The program is 0.6 MB
+larger. Not tested: with songs from YouTube, and on Windows.
+
 1.29.0 (28 December 2026), at the owner's word, with two films and two projects
 to learn from ("Our text animation is so flimsy", "I don't want so much
 movement but I want more personality like this", "U can mix/match and

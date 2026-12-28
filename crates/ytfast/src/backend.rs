@@ -674,6 +674,8 @@ pub enum Event {
         image: Option<egui::ColorImage>,
     },
     Lyrics(String, Option<crate::lyrics::Lyrics>),
+    /// A song's lyrics again, put in time by listening to it.
+    LyricsHeard(String, crate::lyrics::Lyrics),
     /// A song's lyrics translated ([`Request::Translate`]).
     Translated(String, Result<ytfast_core::translate::Translated, String>),
     Related(String, Result<Page, String>),
@@ -1040,9 +1042,52 @@ struct Shared {
     /// Google Translate's client, made the first time lyrics are
     /// translated (`translate::client`).
     translator: std::sync::OnceLock<reqwest::Client>,
+    /// The last few songs whose lyrics or sound came ([`hear`]).
+    hearing: std::sync::Mutex<VecDeque<Hearing>>,
+    /// Held while a song is listened to: one at a time.
+    ear: Mutex<()>,
 }
 
+/// A song's lyrics as they were found, and its sound, to put the one in
+/// time by the other ([`hear`]). The sound is held weakly: a song nobody
+/// plays any more stops downloading.
+struct Hearing {
+    video_id: String,
+    lyrics: Option<ytfast_core::lyrics::Lyrics>,
+    sound: std::sync::Weak<SongData>,
+}
+
+/// The most songs in [`Shared::hearing`]: the one playing, and those ready
+/// ahead.
+const HEARING: usize = READY_AHEAD + 1;
+
 impl Shared {
+    /// Notes what came of a song: its lyrics, or its sound ([`hear`]).
+    fn to_hear(&self, video_id: &str, note: impl FnOnce(&mut Hearing)) {
+        let mut hearing = self.hearing.lock().unwrap_or_else(|e| e.into_inner());
+        let mut song = match hearing.iter().position(|song| song.video_id == video_id) {
+            Some(at) => hearing.remove(at).expect("it is there"),
+            None => Hearing {
+                video_id: video_id.to_string(),
+                lyrics: None,
+                sound: std::sync::Weak::new(),
+            },
+        };
+        note(&mut song);
+        hearing.push_back(song);
+        while hearing.len() > HEARING {
+            hearing.pop_front();
+        }
+    }
+
+    /// The song's lyrics still to be put in time, and its sound, when both
+    /// are here.
+    fn heard_of(&self, video_id: &str) -> Option<(ytfast_core::lyrics::Lyrics, Arc<SongData>)> {
+        let hearing = self.hearing.lock().unwrap_or_else(|e| e.into_inner());
+        let song = hearing.iter().find(|song| song.video_id == video_id)?;
+        Some((song.lyrics.clone()?, song.sound.upgrade()?))
+    }
+
     fn new(
         events: mpsc::Sender<Event>,
         wake: Arc<dyn Fn() + Send + Sync>,
@@ -1078,6 +1123,8 @@ impl Shared {
             sign_ins: Arc::new(std::sync::atomic::AtomicU64::new(0)),
             musixmatch,
             translator: std::sync::OnceLock::new(),
+            hearing: std::sync::Mutex::default(),
+            ear: Mutex::new(()),
         }
     }
 
@@ -2447,6 +2494,9 @@ async fn prepare(shared: &Shared, entry: u64, video_id: String, play: bool) {
         })
         .await
         .clone();
+    // (Not held while the song is listened to: a song let go of stops
+    // downloading.)
+    drop(cell);
     let ready = |p: &ytfast_core::prepare::Prepared| Ready {
         data: Arc::clone(&p.data),
         gain: p.gain,
@@ -2462,11 +2512,18 @@ async fn prepare(shared: &Shared, entry: u64, video_id: String, play: bool) {
         match &result {
             // Kept here too: should the player not take it (another format),
             // it is played from here, fetched once.
-            Ok(prepared) => shared.send(Event::ReadyAhead {
-                entry,
-                video_id,
-                ready: ready(prepared),
-            }),
+            Ok(prepared) => {
+                shared.to_hear(&video_id, |song| {
+                    song.sound = Arc::downgrade(&prepared.data)
+                });
+                shared.send(Event::ReadyAhead {
+                    entry,
+                    video_id: video_id.clone(),
+                    ready: ready(prepared),
+                });
+                drop(result);
+                hear(shared, &video_id).await;
+            }
             // A song that could not be made ready ahead is tried again when
             // it is played, rather than failing from memory.
             Err(_) => {
@@ -2490,12 +2547,18 @@ async fn prepare(shared: &Shared, entry: u64, video_id: String, play: bool) {
     {
         log::warn!("preparing a song failed: {}", failure.message);
     }
+    if let Ok(prepared) = &result {
+        shared.to_hear(&video_id, |song| {
+            song.sound = Arc::downgrade(&prepared.data)
+        });
+    }
     let result = result.map(|p| ready(&p));
     shared.send(Event::Prepared {
         entry,
-        video_id,
+        video_id: video_id.clone(),
         result,
     });
+    hear(shared, &video_id).await;
 }
 
 async fn up_next(shared: &Shared, video_id: String, playlist_id: Option<String>, queue: u64) {
@@ -2975,6 +3038,7 @@ async fn lyrics(
     album: Option<String>,
     duration: Option<f64>,
 ) {
+    let mut as_found = None;
     let found = if shared.demo {
         tokio::time::sleep(std::time::Duration::from_millis(250)).await;
         Some(demo::lyrics(&video_id))
@@ -2995,11 +3059,56 @@ async fn lyrics(
                 settled: true,
             });
         }
+        as_found = lyrics.clone().filter(|lyrics| lyrics.synced);
         lyrics.map(crate::lyrics::Lyrics::from)
     } else {
         None
     };
-    shared.send(Event::Lyrics(video_id, found));
+    shared.send(Event::Lyrics(video_id.clone(), found));
+    if as_found.is_some() {
+        shared.to_hear(&video_id, |song| song.lyrics = as_found);
+        hear(shared, &video_id).await;
+    }
+}
+
+/// Puts a song's lyrics in time by listening to it
+/// ([`ytfast_core::hear`]), once both are here: asked when either comes.
+/// The lyrics show meanwhile with the times they came with.
+async fn hear(shared: &Shared, video_id: &str) {
+    let (mut lyrics, data) = loop {
+        let Some((lyrics, data)) = shared.heard_of(video_id) else {
+            return;
+        };
+        if data.failure().is_some() {
+            return;
+        }
+        if data.is_complete() {
+            break (lyrics, data);
+        }
+        drop(data);
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    };
+    let _one = shared.ear.lock().await;
+    // (Done meanwhile, when both came at once.)
+    if shared.heard_of(video_id).is_none() {
+        return;
+    }
+    let started = std::time::Instant::now();
+    let heard = tokio::task::spawn_blocking(move || {
+        let fits = ytfast_core::hear::listen(&data)?.fit(&mut lyrics);
+        fits.then_some(lyrics)
+    });
+    let heard = heard.await.ok().flatten();
+    shared.to_hear(video_id, |song| song.lyrics = None);
+    if let Some(lyrics) = heard {
+        log::info!(
+            "lyrics put in time by the song in {:.1?}",
+            started.elapsed()
+        );
+        let mut lyrics = crate::lyrics::Lyrics::from(lyrics);
+        lyrics.heard = true;
+        shared.send(Event::LyricsHeard(video_id.to_string(), lyrics));
+    }
 }
 
 /// The song whose lyrics are wanted.
@@ -3710,6 +3819,78 @@ mod tests {
         // Another problem is never put down to it.
         let other = failed("ERROR: Sign in to confirm you're not a bot");
         assert!(!sign_in_problem(&other, Browser::Chrome, Some(false)).contains("Full Disk"));
+    }
+
+    /// A song's lyrics are put in time once, by its sound, whichever came
+    /// first; and nothing holds on to a song that was let go of.
+    #[test]
+    fn lyrics_wait_for_the_songs_sound_and_never_hold_it() {
+        use std::time::Duration;
+        use ytfast_core::lyrics::{LyricLine, Lyrics};
+        let folder = tempfile::tempdir().unwrap();
+        let (shared, events) = shared(folder.path());
+        let tone = include_bytes!("../../ytfast-core/tests/fixtures/long_tone.m4a");
+        let line = |n: u64| LyricLine {
+            start_ms: Some(n * 1000),
+            text: "la la la la".into(),
+            ..LyricLine::default()
+        };
+        let lyrics = Lyrics {
+            lines: (0..4).map(line).collect(),
+            synced: true,
+            ..Lyrics::default()
+        };
+        let found =
+            |shared: &Shared| shared.to_hear("a", |song| song.lyrics = Some(lyrics.clone()));
+        let sounds = |shared: &Shared, data: &Arc<SongData>| {
+            shared.to_hear("a", |song| song.sound = Arc::downgrade(data));
+        };
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            // One without the other: nothing to do, and no waiting.
+            found(&shared);
+            hear(&shared, "a").await;
+            assert!(shared.heard_of("a").is_none());
+            // Its sound comes, still downloading: waited for, held weakly.
+            let arriving = SongData::new(Some(1 << 20));
+            sounds(&shared, &arriving);
+            assert!(shared.heard_of("a").is_some());
+            let waiting = tokio::spawn({
+                let shared = Arc::clone(&shared);
+                async move { hear(&shared, "a").await }
+            });
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            assert!(!waiting.is_finished());
+            assert_eq!(Arc::strong_count(&arriving), 1);
+            // Skipped: nobody waits any more, and its lyrics stay for the
+            // next time it plays.
+            drop(arriving);
+            tokio::time::timeout(Duration::from_secs(5), waiting)
+                .await
+                .expect("it stops waiting")
+                .unwrap();
+            // Played again, all of it here: listened to once.
+            let whole = SongData::complete(tone.to_vec());
+            sounds(&shared, &whole);
+            assert!(shared.heard_of("a").is_some());
+            tokio::join!(hear(&shared, "a"), hear(&shared, "a"));
+            assert!(shared.heard_of("a").is_none());
+            // Only the last few songs are kept.
+            found(&shared);
+            for n in 0..HEARING {
+                shared.to_hear(&format!("song{n}"), |_| {});
+            }
+            assert!(shared.heard_of("a").is_none());
+        });
+        let Ok(Event::LyricsHeard(id, now)) = events.try_recv() else {
+            panic!("the window has them in time");
+        };
+        assert!(id == "a" && now.heard && now.synced && now.lines.len() == 4);
+        assert!(events.try_recv().is_err(), "once");
     }
 
     /// Covers download the newest asked for first: after a fast scroll the

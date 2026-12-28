@@ -66,6 +66,9 @@ pub struct Lyrics {
     pub timed_words: bool,
     /// The song on Musixmatch, for people's translation of its lyrics.
     pub musixmatch: Option<ytfast_core::musixmatch::Song>,
+    /// Its times are where the song itself was heard to have them
+    /// (`ytfast_core::hear`), not those the source gave.
+    pub heard: bool,
 }
 
 impl Lyrics {
@@ -171,6 +174,7 @@ impl From<ytfast_core::lyrics::Lyrics> for Lyrics {
             source: found.source,
             timed_words: found.timed_words,
             musixmatch: found.musixmatch,
+            heard: false,
         }
     }
 }
@@ -216,6 +220,7 @@ mod tests {
             source: String::new(),
             timed_words: false,
             musixmatch: None,
+            heard: false,
         };
         assert_eq!(lyrics.current(0.0), None);
         assert_eq!(lyrics.current(0.9), Some(0));
@@ -301,6 +306,7 @@ mod tests {
             source: String::new(),
             timed_words: false,
             musixmatch: None,
+            heard: false,
         };
         let close = |a: Option<f64>, b: f64| a.is_some_and(|a| (a - b).abs() < 1e-9);
         // Before the first line: when it lights (0.2 s early).

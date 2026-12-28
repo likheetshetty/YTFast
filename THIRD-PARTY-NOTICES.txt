@@ -93,7 +93,10 @@ SOFTWARE.
 YTFast's text is drawn in Roboto (Regular, Medium and Bold, version 3.015,
 from Google Fonts), and in Inter, carried in the app through fastframe,
 where Roboto has no letter. Emoji are drawn in Noto Emoji (version 3.002,
-the one-colour font from Google Fonts, at its regular weight).
+the one-colour font from Google Fonts, at its regular weight). The colour
+emoji of the lyrics stage's Messages are pictures of the same project
+(Copyright 2013 Google LLC), made smaller and laid side by side, two of them
+lightened, under the Apache License 2.0 (its text is in section 5).
 
 The looks recreated from Better Lyrics' theme store (Apple Music Refine,
 Glassy Blur and Darky, by ankit008-mishra; the store is under the MIT
@@ -429,6 +432,12 @@ The lyrics stage's Moving words and Messages follow ideas of JIZURA
 (https://github.com/852wa/JIZURA), by hakoniwa, and of Stanza
 (https://github.com/Rayhanson-Git/stanza), by Harvey Rayhanson. Both are
 under the same licence too; none of their code or pictures is here.
+
+The small network that hears where words are sung (ear.bin) learned from
+JamendoLyrics (https://github.com/f90/jamendolyrics), Copyright (c) 2023
+Daniel Stoller, Simon Durand, Sebastian Ewert, under the same licence, and
+from its songs, by their artists on Jamendo under Creative Commons licences.
+None of the songs, lyrics or times is here.
 
 MIT License
 

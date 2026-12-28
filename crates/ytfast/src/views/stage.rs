@@ -14,6 +14,7 @@
 
 mod chat;
 mod cover;
+mod emoji;
 mod ink;
 mod page;
 mod place;
@@ -229,6 +230,9 @@ struct Of {
     cover: Option<String>,
     /// Whether it has words; `None` until that is known.
     words: Option<bool>,
+    /// Its words have their times from the song itself: they came with
+    /// others, and scenes are laid out by them.
+    heard: bool,
     length: f64,
     /// Its name and artists, and the screen's pixels in a point: letters are
     /// laid out by them.
@@ -265,6 +269,7 @@ fn kept(app: &App, ui: &egui::Ui) -> Option<Kept> {
         video_id: track.video_id.clone(),
         cover: url.clone(),
         words,
+        heard: matches!(lyrics, Some(State::Ready(lyrics)) if lyrics.heard),
         length,
         names: [track.title.clone(), track.artists.clone()],
         dots: ui.ctx().pixels_per_point(),

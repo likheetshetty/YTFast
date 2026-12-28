@@ -12,7 +12,7 @@ use super::ink::{Brush, Lab, chance, faint, light, smooth};
 use super::place::Ground;
 use super::song::{Land, Song, names_of, told};
 use super::titles::Part;
-use super::{Scene, parts, unspaced};
+use super::{Scene, emoji, parts, unspaced};
 use crate::lyrics::Line;
 use crate::motion::mix;
 use crate::theme::{self, Letters};
@@ -156,6 +156,8 @@ struct Word {
     /// The letter drawn out as long as it is held, and how often at most.
     held: Option<(usize, usize)>,
     letters: Letters,
+    /// The emoji it is sent as.
+    emoji: Option<usize>,
     key: u64,
 }
 
@@ -180,7 +182,13 @@ pub struct Chat {
     names: [String; 2],
     /// The letters' size.
     s: f32,
+    /// How often the song has had each emoji, and their pictures.
+    used: Vec<(usize, u32)>,
+    emoji: Option<emoji::Sheet>,
 }
+
+/// An emoji's size, in the letters'.
+const EMOJI: f32 = 1.24;
 
 /// A spring let go at 0: where it is on its way to 1.
 fn spring(t: f64, response: f32, damping: f32) -> f32 {
@@ -240,6 +248,8 @@ impl Chat {
             photo_size: vec2(s * 13.2, s * 6.6),
             names: [scene.title.to_string(), scene.artists.to_string()],
             s,
+            used: Vec::new(),
+            emoji: None,
         };
         chat.items.push(Item {
             kind: Kind::Shared,
@@ -315,26 +325,50 @@ impl Chat {
             } else {
                 Kind::Bubble
             };
+            // (Emoji keep the same distance as every other kind of message.)
+            let emoji = kind == Kind::Bubble && plain >= 2;
             plain = if kind == Kind::Bubble { plain + 1 } else { 0 };
             if kind == Kind::Picture {
                 let place = Rect::from_min_size(Pos2::ZERO, chat.photo_size);
                 chat.photo = Some(Ground::new(song, place, scene.marks));
             }
-            chat.items
-                .push(chat.item(painter, kind, mine, words, timed, key, (start, end)));
+            let item = chat.item(painter, kind, mine, words, timed, emoji, key, (start, end));
+            if item.words.iter().any(|word| word.emoji.is_some()) {
+                plain = 0;
+            }
+            chat.items.push(item);
             before = end;
         }
+        let used = chat.used.iter().map(|used| used.0).collect();
+        chat.emoji = emoji::Sheet::new(painter.ctx(), used);
         chat
+    }
+
+    /// Whether an emoji is sent for its word: now and then, and seldom the
+    /// same one over and over.
+    fn sends(&mut self, emoji: usize, key: u64) -> bool {
+        let known = self.used.iter().position(|used| used.0 == emoji);
+        let times = known.map_or(0, |at| self.used[at].1);
+        if chance(key) >= 0.60 / (1.0 + times as f32) {
+            return false;
+        }
+        match known {
+            Some(at) => self.used[at].1 += 1,
+            None => self.used.push((emoji, 1)),
+        }
+        true
     }
 
     #[allow(clippy::too_many_arguments)]
     fn item(
-        &self,
+        &mut self,
         p: &Painter,
         kind: Kind,
         mine: bool,
         words: &[Part<'_>],
         timed: bool,
+        // Whether a word may be an emoji.
+        emoji: bool,
         key: u64,
         (start, end): (f64, f64),
     ) -> Item {
@@ -359,6 +393,9 @@ impl Chat {
             _ => vec2(s * 0.85, s * 0.55),
         };
         let mut placed: Vec<Word> = Vec::with_capacity(words.len());
+        // The one emoji it has: said twice, a word is the same both times.
+        let mut sent: Option<usize> = None;
+        let mut asked: Vec<usize> = Vec::new();
         let (mut x, mut y, mut widest) = (0.0f32, 0.0f32, 0.0f32);
         for (n, (text, from, to)) in words.iter().enumerate() {
             let own = key.wrapping_add(n as u64 * 7 + 11);
@@ -375,7 +412,20 @@ impl Chat {
                     .then(|| held_letter(text))
                     .flatten()
                     .map(|at| (at, ((long / 0.17) as usize).clamp(2, 6)));
-            let mut wide = wide_of(p, &font, text);
+            let named = emoji::of(text).filter(|_| emoji);
+            if let Some(named) = named
+                && sent.is_none()
+                && !asked.contains(&named)
+            {
+                asked.push(named);
+                sent = self.sends(named, own + 3).then_some(named);
+            }
+            let emoji = named.filter(|_| named == sent);
+            let held = held.filter(|_| emoji.is_none());
+            let mut wide = match emoji {
+                Some(_) => size * EMOJI,
+                None => wide_of(p, &font, text),
+            };
             if let Some((at, often)) = held {
                 let letter = &text[at..at + text[at..].chars().next().map_or(0, char::len_utf8)];
                 wide += wide_of(p, &font, letter) * often as f32;
@@ -402,6 +452,7 @@ impl Chat {
                 strong,
                 held,
                 letters,
+                emoji,
                 key: own,
             });
             // (Room for one that swells, where nothing follows it.)
@@ -821,7 +872,7 @@ fn message(scene: &Scene<'_>, chat: &Chat, item: &Item, corner: Pos2, shown: f32
                 let push = near.map_or(0.0, |one| {
                     one.wide * (lift(one) * held_up(one, at)).max(0.0)
                 });
-                land(scene, item, word, push, s, &turn, shown);
+                land(scene, chat, item, word, push, &turn, shown);
                 before = Some(word);
             }
         }
@@ -852,11 +903,11 @@ fn lift(word: &Word) -> f32 {
 /// at rest. Some do what they say.
 fn land(
     scene: &Scene<'_>,
+    chat: &Chat,
     item: &Item,
     word: &Word,
     // How far the one before it, still large, moves it along.
     push: f32,
-    s: f32,
     turn: &Turn,
     shown: f32,
 ) {
@@ -866,6 +917,7 @@ fn land(
         at,
         ..
     } = *scene;
+    let s = chat.s;
     let voice = item.kind == Kind::Voice;
     let age = at - word.start + 0.05;
     let font = word_font(item.kind, word.letters, s);
@@ -901,7 +953,8 @@ fn land(
     };
     // (It keeps inside its message.)
     let spare = item.size.x - s * 0.42 - word.at.x;
-    put.at.x -= (galley.size().x * put.scale - spare).max(0.0);
+    let wide = word.emoji.map_or(galley.size().x, |_| word.wide);
+    put.at.x -= (wide * put.scale - spare).max(0.0);
     let hot = song
         .palette
         .accent
@@ -940,6 +993,22 @@ fn land(
             put.scale *= 1.0 + 0.17 * beat(0.34) + 0.11 * beat(0.52);
         }
         _ => {}
+    }
+    if let Some((emoji, sheet)) = word.emoji.zip(chat.emoji.as_ref()) {
+        // It rocks as it lands, and a dancer goes on.
+        let way = if chance(word.key + 4) < 0.5 {
+            1.0
+        } else {
+            -1.0
+        };
+        let mut angle = put.angle + way * 0.42 * (-4.6 * t).exp() * (13.0 * t).cos();
+        if act == Some(Act::Dance) {
+            angle += 0.20 * (t * 9.4).sin() * sung;
+        }
+        let middle = vec2(word.wide / 2.0, -0.35 * s) * put.scale;
+        let side = s * EMOJI * put.scale * turn.scale;
+        let place = turn.spot(put.at + middle);
+        return sheet.paint(p, emoji, place, side, angle + turn.angle, put.shown);
     }
     let letters = matches!(
         act,
@@ -1728,6 +1797,97 @@ mod tests {
                 // And at any moment it draws, a jump back too.
                 for at in [0.0, 3.2, 16.4, 9.9, 24.0, 27.0, 40.0, -1.0, 1e6] {
                     show(&Scene { at, ..scene }, &chat);
+                }
+            }
+        });
+        output.textures_delta.clear();
+    }
+
+    /// Some words are sent as emoji: by the song, always the same; one a
+    /// message, a word said twice alike; never the same emoji over and over;
+    /// and with two plain messages at least between them and anything else
+    /// that is not plain.
+    #[test]
+    fn now_and_then_a_word_is_an_emoji() {
+        let texts = [
+            "Got diamonds in my eyes and a crown",
+            "Fire, fire, fire in the sky",
+            "Tell me what you want from me",
+        ];
+        let line = |n: usize| {
+            let text = texts[n % 3];
+            let start = 2.0 + 3.0 * n as f64;
+            let mut from = 0;
+            let words = text
+                .split_inclusive(' ')
+                .map(|word| {
+                    let at = from;
+                    from += word.len();
+                    let begins = start + 0.03 * at as f64;
+                    Sung {
+                        start: begins,
+                        end: begins + 0.1,
+                        from: at,
+                        to: at + word.trim_end().len(),
+                    }
+                })
+                .collect();
+            Line {
+                start: Some(start),
+                text: text.to_string(),
+                words,
+            }
+        };
+        let lines: Vec<Line> = (0..60).map(line).collect();
+        let ctx = egui::Context::default();
+        let _fonts = theme::install(&ctx);
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let sent = |id: &str| -> Vec<Vec<Option<usize>>> {
+                let palette = super::super::song::Palette::without(4);
+                let song = Song::new(id, "Name", palette, 200.0, Some(&lines));
+                let scene = Scene {
+                    painter: ui.painter(),
+                    area: Rect::from_min_size(Pos2::ZERO, vec2(1280.0, 720.0)),
+                    song: &song,
+                    title: "Name",
+                    artists: "Artist",
+                    cover: None,
+                    lines: &lines,
+                    now: None,
+                    at: 60.0,
+                    bass: 0.0,
+                    marks: super::super::ink::marks(ui.ctx()),
+                };
+                let chat = Chat::new(&scene, &lines, true);
+                show(&scene, &chat);
+                assert!(chat.items.iter().all(|item| {
+                    item.kind == Kind::Bubble || item.words.iter().all(|w| w.emoji.is_none())
+                }));
+                let words = |item: &Item| item.words.iter().map(|word| word.emoji).collect();
+                chat.items.iter().map(words).collect()
+            };
+            let one = sent("one");
+            assert!(one == sent("one") && one != sent("another"));
+            let count = |emoji: &str| {
+                let emoji = super::emoji::of(emoji);
+                let has = |item: &&Vec<Option<usize>>| item.contains(&emoji);
+                one.iter().filter(has).count()
+            };
+            for word in ["diamonds", "eyes", "crown", "fire"] {
+                // (Each is sung in twenty lines.)
+                assert!(count(word) <= 5, "{word}: {}", count(word));
+            }
+            let with: Vec<usize> = (0..one.len())
+                .filter(|n| one[*n].iter().any(Option::is_some))
+                .collect();
+            assert!((4..=12).contains(&with.len()), "{} of 60", with.len());
+            assert!(with.windows(2).all(|pair| pair[1] - pair[0] > 2));
+            for item in &one {
+                let sent: Vec<usize> = item.iter().flatten().copied().collect();
+                assert!(sent.windows(2).all(|pair| pair[0] == pair[1]));
+                // All three fires, or none.
+                if sent.first() == super::emoji::of("fire").as_ref() {
+                    assert_eq!(sent.len(), 3);
                 }
             }
         });

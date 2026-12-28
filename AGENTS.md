@@ -365,6 +365,8 @@ crates/ytfast-core/   the engine (no user interface)
                       music
   src/lyrics.rs       lyrics and LRC text; words' times estimated from
                       a line's
+  src/hear.rs         lyrics put in time by listening to the song: a small
+                      network (ear.bin, made with tools/ear/)
   src/lrclib.rs       LRCLIB: choosing among its records the timing most
                       agree on, and its word times
   src/musixmatch.rs   Musixmatch: lyrics timed word by word, people's
@@ -469,6 +471,8 @@ tools/look/           measuring YouTube Music in a browser (measure.js),
                       Better Lyrics' rics themes turned into CSS for it
                       (rics_lite.js), and driving the demo on Windows by
                       button names (demo.ps1)
+tools/ear/            how the network that hears the words was made and
+                      measured (README)
 tools/update/         the updater rehearsed on one computer, without
                       GitHub (rehearse.ps1)
 .github/workflows/    what GitHub runs: the checks and builds of each
@@ -485,12 +489,13 @@ Paolino), as `audio.rs` does.
 
 ## Current state
 
-- The newest release is 1.29.0 (28 December 2026), for Windows and the Mac.
+- The newest release is 1.30.0 (28 December 2026), for Windows and the Mac.
   What each version changed, and what was tested, is in
   [docs/history.md](docs/history.md), newest first.
-- Not yet tested: 1.19.0 to 1.29.0 with the owner's account (real covers, the
-  lyrics stage with real songs, a real music video, songs in the place of
-  videos, playlists shared with other people) and on the Mac; a daily check
+- Not yet tested: 1.19.0 to 1.30.0 with the owner's account (real covers, the
+  lyrics stage and lyrics put in time by listening with real songs, a real
+  music video, songs in the place of videos, playlists shared with other
+  people) and on the Mac; a daily check
   that GitHub starts by itself and that is red, with its e-mail; a release
   without a CI run of its tag.
 - Known and not mended (from the review of 13 November 2026; look in the

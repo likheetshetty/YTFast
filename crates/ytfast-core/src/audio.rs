@@ -826,6 +826,22 @@ pub fn decoded_length(bytes: &[u8]) -> Result<Duration, AudioError> {
     Ok(Duration::from_secs_f64(samples / channels / rate))
 }
 
+/// Decodes all of a song, giving `each` its samples a second, its channels
+/// and its next samples, for as long as it answers `true`.
+pub(crate) fn decode(
+    data: &Arc<SongData>,
+    mut each: impl FnMut(u32, u16, &[f32]) -> bool,
+) -> Result<(), AudioError> {
+    let mut source = SongSource::open(data, Duration::ZERO)?;
+    while source.refill() {
+        let samples = source.samples.as_ref().map_or(&[][..], |b| b.samples());
+        if !each(source.rate, source.channels, samples) {
+            break;
+        }
+    }
+    Ok(())
+}
+
 /// A mixer made for the device's current format, waiting for the player.
 type MixerSlot = Arc<Mutex<Option<(rodio::mixer::Mixer, u32)>>>;
 

@@ -3085,6 +3085,14 @@ impl App {
                     };
                     self.lyrics.insert(video_id, state);
                 }
+                Event::LyricsHeard(video_id, lyrics) => {
+                    // (The same lines: a translation still fits them.)
+                    if let Some(state @ crate::lyrics::State::Ready(_)) =
+                        self.lyrics.get_mut(&video_id)
+                    {
+                        *state = crate::lyrics::State::Ready(lyrics);
+                    }
+                }
                 Event::Translated(video_id, result) => {
                     let state = match result {
                         Ok(translated) => crate::lyrics::Translation::Ready(translated),

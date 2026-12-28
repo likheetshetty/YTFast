@@ -41,3 +41,7 @@ ffmpeg -f lavfi -i "sine=frequency=440:duration=4:sample_rate=44100" -ac 2 \
   -c:a aac -b:a 32k -movflags +dash+global_sidx -frag_duration 1000000 \
   -map_metadata -1 -fflags +bitexact -flags:a +bitexact -f mp4 tone_dash.m4a
 ```
+
+`long_tone.m4a` is another, of 330 Hz and 12 seconds (`-b:a 16k`, `-movflags
++frag_keyframe+empty_moov+default_base_moof`): long enough to be listened to
+as a song is (`hear.rs`).
