@@ -486,6 +486,41 @@ fn letters_are_let_go_of_with_their_style_and_song() {
     assert_ne!(side(&mut w), next, "and as the stage is left");
 }
 
+/// Behind another window YTFast goes on without drawing, and eframe hands
+/// each such frame's input on to the next, with the answer in it: however long
+/// that lasts, the letters' picture is as wide as it was. (Until 1.30.1 it
+/// lost 16 each time, and coming back after a minute ended YTFast.)
+#[test]
+fn a_covered_window_keeps_its_letters_width() {
+    let mut w = Window::new(Theme::DynamicBackground);
+    let ctx = w.h.ctx.clone();
+    let frame = |w: &mut Window, said: Option<usize>| {
+        let mut input = egui::RawInput {
+            max_texture_side: said,
+            ..Default::default()
+        };
+        eframe::App::raw_input_hook(&mut w.h.app, &ctx, &mut input);
+        input.max_texture_side
+    };
+    let plain = frame(&mut w, Some(16_384));
+    for style in [Style::Titles, Style::Stars] {
+        on_stage(&mut w, false);
+        w.h.act(Action::StageStyle(style));
+        let before = frame(&mut w, None);
+        let mut covered = before;
+        for _ in 0..1000 {
+            covered = frame(&mut w, covered);
+        }
+        assert_eq!(covered, before, "{style:?}");
+        assert_eq!(frame(&mut w, None), before, "{style:?}, seen again");
+        w.h.act(Action::ToggleStage);
+    }
+    // And a new window, on whatever it is drawn, says its own.
+    w.h.app.window_gone();
+    assert!(frame(&mut w, Some(2048)).unwrap() <= 2048);
+    assert!(plain.unwrap() > 2048);
+}
+
 /// Big words are gone: whoever had them chosen has Moving words, and all
 /// their other settings.
 #[test]

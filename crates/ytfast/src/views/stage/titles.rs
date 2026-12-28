@@ -137,8 +137,6 @@ enum Dress {
     Key,
     /// Each letter on a block.
     Blocks,
-    /// Cut across, its two parts apart.
-    Sliced,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -179,7 +177,7 @@ const ENTERS: [Enter; 10] = [
     Enter::Stretch,
     Enter::Fold,
 ];
-const DRESSES: [Dress; 8] = [
+const DRESSES: [Dress; 7] = [
     Dress::Plain,
     Dress::Shade,
     Dress::Halves,
@@ -187,7 +185,6 @@ const DRESSES: [Dress; 8] = [
     Dress::Ghosts,
     Dress::Key,
     Dress::Blocks,
-    Dress::Sliced,
 ];
 const DRAWS: [Draw; 8] = [
     Draw::Nothing,
@@ -443,8 +440,7 @@ impl Sheet {
     }
 
     /// One letter: about its own middle first, then with its word.
-    /// `colours`: over and under `cut` (from its top, 0 to 1 of the ink), the
-    /// lower part moved by `slip`.
+    /// `colours`: over and under `cut` (from its top, 0 to 1 of the ink).
     #[allow(clippy::too_many_arguments)]
     fn letter(
         &mut self,
@@ -456,7 +452,6 @@ impl Sheet {
         away: Vec2,
         colours: [Color32; 2],
         cut: f32,
-        slip: f32,
     ) {
         let shown = whole.shown * own.shown;
         if shown <= 0.004 {
@@ -466,19 +461,19 @@ impl Sheet {
         let own_middle = glyph.place.center();
         let (s1, c1) = own.turn.sin_cos();
         let (s2, c2) = (set.turn + whole.turn).sin_cos();
-        let to = |at: Pos2, slip: f32| {
+        let to = |at: Pos2| {
             let q = (at - own_middle) * own.scale;
             let q = vec2(q.x * c1 - q.y * s1, q.x * s1 + q.y * c1);
-            let q = (q + (own_middle - middle) + own.by) * whole.scale + whole.by + vec2(slip, 0.0);
+            let q = (q + (own_middle - middle) + own.by) * whole.scale + whole.by;
             let q = q * set.size;
             set.at + vec2(q.x * c2 - q.y * s2, q.x * s2 + q.y * c2) + away
         };
         let line = (word.ink.top() + word.ink.height() * cut)
             .clamp(glyph.place.top(), glyph.place.bottom());
         let across = |y: f32| egui::remap(y, glyph.place.y_range(), glyph.from.y..=glyph.to.y);
-        for (top, foot, color, slip) in [
-            (glyph.place.top(), line, colours[0], -slip),
-            (line, glyph.place.bottom(), colours[1], slip),
+        for (top, foot, color) in [
+            (glyph.place.top(), line, colours[0]),
+            (line, glyph.place.bottom(), colours[1]),
         ] {
             if foot - top < 1e-4 {
                 continue;
@@ -491,7 +486,7 @@ impl Sheet {
             ] {
                 for y in [top, foot] {
                     self.mesh.vertices.push(Vertex {
-                        pos: to(pos2(x, y), slip),
+                        pos: to(pos2(x, y)),
                         uv: pos2(u, across(y)),
                         color,
                     });
@@ -1317,17 +1312,7 @@ fn poster(
         } else {
             ground.lerp_to_gamma(ink, 0.16)
         };
-        sheet.letter(
-            &one,
-            glyph,
-            set,
-            come,
-            THERE,
-            Vec2::ZERO,
-            [color; 2],
-            1.0,
-            0.0,
-        );
+        sheet.letter(&one, glyph, set, come, THERE, Vec2::ZERO, [color; 2], 1.0);
         sheet.paint(p);
     }
     let write = |p: &Painter, main: Color32, flip: bool| {
@@ -1373,7 +1358,6 @@ fn poster(
                                 away,
                                 [main; 2],
                                 1.0,
-                                0.0,
                             );
                         }
                     }
@@ -1459,7 +1443,6 @@ fn poster(
             let mut put = |away: Vec2,
                            colours: [Color32; 2],
                            cut: f32,
-                           slip: f32,
                            strong: f32,
                            blocks: Option<Color32>| {
                 for (g, glyph) in word.glyphs.iter().enumerate() {
@@ -1519,17 +1502,16 @@ fn poster(
                             away,
                             [block; 2],
                             1.0,
-                            0.0,
                         );
                         let _ = g;
                     } else {
-                        sheet.letter(&one, glyph, set, whole, letter, away, colours, cut, slip);
+                        sheet.letter(&one, glyph, set, whole, letter, away, colours, cut);
                     }
                 }
             };
             let em = set.size;
             match it.dress {
-                Dress::Plain | Dress::Key => put(Vec2::ZERO, [own; 2], 1.0, 0.0, 1.0, None),
+                Dress::Plain | Dress::Key => put(Vec2::ZERO, [own; 2], 1.0, 1.0, None),
                 Dress::Shade => {
                     let shade = if own == pop { other } else { pop };
                     for k in (1..=6).rev() {
@@ -1537,14 +1519,13 @@ fn poster(
                             vec2(1.0, 1.0) * em * 0.014 * k as f32,
                             [shade; 2],
                             1.0,
-                            0.0,
                             1.0,
                             None,
                         );
                     }
-                    put(Vec2::ZERO, [own; 2], 1.0, 0.0, 1.0, None);
+                    put(Vec2::ZERO, [own; 2], 1.0, 1.0, None);
                 }
-                Dress::Halves => put(Vec2::ZERO, [own, pop], 0.58, 0.0, 1.0, None),
+                Dress::Halves => put(Vec2::ZERO, [own, pop], 0.58, 1.0, None),
                 Dress::Outline => {
                     let fill = if flip { other } else { ground };
                     for k in 0..12 {
@@ -1552,35 +1533,29 @@ fn poster(
                             Vec2::angled(k as f32 / 12.0 * std::f32::consts::TAU) * em * 0.020,
                             [own; 2],
                             1.0,
-                            0.0,
                             1.0,
                             None,
                         );
                     }
                     let inside = if hero { own } else { fill };
-                    put(Vec2::ZERO, [inside; 2], 1.0, 0.0, 1.0, None);
+                    put(Vec2::ZERO, [inside; 2], 1.0, 1.0, None);
                 }
                 Dress::Ghosts => {
                     let off = em * (0.030 + 0.012 * bass);
-                    put(vec2(-off, off * 0.4), [pop; 2], 1.0, 0.0, 0.80, None);
-                    put(vec2(off, -off * 0.4), [other; 2], 1.0, 0.0, 0.80, None);
-                    put(Vec2::ZERO, [own; 2], 1.0, 0.0, 1.0, None);
+                    put(vec2(-off, off * 0.4), [pop; 2], 1.0, 0.80, None);
+                    put(vec2(off, -off * 0.4), [other; 2], 1.0, 0.80, None);
+                    put(Vec2::ZERO, [own; 2], 1.0, 1.0, None);
                 }
                 Dress::Blocks => {
                     put(
                         Vec2::ZERO,
                         [other; 2],
                         1.0,
-                        0.0,
                         1.0,
                         Some(if hero { pop } else { other }),
                     );
                     let on = if hero { ground } else { on_other };
-                    put(Vec2::ZERO, [on; 2], 1.0, 0.0, 1.0, None);
-                }
-                Dress::Sliced => {
-                    let slip = 0.035 + 0.05 * (-6.0 * t).exp();
-                    put(Vec2::ZERO, [own; 2], 0.52, slip, 1.0, None);
+                    put(Vec2::ZERO, [on; 2], 1.0, 1.0, None);
                 }
             }
         }

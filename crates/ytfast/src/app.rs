@@ -1297,7 +1297,8 @@ pub struct App {
     /// (`None` off the stage), and how much narrower their picture is.
     letters_for: Option<(crate::views::stage::Style, Option<u64>)>,
     letters_side: usize,
-    /// The widest picture there may be, said once, as the window opens.
+    /// The widest picture there may be, said once, as the window opens
+    /// (`None` until then, and with no window).
     widest: Option<usize>,
     /// When "g" was pressed (egui's clock): the next key goes to a page
     /// (h Home, e Explore, l Library, "," Settings), as YouTube Music's.
@@ -6904,6 +6905,7 @@ impl App {
         }
         self.video_drawn.set(false);
         self.script_fonts.detach();
+        self.widest = None;
         self.fullscreen = false;
         self.fullscreen_wanted = None;
         *self.dialog.get_mut() = None;
@@ -7493,9 +7495,13 @@ impl eframe::App for App {
             self.letters_for = now;
             self.letters_side ^= 16;
         }
-        // (eframe says it with the first frame only.)
-        if let Some(side) = raw_input.max_texture_side {
-            self.widest = Some(side.min(MAX_TEXTURE_SIDE));
+        // eframe says it with a window's first frame only. What stands there
+        // later is this one's own answer: behind another window eframe hands
+        // each frame's input on to the next.
+        if self.widest.is_none() {
+            self.widest = raw_input
+                .max_texture_side
+                .map(|side| side.min(MAX_TEXTURE_SIDE));
         }
         raw_input.max_texture_side = self.widest.map(|side| side - self.letters_side);
         if std::mem::take(&mut self.drop_slash) {

@@ -4,6 +4,22 @@ Newest first: what changed, at whose word, what was tested and where. No
 chat loads this file: search it when you need to know why something is as
 it is. Put a new entry at the top, in a few sentences.
 
+1.30.1 (28 December 2026), the owner's report ("if I alt+tab in between and try
+going back it crashed. Check if it's one time or a bug?"): a bug, of 1.29.0.
+
+- **Coming back to YTFast no longer ends it.** Behind another window for about
+  a minute, on the lyrics stage or after it, the width of egui's picture of
+  letters lost 16 with each frame that is not drawn, until egui refused it
+  ("Tiny texture atlas" in the log) as the window came back.
+  `raw_input_hook` had read its own last answer as the graphics card's limit.
+- **Moving words no longer slices its letters across**, one of its eight ways
+  of dressing them ("Why are these cut in half"): it looked like a fault.
+
+Tested on the Mac: the tests (one follows a covered window for 1,000 frames),
+Clippy, and the program itself in the demo, minimised and brought back: with
+the old lines it ended after 30 seconds, mended it went on after 45. Not
+tested: on Windows, where a minimised window takes the same way in the code.
+
 1.30.0 (28 December 2026), at the owner's word ("Can we perfect the lyrics
 syncing? It's still sometimes a bit too quick or too slow", "it needs to be
 perfect as ppl might sing along"):

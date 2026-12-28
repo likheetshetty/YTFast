@@ -62,14 +62,16 @@ paths:
 - **Moving words are small posters made of parts** (`titles.rs`, from 1.29.0;
   the owner on jizura.net: "this is kinda what I wanted but in a small pack as
   speed and size and low ram usage is all we stand for"). A phrase chooses how
-  its words lie (`Lay`, 12), come (`Enter`, 10), are dressed (`Dress`, 8), what
+  its words lie (`Lay`, 12), come (`Enter`, 10), are dressed (`Dress`, 7), what
   is drawn about them (`Draw`, 8), its ground (4 from the cover) and how that
   takes the last one's place (`wipe`, 5), all by what it says, so a chorus
   comes back as itself. Add a part, never a scene of its own: the parts
   multiply. All its letters are one mesh (`Sheet`), as quads of the font's
   picture: lay out every word before asking that picture's size (`words`), or
   letters are wrong as it grows. A new `Lay` must keep every word in the window
-  (`every_word_lies_in_the_window`).
+  (`every_word_lies_in_the_window`). No letter is
+  cut or broken on purpose: one dress sliced them across until 1.30.1, and the
+  owner took it for a fault ("Why are these cut in half").
 - **Messages is a chat of many kinds of message** (`chat.rs`, from 1.29.0; the
   owner, with a film: "I don't want so much movement but I want more
   personality like this"). Bubbles, a picture of the song's place (`place.rs`,
@@ -126,6 +128,13 @@ paths:
   when it is full: a set for each style, or 272 pixels, took 330 MB and more
   once a few styles had been seen.
 
+- **The stage's letters are let go of by their picture's width**
+  (`App::raw_input_hook`, `letters_side`): 16 narrower and back with each
+  style and song, so egui begins its picture anew. The width it starts from
+  is taken once a window (`App::widest`), never from a later frame's input:
+  behind another window eframe draws nothing and hands each frame's input on
+  to the next, this hook's answer in it. Read again there, it lost 16 each
+  time, and coming back after a minute ended YTFast (1.29.0 and 1.30.0).
 - **Lyrics are put in time by listening to the song** (`ytfast_core::hear`,
   from 1.30.0; the owner: "It's still sometimes a bit too quick or too slow",
   "it needs to be perfect as ppl might sing along"). Every source's times are
