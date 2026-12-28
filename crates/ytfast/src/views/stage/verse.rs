@@ -7,9 +7,10 @@ use egui::epaint::TextShape;
 use egui::text::LayoutJob;
 use egui::{Align, Color32, Galley, Painter, Rect, TextFormat, pos2, vec2};
 
+use super::ink::faint;
 use super::{Scene, coming, has_words, left, parts, unspaced};
 use crate::lyrics::Line;
-use crate::theme;
+use crate::theme::{self, Letters};
 
 pub struct Look {
     /// The letters' size where the line has room for it.
@@ -17,10 +18,22 @@ pub struct Look {
     pub ink: Color32,
     /// A word's colour while it is sung.
     pub now: Color32,
-    /// How much of the ink a word to come has.
-    pub coming: f32,
+    /// A word's to come ([`waiting`]).
+    pub waits: Color32,
     /// Else from the left.
     pub centred: bool,
+}
+
+/// The colour of a word still to come: `strength` of the ink, seen through.
+/// Letters that join lie over each other there, and seen through each join
+/// would be a darker spot: theirs is the same shade, solid, of the ink and
+/// the `ground` it is on.
+pub fn waiting(letters: Letters, ink: Color32, ground: Color32, strength: f32) -> Color32 {
+    if letters.joined() {
+        ground.lerp_to_gamma(ink, strength)
+    } else {
+        faint(ink, strength)
+    }
 }
 
 /// The largest letters kept, in the screen's pixels: larger ones are these
@@ -145,11 +158,7 @@ pub fn lay(scene: &Scene<'_>, line: &Line, room: Rect, look: &Look) -> (Arc<Gall
             let sung = coming(at + 0.05, word.start, 0.2);
             let over = coming(at, word.end, 0.4);
             let color = look.now.lerp_to_gamma(look.ink, over);
-            let color = look
-                .ink
-                .gamma_multiply(look.coming)
-                .lerp_to_gamma(color, sung);
-            add(text, color);
+            add(text, look.waits.lerp_to_gamma(color, sung));
             from = to;
         }
         job
@@ -218,4 +227,32 @@ pub fn left_room(area: Rect) -> Rect {
         area.min + size * vec2(0.06, 0.12),
         area.min + size * vec2(0.54, 0.88),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// In letters that join, a word to come is solid, or it is darker where
+    /// each letter lies over the next; and it looks as it does in the others,
+    /// where what is behind it is seen through it.
+    #[test]
+    fn letters_that_join_wait_in_a_solid_colour() {
+        let (ink, ground) = (
+            Color32::from_rgb(70, 20, 15),
+            Color32::from_rgb(235, 175, 160),
+        );
+        for (letters, _) in Letters::FONTS {
+            let waits = waiting(letters, ink, ground, 0.26);
+            assert_eq!(waits.is_opaque(), letters.joined(), "{letters:?}");
+            let seen = ground.blend(waits);
+            let once = ground.blend(faint(ink, 0.26));
+            for (a, b) in seen.to_array().into_iter().zip(once.to_array()) {
+                assert!(a.abs_diff(b) <= 2, "{letters:?}: {seen:?}, {once:?}");
+            }
+            // Where two lie over each other.
+            assert_eq!(seen.blend(waits) == seen, letters.joined(), "{letters:?}");
+        }
+        assert!(Letters::Script.joined());
+    }
 }

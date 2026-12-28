@@ -195,6 +195,14 @@ fn playback(app: &App, ui: &mut egui::Ui) {
         switch(
             app,
             ui,
+            "Keep my queue",
+            KEEP_QUEUE_ABOUT,
+            app.settings.keep_queue,
+            Setting::KeepQueue,
+        );
+        switch(
+            app,
+            ui,
             "Skip songs you dislike",
             "Disliking the song playing moves on to the next, as YouTube Music does.",
             app.settings.skip_disliked,
@@ -1213,6 +1221,8 @@ const LOOK_NAME: f32 = 14.0;
 const LOG_WORDS: &str = "Problems are noted in ytfast.log, free of passwords.";
 /// What playing songs instead of videos does.
 const SONGS_FIRST_ABOUT: &str = "Plays the song itself where a list or a mix has its video.";
+/// What keeping the songs put in the queue by hand does.
+const KEEP_QUEUE_ABOUT: &str = "Songs you added yourself stay, and play after the one you pick.";
 /// What Radar learns from, beside its Forget button.
 const RADAR_ABOUT: &str = "Radar learns from what you play on all your devices.";
 /// What the Discord status does.
@@ -1601,7 +1611,8 @@ mod tests {
             .iter()
             .chain(&KEEP_RUNNING_ABOUT)
             .chain(&OPEN_AT_LOGIN_ABOUT)
-            .chain([&EQUALIZER_ABOUT, &DISCORD_ABOUT, &SONGS_FIRST_ABOUT])
+            .chain([&EQUALIZER_ABOUT, &DISCORD_ABOUT])
+            .chain([&SONGS_FIRST_ABOUT, &KEEP_QUEUE_ABOUT])
             .map(|text| (*text, 13.0, 570.0));
         // Words beside a button: 14; the crossfade's, beside its slider.
         let beside = [

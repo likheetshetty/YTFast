@@ -11,7 +11,7 @@ use egui::{Align2, CornerRadius, Frame, Margin, Rect, Sense, UiBuilder, Vec2, po
 
 use ytfast_core::read::{Item, SuggestedWords, Target, Track, TrackKind};
 
-use crate::app::{Action, App, Auth};
+use crate::app::{Action, App, Auth, QueueMode};
 use crate::backend::Route;
 use crate::theme::{self, Icon, PALETTE, Round};
 use crate::views::{sidebar, widgets, window_frame};
@@ -683,9 +683,10 @@ const TYPING_PAUSE: f64 = 0.25;
 /// that removes it from the history),
 /// then the songs, artists and albums it suggests, 56 high (picture 32 at
 /// 12 in, round for an artist; 16 after it the title 14/500 and 3 under
-/// it what it is, 14 white@0.70). The arrow keys move through them all
-/// (marked white@0.10 with a blue edge); Enter or a click searches for
-/// words, or plays the song or opens the page.
+/// it what it is, 14 white@0.70), each with its menu, as its row on a page
+/// has: a ⋮ under the pointer, or a right-click. The arrow keys move
+/// through them all (marked white@0.10 with a blue edge); Enter or a click
+/// searches for words, or plays the song or opens the page.
 fn suggestions(
     app: &App,
     ui: &mut egui::Ui,
@@ -731,7 +732,10 @@ fn suggestions(
     // words change.
     let closed: Option<String> = ui.data(|d| d.get_temp(id.with("closed")));
     // (Enter takes the focus from the box in the same frame it is read.)
-    let show = (field.has_focus() || field.lost_focus() || over_popup)
+    // (A row's menu is a layer of its own, which has the pointer and the
+    // keyboard while it is open.)
+    let in_menu: bool = ui.data(|d| d.get_temp(id.with("menu"))).unwrap_or_default();
+    let show = (field.has_focus() || field.lost_focus() || over_popup || in_menu)
         && *for_text == typed
         && closed.as_deref() != Some(typed.as_str())
         && !(found.words.is_empty() && found.items.is_empty());
@@ -739,6 +743,7 @@ fn suggestions(
         ui.data_mut(|d| {
             d.remove::<Rect>(id.with("rect"));
             d.remove::<usize>(id.with("marked"));
+            d.remove::<bool>(id.with("menu"));
         });
         return None;
     }
@@ -766,6 +771,9 @@ fn suggestions(
     let mut picked: Option<&Item> = None;
     // A past search to remove from the history: its words and token.
     let mut forget: Option<(String, String)> = None;
+    // A row's menu is open; and what was chosen in one.
+    let mut menu = false;
+    let before = app.actions.borrow().len();
     if let Some(m) = marked
         && field.lost_focus()
         && ui.input(|i| i.key_pressed(egui::Key::Enter))
@@ -941,7 +949,10 @@ fn suggestions(
                     response.widget_info(|| {
                         egui::WidgetInfo::labeled(egui::WidgetType::Button, true, title)
                     });
-                    fill(ui, row, response.hovered(), marked == Some(index));
+                    let menu_id = response.id.with("menu-popup");
+                    let open = widgets::menu_open(ui, menu_id, &response);
+                    let lit = open || ui.rect_contains_pointer(row);
+                    fill(ui, row, lit, marked == Some(index));
                     let picture = Rect::from_min_size(
                         pos2(row.left() + 12.0, row.center().y - 16.0),
                         Vec2::splat(32.0),
@@ -958,7 +969,8 @@ fn suggestions(
                         );
                     }
                     let left = picture.right() + 16.0;
-                    let width = (row.right() - 12.0 - left).max(0.0);
+                    let end = if lit { 44.0 } else { 12.0 };
+                    let width = (row.right() - end - left).max(0.0);
                     let size = theme::text_size(ui);
                     let line_height = size * 1.2;
                     let top = row.center().y - (line_height * 2.0 + 3.0) / 2.0;
@@ -987,6 +999,37 @@ fn suggestions(
                     if response.clicked() {
                         picked = Some(*item);
                     }
+                    let entries = |ui: &mut egui::Ui| match item {
+                        Item::Track(track) => {
+                            widgets::song_menu(app, ui, track, widgets::Place::Page);
+                        }
+                        Item::Card(card) => widgets::card_menu(app, ui, card),
+                    };
+                    theme::context_menu(&response).show(entries);
+                    if lit {
+                        // As a past search's bin: 36 across, 4 from the
+                        // right. It takes the click, not the row.
+                        let spot = Rect::from_min_size(
+                            pos2(row.right() - 40.0, row.center().y - 18.0),
+                            Vec2::splat(36.0),
+                        );
+                        let more = ui.interact(spot, response.id.with("more"), Sense::click());
+                        more.widget_info(|| {
+                            egui::WidgetInfo::labeled(
+                                egui::WidgetType::Button,
+                                true,
+                                "More actions",
+                            )
+                        });
+                        theme::pointing(ui, &more);
+                        if more.hovered() {
+                            ui.painter()
+                                .circle_filled(spot.center(), 18.0, PALETTE.surface_hover);
+                        }
+                        theme::paint_icon(ui, Icon::MoreVertical, spot, 24.0, PALETTE.button);
+                        theme::menu_popup(&more).id(menu_id).show(entries);
+                    }
+                    menu |= widgets::menu_open(ui, menu_id, &response);
                 }
             });
         });
@@ -998,6 +1041,23 @@ fn suggestions(
         app.act(Action::ForgetSearch { words, token });
         // The box keeps the keyboard, and the list stays open.
         field.request_focus();
+    }
+    // Songs can be lined up one after another: the list stays, and the box
+    // has the keyboard again. Whatever else a menu does closes it.
+    let chose = app.actions.borrow()[before..].last().map(|action| {
+        matches!(
+            action,
+            Action::PlayNext(_)
+                | Action::AddToQueue(_)
+                | Action::QueuePlaylist(_, QueueMode::Next | QueueMode::End)
+        )
+    });
+    match chose {
+        Some(true) => field.request_focus(),
+        Some(false) if in_menu => {
+            ui.data_mut(|d| d.insert_temp(id.with("closed"), typed.clone()));
+        }
+        _ => {}
     }
     let done = picked.is_some();
     if let Some(item) = picked {
@@ -1021,6 +1081,7 @@ fn suggestions(
     }
     ui.data_mut(|d| {
         d.insert_temp(id.with("rect"), area.response.rect);
+        d.insert_temp(id.with("menu"), menu);
         match marked {
             Some(m) => {
                 d.insert_temp(id.with("marked"), m);

@@ -489,10 +489,10 @@ Paolino), as `audio.rs` does.
 
 ## Current state
 
-- The newest release is 1.30.1 (28 December 2026), for Windows and the Mac.
+- The newest release is 1.31.0 (28 December 2026), for Windows and the Mac.
   What each version changed, and what was tested, is in
   [docs/history.md](docs/history.md), newest first.
-- Not yet tested: 1.19.0 to 1.30.1 with the owner's account (real covers, the
+- Not yet tested: 1.19.0 to 1.31.0 with the owner's account (real covers, the
   lyrics stage and lyrics put in time by listening with real songs, a real
   music video, songs in the place of videos, playlists shared with other
   people) and on the Mac; a daily check

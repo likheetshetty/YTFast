@@ -65,7 +65,7 @@ pub struct Entry {
     pub track: Track,
     /// Put in the queue by hand (Play next, Add to queue), not with a
     /// playlist or radio.
-    lined_up: bool,
+    pub lined_up: bool,
 }
 
 #[derive(Debug, Default)]
@@ -177,8 +177,13 @@ impl Queue {
             if self.holds(&track) {
                 continue;
             }
-            // After the song that comes next, when there is one.
-            let first = self.current.map_or(0, |i| (i + 2).min(self.entries.len()));
+            // After the song that comes next, when there is one, and the
+            // songs put in by hand with it.
+            let first = self.current.map_or(0, |i| {
+                let coming = &self.entries[i + 1..];
+                let by_hand = coming.iter().take_while(|e| e.lined_up).count();
+                (i + 1 + by_hand.max(1)).min(self.entries.len())
+            });
             let at = rand::rng().random_range(first..=self.entries.len());
             let entry = self.entry(track);
             self.entries.insert(at, entry);
@@ -221,6 +226,56 @@ impl Queue {
             .skip(from)
             .filter(|e| e.lined_up)
             .count()
+    }
+
+    /// The coming entries put in the queue by hand, to go on in another one
+    /// ([`Queue::keep`]).
+    pub fn coming_lined_up(&self) -> Vec<Entry> {
+        let from = self.current.map_or(0, |i| i + 1);
+        let coming = self.entries.iter().skip(from);
+        coming.filter(|e| e.lined_up).cloned().collect()
+    }
+
+    /// Marks the entries at these places as put in by hand (a queue taken up
+    /// again).
+    pub fn set_lined_up(&mut self, places: &[usize]) {
+        for place in places {
+            if let Some(entry) = self.entries.get_mut(*place) {
+                entry.lined_up = true;
+            }
+        }
+    }
+
+    /// Puts entries of the queue before this one right after the song that
+    /// plays, in their order, but the one that is that song: it plays now.
+    pub fn keep(&mut self, entries: Vec<Entry>) {
+        let Some(at) = self.current else {
+            return;
+        };
+        let playing = self.entries[at].track.clone();
+        let kept = entries.into_iter().filter(|e| !e.track.same_song(&playing));
+        let kept: Vec<Entry> = kept.collect();
+        // (With shuffle on they are first in the queue's own order too.)
+        if let Some(order) = &mut self.unshuffled {
+            order.splice(0..0, kept.iter().map(|e| e.id));
+        }
+        self.entries.splice(at + 1..at + 1, kept);
+    }
+
+    /// The queue's last song that was not put in by hand, which more like
+    /// it follow; the last of all when every one was.
+    pub fn last_own(&self) -> Option<&Entry> {
+        let own = self.entries.iter().rposition(|e| !e.lined_up);
+        own.map_or(self.entries.last(), |i| self.entries.get(i))
+    }
+
+    /// How many entries come after the current one up to
+    /// [`Queue::last_own`], those put in by hand not counted.
+    pub fn own_remaining(&self) -> usize {
+        if self.entries.iter().all(|e| e.lined_up) {
+            return self.remaining();
+        }
+        self.remaining() - self.lined_up()
     }
 
     /// Moves to the next entry. `None` (and nothing moves) at the end.

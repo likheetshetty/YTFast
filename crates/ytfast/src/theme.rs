@@ -978,6 +978,11 @@ pub enum Letters {
 }
 
 impl Letters {
+    /// Each letter lies over the next one's start, to join it.
+    pub fn joined(self) -> bool {
+        self == Self::Script
+    }
+
     /// Each but the plain ones, with its font.
     pub const FONTS: [(Self, &[u8]); 16] = [
         (

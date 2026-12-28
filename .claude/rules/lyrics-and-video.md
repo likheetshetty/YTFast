@@ -58,7 +58,9 @@ paths:
   plain ones throughout: no line in two hands. A new font needs every accent
   (`the_stages_letters_can_write_their_songs`), a place in `song::letters`, its
   size beside the others (`Letters::size`, `row`) and its notice in
-  THIRD-PARTY-NOTICES.txt. The rest of the app keeps its fonts.
+  THIRD-PARTY-NOTICES.txt. A font whose letters lie over each other to join
+  (`Letters::joined`: Pacifico) is never drawn see-through while a word waits
+  (`verse::waiting`): each join would be a darker spot. The rest of the app keeps its fonts.
 - **Moving words are small posters made of parts** (`titles.rs`, from 1.29.0;
   the owner on jizura.net: "this is kinda what I wanted but in a small pack as
   speed and size and low ram usage is all we stand for"). A phrase chooses how

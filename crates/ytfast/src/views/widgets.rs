@@ -1265,7 +1265,7 @@ pub(super) fn on_disc(
 /// the one a right-click opens. What shows only under the pointer (the ⋮
 /// itself) must stay drawn meanwhile: egui drops a menu whose button is not
 /// drawn.
-fn menu_open(ui: &egui::Ui, id: egui::Id, response: &egui::Response) -> bool {
+pub fn menu_open(ui: &egui::Ui, id: egui::Id, response: &egui::Response) -> bool {
     egui::Popup::is_id_open(ui.ctx(), id)
         || egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(response))
 }

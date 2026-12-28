@@ -8,7 +8,7 @@ use super::Scene;
 use super::ink::{Brush, Lab, Mark, chance, faint, smooth};
 use super::place::shades;
 use super::song::{Hour, Song};
-use super::verse::{Look, left_room, verse};
+use super::verse::{Look, left_room, verse, waiting};
 use crate::motion::mix;
 
 pub fn paper(song: &Song) -> Lab {
@@ -274,7 +274,7 @@ pub fn show(scene: &Scene<'_>, print: Option<&Print>) {
             .accent
             .tone(if pale { 0.52 } else { 0.86 }, 0.10, 0.17)
             .rgb(),
-        coming: 0.36,
+        waits: waiting(song.letters, ink, paper, 0.36),
         centred: false,
     };
     verse(scene, left_room(area), &look, |shape, size| {

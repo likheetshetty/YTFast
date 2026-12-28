@@ -304,8 +304,9 @@ moves Private to Unlisted, where YouTube Music refuses); Up next shows the Autop
 switch for radios too; F puts the player page in full screen (YouTube
 Music's own full screen is the video's); Up next's rows show the open
 hand; a liked song shows its filled thumb in Up next too; a song's menu
-has Play next first and Start mix third; a click that would replace two
-or more songs lined up by hand asks first; the menu on the left has
+has Play next first and Start mix third; songs lined up by hand stay when
+something else is played (Settings, "Keep my queue"; off, a click that would
+replace two or more asks first); the menu on the left has
 YTFast's own Radar under Library (G then R), with its station's Play
 button, whose cards' menus offer "Not interested"; its playlists open
 their menu on a right-click; the account's menu has only History,

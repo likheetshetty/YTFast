@@ -6,10 +6,10 @@ use egui::epaint::TextShape;
 use egui::text::LayoutJob;
 use egui::{Color32, FontId, Rect, Shape, Stroke, TextFormat, Vec2, pos2, vec2};
 
-use super::ink::{Lab, chance, faint};
+use super::ink::{Lab, chance};
 use super::song::{Hour, Song};
 use super::titles::named;
-use super::verse::{kept, small_print};
+use super::verse::{kept, small_print, waiting};
 use super::{Scene, coming, left, parts, unspaced};
 use crate::lyrics::Line;
 use crate::motion::mix;
@@ -213,7 +213,9 @@ fn words(scene: &Scene<'_>, colours: &Colours) {
     let rows = broken(painter, &words, joined, &font, room, gap, 5);
 
     // (On a dark paper a faint word is fainter still.)
-    let coming_strength = if song.hour == Hour::Night { 0.36 } else { 0.28 };
+    let strength = if song.hour == Hour::Night { 0.36 } else { 0.28 };
+    let (ink, paper) = (colours.ink.rgb(), colours.paper.rgb());
+    let waits = waiting(song.letters, ink, paper, strength);
     // Each row from edge to edge, as large as that makes it.
     let mut from = 0;
     let mut set = Vec::new();
@@ -223,8 +225,8 @@ fn words(scene: &Scene<'_>, colours: &Colours) {
             let (_, start, end) = parts[n];
             let sung = coming(at + 0.05, start, 0.16);
             let over = coming(at, end, 0.35);
-            let color = colours.now.rgb().lerp_to_gamma(colours.ink.rgb(), over);
-            let color = faint(colours.ink.rgb(), coming_strength).lerp_to_gamma(color, sung);
+            let color = colours.now.rgb().lerp_to_gamma(ink, over);
+            let color = waits.lerp_to_gamma(color, sung);
             let last = n + 1 == row || joined;
             let word = if last {
                 words[n].clone()

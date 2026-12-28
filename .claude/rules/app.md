@@ -14,10 +14,17 @@ paths:
   a queue the user has replaced.
 - Songs the user puts in the queue (Play next, Add to queue, the ticked
   songs' bar, an album's Play next, Up next's Play next) are marked as
-  lined up. While two or more of them are still to play, anything that
-  would put a new queue in their place asks first ("Replace your
-  queue?", `asks_first` in `app.rs`; Cancel or Esc keeps them). A new
-  way to start playing belongs in `asks_first` too.
+  lined up (`Entry::lined_up`, kept for the next run too). They stay when
+  something else is played (Settings, "Keep my queue", on by default from
+  1.31.0; the owner: "what does spotify do for queue?"): the song chosen
+  plays, then they do, then the rest of what was chosen
+  (`Queue::coming_lined_up` and `Queue::keep`, in `App::play_tracks`, which
+  every new queue passes through). So the queue's last song may be one put
+  in by hand: ask for more like `Queue::last_own`, and count what is left by
+  `Queue::own_remaining`. With the setting off, while two or more of them
+  are still to play, anything that would put a new queue in their place
+  asks first ("Replace your queue?", `asks_first` in `app.rs`; Cancel or Esc
+  keeps them): a new way to start playing belongs in `asks_first` too.
 - **The queue holds songs, their videos are their pairs** (Settings,
   "Songs instead of music videos", `Settings::songs_first`, on by
   default). Where YouTube pairs a music video with its song, the entry is

@@ -106,6 +106,10 @@ pub struct Settings {
     /// Songs play as songs where YouTube names their music video, and what
     /// has no song stays out of the lists YouTube fills.
     pub songs_first: bool,
+    /// Songs put in the queue by hand stay when something else is played,
+    /// and play after it, as Spotify's do; off, that asks first
+    /// ([`asks_first`]) and replaces them.
+    pub keep_queue: bool,
     /// The menus' entries: their order, and those left out (`menus`).
     pub menus: crate::menus::Menus,
     /// Other people's playlists the account joined (their IDs), which Save
@@ -190,6 +194,7 @@ impl Default for Settings {
             equalizer: ytfast_core::eq::Equalizer::default(),
             discord: false,
             songs_first: true,
+            keep_queue: true,
             menus: crate::menus::Menus::default(),
             joined: Vec::new(),
             linked: false,
@@ -307,6 +312,8 @@ pub struct LeftOff {
     pub tracks: Vec<Track>,
     /// Which of `tracks` played.
     pub current: usize,
+    /// Those of `tracks` put in the queue by hand.
+    pub lined_up: Vec<usize>,
     /// Where in it, in seconds of the song (a video's moment is saved as
     /// its song's).
     pub at: f64,
@@ -471,6 +478,7 @@ pub enum Setting {
     Equalizer,
     Discord,
     SongsFirst,
+    KeepQueue,
 }
 
 /// A small window asking one thing.
@@ -2593,6 +2601,9 @@ impl App {
         Some(LeftOff {
             tracks: entries[from..to].iter().map(kept).collect(),
             current: current - from,
+            lined_up: (0..to - from)
+                .filter(|i| entries[from + i].lined_up)
+                .collect(),
             at: at.max(0.0),
             title: self.queue.title.clone(),
             source: self.queue.source.clone(),
@@ -2637,6 +2648,7 @@ impl App {
             return;
         };
         self.queue.title = left.title;
+        self.queue.set_lined_up(&left.lined_up);
         // Radar's station goes on where it was.
         if !queued.is_empty() {
             let now = radar::now();
@@ -3794,7 +3806,7 @@ impl App {
         // Get the next song ready while this one plays.
         self.prepare_next();
         // With the queue on repeat, it plays again instead.
-        if self.queue.remaining() <= 1 && self.settings.repeat != Repeat::All {
+        if self.queue.own_remaining() <= 1 && self.settings.repeat != Repeat::All {
             self.ask_for_more();
         }
     }
@@ -4231,12 +4243,18 @@ impl App {
         self.radio_waits = None;
         let tracks = self.as_songs(tracks);
         let title = self.list_title(source.as_deref());
+        let kept = if self.settings.keep_queue {
+            self.queue.coming_lined_up()
+        } else {
+            Vec::new()
+        };
         if let Some(entry) = self.queue.replace(tracks, start, source).cloned() {
             self.queue.title = title;
             // Shuffle stays on from one queue to the next.
             if self.settings.shuffle {
                 self.queue.shuffle_on();
             }
+            self.queue.keep(kept);
             self.playback.asked_more_for = None;
             // Chosen anywhere but the queue: a song again, not its video.
             self.video_mode = false;
@@ -4901,7 +4919,7 @@ impl App {
         if !self.settings.autoplay && self.queue.source.is_none() {
             return;
         }
-        let Some(last) = self.queue.entries().last() else {
+        let Some(last) = self.queue.last_own() else {
             return;
         };
         let video_id = last.track.video_id.clone();
@@ -4923,19 +4941,16 @@ impl App {
         });
     }
 
-    /// Asks for songs like the last one in the queue: its radio. A music
+    /// Asks for songs like the queue's own last one: its radio. A music
     /// video's radio is all videos, so with songs first on it is asked from
     /// the video's song; while that is not known, the radio waits for it
     /// ([`App::song_of`]). `after_list`: see [`RadioWait`].
     fn ask_for_radio(&mut self, after_list: bool) {
-        let last = self.queue.entries().len().checked_sub(1);
-        match self.radio_seed(last) {
+        let last = self.queue.last_own();
+        let place = last.and_then(|last| self.queue.entries().iter().position(|e| e.id == last.id));
+        match self.radio_seed(place) {
             Seed::From(video_id) => {
-                self.playback.asked_more_for = self
-                    .queue
-                    .entries()
-                    .last()
-                    .map(|last| last.track.video_id.clone());
+                self.playback.asked_more_for = last.map(|last| last.track.video_id.clone());
                 self.backend.send(Request::UpNext {
                     video_id,
                     playlist_id: None,
@@ -5723,10 +5738,11 @@ impl App {
     }
 
     /// Applies an action from a view. One that would remove songs the user
-    /// lined up asks first ([`Dialog::ReplaceQueue`]).
+    /// lined up (they are not kept: [`Settings::keep_queue`]) asks first
+    /// ([`Dialog::ReplaceQueue`]).
     fn apply_or_ask(&mut self, action: Action) {
         let lined_up = self.queue.lined_up();
-        if asks_first(&action, lined_up) {
+        if !self.settings.keep_queue && asks_first(&action, lined_up) {
             self.apply(Action::OpenDialog(Dialog::ReplaceQueue {
                 lined_up,
                 then: Box::new(action),
@@ -6201,6 +6217,7 @@ impl App {
                         self.audio.send(Command::Equalizer(s.equalizer));
                     }
                     Setting::Discord => s.discord = !s.discord,
+                    Setting::KeepQueue => s.keep_queue = !s.keep_queue,
                     Setting::SongsFirst => {
                         s.songs_first = !s.songs_first;
                         self.backend.send(Request::SongsFirst(s.songs_first));
@@ -7762,6 +7779,7 @@ mod tests {
 
     mod linked;
     mod opening;
+    mod queue;
     mod sharing;
     mod stage;
     mod station;
@@ -11003,7 +11021,7 @@ mod tests {
             playlist_id: "RDAT0a".into(),
             result: Ok(vec![song("z"), song("e")]),
         });
-        assert_eq!(ids(&h), ["z"]);
+        assert_eq!(ids(&h), ["z", "x"], "only what was lined up by hand");
     }
 
     #[test]
@@ -11829,6 +11847,7 @@ mod tests {
             h.app.left_off = Some(LeftOff {
                 tracks: vec![music_video("v"), own_song("b")],
                 current: 0,
+                lined_up: Vec::new(),
                 at: 100.0,
                 title: None,
                 source: Some("PL1".into()),
@@ -14068,13 +14087,15 @@ mod tests {
     }
 
     /// A song's menu offers Play next first, and Start mix after Add to
-    /// queue. With two or more songs lined up by hand, a click that would
-    /// put a new queue in their place asks first: Cancel (or Esc) keeps
+    /// queue. With "Keep my queue" off and two or more songs lined up by
+    /// hand, a click that would put a new queue in their place asks first:
+    /// Cancel (or Esc) keeps
     /// them, Play anyway plays. With one, or in Up next, a click plays at
     /// once.
     #[test]
     fn a_click_that_would_replace_lined_up_songs_asks_first() {
         let mut w = Window::new(crate::theme::Theme::YouTubeMusic);
+        w.h.app.settings.keep_queue = false;
         let route = Route::browse("VLPLx".into(), None);
         w.h.act(Action::Navigate(route.clone()));
         let load =

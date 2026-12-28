@@ -10,6 +10,7 @@ use egui::{Color32, FontId, Painter, Rect, Shape, Stroke, TextFormat, pos2, vec2
 use super::ink::{chance, faint, smooth};
 use super::poster::{self, Colours};
 use super::song::Song;
+use super::verse::waiting;
 use super::{Scene, coming, parts, unspaced};
 use crate::lyrics::Line;
 
@@ -358,15 +359,17 @@ pub fn show(scene: &Scene<'_>, page: &Page) {
             1.0
         };
         let own = tones[(chance(song.seed.wrapping_add(i as u64 + 900)) * 2.99) as usize];
-        let (ink, now) = if block.filled {
-            let fill = faint(tones[i % 2].rgb(), come);
-            painter.add(Shape::convex_polygon(corners.to_vec(), fill, Stroke::NONE));
-            (colours.paper.rgb(), colours.paper.rgb())
+        let (ink, now, ground) = if block.filled {
+            let fill = tones[i % 2].rgb();
+            let shown = faint(fill, come);
+            painter.add(Shape::convex_polygon(corners.to_vec(), shown, Stroke::NONE));
+            (colours.paper.rgb(), colours.paper.rgb(), fill)
         } else if i == n {
-            (colours.ink.rgb(), colours.now.rgb())
+            (colours.ink.rgb(), colours.now.rgb(), colours.paper.rgb())
         } else {
-            (own.rgb(), own.rgb())
+            (own.rgb(), own.rgb(), colours.paper.rgb())
         };
+        let waits = waiting(song.letters, ink, ground, 0.26);
         let turn = std::f64::consts::FRAC_PI_2 * f64::from(block.turns) + view.turn;
         for row in &block.rows {
             let words: Vec<String> = block.words[row.words.clone()]
@@ -377,7 +380,7 @@ pub fn show(scene: &Scene<'_>, page: &Page) {
                 let (_, start, end) = block.words[row.words.start + n];
                 let sung = coming(at + 0.05, start, 0.16);
                 let over = coming(at, end, 0.35);
-                faint(ink, 0.26).lerp_to_gamma(now.lerp_to_gamma(ink, over), sung)
+                waits.lerp_to_gamma(now.lerp_to_gamma(ink, over), sung)
             };
             let galley = painter.layout_job(job(&words, block.joined, &block.font, color));
             let mut shape =

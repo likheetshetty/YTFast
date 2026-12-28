@@ -4,6 +4,31 @@ Newest first: what changed, at whose word, what was tested and where. No
 chat loads this file: search it when you need to know why something is as
 it is. Put a new entry at the top, in a few sentences.
 
+1.31.0 (28 December 2026), at the owner's word, with a friend's two pictures ("in
+the search area when it shows the song you should be able to add that song to
+queue etc from there") and a question ("what does spotify do for queue? Like
+say someone wants to click a song and play but doesn't want their queue to
+mess up"):
+
+- **The search box's songs have their menu**, by a ⋮ under the pointer or a
+  right-click, as YouTube Music's; albums and artists theirs. Play next and
+  Add to queue leave the list open, so several can be lined up.
+- **Your queue stays** (Settings, Playback, "Keep my queue", on by default):
+  what was put in it by hand plays after the song chosen, as Spotify's does,
+  where YTFast asked "Replace your queue?" and dropped it. Off, it asks as
+  before. Songs like the one chosen follow after them, and the next run still
+  knows which were put in by hand.
+- **No dark spots in the handwriting font** (Pacifico) where a word waits to be
+  sung ("when its transperent waiting to become solid, it overlaps into the next
+  text"): its letters lie over each other to join, and seen through, each
+  join was painted twice. They wait in the same shade, solid
+  (`verse::waiting`), in One page, Posters, Record, Places and Living cover.
+
+Tested on the Mac: the tests, Clippy; the search box's menu in the demo, its
+window out of the way; the font in the styles in still pictures, on three
+covers, and the other fonts. Not tested: with the owner's account, and on
+Windows.
+
 1.30.1 (28 December 2026), the owner's report ("if I alt+tab in between and try
 going back it crashed. Check if it's one time or a bug?"): a bug, of 1.29.0.
 

@@ -10,7 +10,7 @@ use egui::{Color32, Mesh, Painter, Pos2, Rect, Shape, Stroke, TextureId, Vec2, p
 
 use super::ink::{Brush, Lab, Mark, chance, faint, light, smooth};
 use super::song::{Air, Hour, Land, Song};
-use super::verse::{Look, verse};
+use super::verse::{Look, verse, waiting};
 use super::{Scene, coming};
 use crate::motion::mix;
 
@@ -1086,7 +1086,7 @@ fn words(scene: &Scene<'_>) {
         size: (h * 0.118).min(w * 0.075),
         ink,
         now: ink,
-        coming: 0.45,
+        waits: waiting(song.letters, ink, paper(song).rgb(), 0.45),
         centred: true,
     };
     let pale = song.hour == Hour::Mist;

@@ -11,7 +11,7 @@ use egui::{Color32, Galley, Mesh, Pos2, Rect, Shape, Stroke, TextFormat, Vec2, p
 
 use super::ink::{Brush, Lab, faint, light, smooth};
 use super::song::{Hour, Song};
-use super::verse::{Look, kept, lay};
+use super::verse::{Look, kept, lay, waiting};
 use super::{Scene, has_words, left, parts};
 use crate::lyrics::Line;
 use crate::motion::mix;
@@ -243,7 +243,7 @@ fn dial(scene: &Scene<'_>, centre: Pos2) {
         size: large,
         ink,
         now: tone,
-        coming: 0.34,
+        waits: waiting(song.letters, ink, paper(song).rgb(), 0.34),
         centred: false,
     };
     let own = Rect::from_center_size(room.center(), vec2(room.width(), h * 0.40));
