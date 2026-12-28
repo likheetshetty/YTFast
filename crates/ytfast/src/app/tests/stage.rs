@@ -453,6 +453,39 @@ fn a_click_on_hidden_buttons_presses_nothing() {
     crate::theme::set(Theme::YouTubeMusic);
 }
 
+/// The large letters of a style or a song are let go of with it, and only
+/// then: not from one frame to the next.
+#[test]
+fn letters_are_let_go_of_with_their_style_and_song() {
+    let mut w = Window::new(Theme::DynamicBackground);
+    // (As eframe has it: the graphics card's own limit comes once.)
+    let frame = |w: &mut Window, said: Option<usize>| {
+        let mut input = egui::RawInput {
+            max_texture_side: said,
+            ..Default::default()
+        };
+        let ctx = w.h.ctx.clone();
+        eframe::App::raw_input_hook(&mut w.h.app, &ctx, &mut input);
+        input.max_texture_side.unwrap()
+    };
+    let side = |w: &mut Window| frame(w, None);
+    let before = frame(&mut w, Some(16_384));
+    assert!(before <= 4096 && side(&mut w) == before);
+    on_stage(&mut w, false);
+    let opened = side(&mut w);
+    assert_ne!(opened, before);
+    assert_eq!(side(&mut w), opened, "the same song and style");
+    w.h.act(Action::StageStyle(Style::Titles));
+    let other = side(&mut w);
+    assert_ne!(other, opened);
+    assert_eq!(side(&mut w), other);
+    w.h.act(Action::Next);
+    let next = side(&mut w);
+    assert_ne!(next, other, "another song");
+    w.h.act(Action::ToggleStage);
+    assert_ne!(side(&mut w), next, "and as the stage is left");
+}
+
 /// Big words are gone: whoever had them chosen has Moving words, and all
 /// their other settings.
 #[test]

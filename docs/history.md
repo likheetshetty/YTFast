@@ -28,9 +28,14 @@ THIRD-PARTY-NOTICES.txt; none of their code is here), Apple's text effects and
 a paper on lyric videos (Visual Lyrics, 2026: tie a word's motion to what it
 says or how it is sung). All of it added some 80 KB to the program.
 
+- **Less memory**: the stage's large letters are let go of with their style and
+  their song. egui kept all it ever drew, twice: 304 MB after a round of the
+  eight styles, now 157 to 200 MB.
+
 Tested on the Mac: the tests, Clippy, and the program itself in the demo, its
-window out of the way: Moving words and Messages 7 to 8% of a core, nothing
-while paused, 244 and 232 MB. Not tested: with real songs, and on Windows.
+window out of the way: Moving words and Messages 5 to 8% of a core, nothing
+while paused; memory through all eight styles and five more songs. Not tested:
+with real songs, and on Windows.
 
 1.28.0 (28 December 2026), at the owner's word ("the edge lightings should be
 more low key. The big words, I don't think they're needed. And the stars, can

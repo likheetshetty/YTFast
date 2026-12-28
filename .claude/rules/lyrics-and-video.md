@@ -83,6 +83,13 @@ paths:
 - Ideas for both came of Stanza and JIZURA (both MIT, named in
   THIRD-PARTY-NOTICES.txt) and the owner's films. No code of theirs is here;
   should some come, credit it there.
+- **Large letters are let go of with their style and their song**
+  (`App::raw_input_hook`, from 1.29.0). egui keeps every letter it ever drew
+  in one picture, twice (memory and graphics card), which only grows: 305 MB
+  after a round of the styles, and more with every song. It begins anew when
+  its greatest width changes, so that changes by 16 pixels then (eframe says
+  the width with the first frame only: it is kept in `App::widest`). Measure
+  memory after a round of the styles (`footprint`), not in one alone.
 - **A star is a sparkle** (`Brush::sparkle`: four sharp points, its sides
   drawn in; `Brush::rays`), never a glowing ball with lines through it: "urs
   look like a plus with a circle" (the owner, 28 December 2026, with a film

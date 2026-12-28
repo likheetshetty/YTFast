@@ -1293,6 +1293,12 @@ pub struct App {
     /// "/" just opened the search box: its character, arriving in the next
     /// frame, is not typed there.
     drop_slash: bool,
+    /// What the lyrics stage's letters are for now: its style and the song
+    /// (`None` off the stage), and how much narrower their picture is.
+    letters_for: Option<(crate::views::stage::Style, Option<u64>)>,
+    letters_side: usize,
+    /// The widest picture there may be, said once, as the window opens.
+    widest: Option<usize>,
     /// When "g" was pressed (egui's clock): the next key goes to a page
     /// (h Home, e Explore, l Library, "," Settings), as YouTube Music's.
     go_to: Option<f64>,
@@ -2127,6 +2133,9 @@ impl App {
             page_cover: RefCell::new(None),
             listening_wash: RefCell::new(None),
             drop_slash: false,
+            letters_for: None,
+            letters_side: 0,
+            widest: None,
             go_to: None,
         }
     }
@@ -7467,9 +7476,20 @@ impl eframe::App for App {
     /// wide as the card allows, 16384 pixels on most: 4096 is plenty for
     /// one window's text and keeps it small.
     fn raw_input_hook(&mut self, _ctx: &egui::Context, raw_input: &mut egui::RawInput) {
-        raw_input.max_texture_side = raw_input
-            .max_texture_side
-            .map(|side| side.min(MAX_TEXTURE_SIDE));
+        // The stage's letters are large, and each style and each song has its
+        // own: egui kept them all (300 MB after a round of the styles, more
+        // with each song). A new width has it begin its picture anew.
+        let song = self.playback.entry.as_ref().map(|entry| entry.id);
+        let now = self.stage.then_some((self.settings.stage_kind, song));
+        if now != self.letters_for {
+            self.letters_for = now;
+            self.letters_side ^= 16;
+        }
+        // (eframe says it with the first frame only.)
+        if let Some(side) = raw_input.max_texture_side {
+            self.widest = Some(side.min(MAX_TEXTURE_SIDE));
+        }
+        raw_input.max_texture_side = self.widest.map(|side| side - self.letters_side);
         if std::mem::take(&mut self.drop_slash) {
             raw_input
                 .events
