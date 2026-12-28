@@ -353,7 +353,6 @@ impl Brush {
 
 /// How far apart two colours are in light, as the web's rules for readable
 /// words count it (WCAG): 1 the same, 21 black on white.
-#[cfg(test)]
 pub fn contrast(a: Color32, b: Color32) -> f32 {
     let light = |color: Color32| {
         let [r, g, b, _] = egui::Rgba::from(color).to_array();

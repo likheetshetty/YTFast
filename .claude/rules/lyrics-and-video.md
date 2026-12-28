@@ -13,8 +13,8 @@ paths:
   the whole window, in full screen, for the words of the song. V, or the
   round button on the Lyrics tab; Esc leaves. Eight styles: Places, Record,
   Moving words, One page, Posters, Living cover and Stars are made of the song
-  (below) and show its name until its first words; Messages is the same for
-  every song. Big words are gone (from 1.28.0, the owner's word:
+  (below) and show its name until its first words; Messages is a chat, in the
+  song's colour. Big words are gone (from 1.28.0, the owner's word:
   "I don't think they're needed"); a saved choice of them is Moving words
   (`Style::Titles`, a serde alias).
   Where each word stands follows from the song's moment alone, never from
@@ -45,21 +45,44 @@ paths:
   Folia, Spicy Lyrics and Apple Music-like Lyrics are AGPL and Better Lyrics
   GPL, so never open their code to write ours, nor copy a drawing.
   Everything in them is chosen by the song's seed and the line's number, so a
-  line looks the same each time and no two alike: `titles::composed` (four
-  layouts and eight drawings), `stars::Figure` (the best of 56 made by
+  line looks the same each time and no two alike: `stars::Figure` (the best of 56 made by
   chance: words clear of each other and of the lines, and always in the
   window), `page::Page` (each line as long as the page so far, so its numbers
   grow geometrically: `f64`, and turned not too often, or it makes one
   giddy).
 - **A song's letters** (from 1.28.0; the owner: "Use more fun fonts?"): each
   song has one of sixteen fonts (`theme::Letters`, all OFL from Google Fonts,
-  two of them Japanese) in every style but Messages. `song::letters` takes a
+  two of them Japanese) in every style but Messages' bubbles. `song::letters` takes a
   few by its light and its pace, and the song's seed picks one, always the
   same. A song with more than a word or two in a script they lack has the
   plain ones throughout: no line in two hands. A new font needs every accent
   (`the_stages_letters_can_write_their_songs`), a place in `song::letters`, its
   size beside the others (`Letters::size`, `row`) and its notice in
   THIRD-PARTY-NOTICES.txt. The rest of the app keeps its fonts.
+- **Moving words are small posters made of parts** (`titles.rs`, from 1.29.0;
+  the owner on jizura.net: "this is kinda what I wanted but in a small pack as
+  speed and size and low ram usage is all we stand for"). A phrase chooses how
+  its words lie (`Lay`, 12), come (`Enter`, 10), are dressed (`Dress`, 8), what
+  is drawn about them (`Draw`, 8), its ground (4 from the cover) and how that
+  takes the last one's place (`wipe`, 5), all by what it says, so a chorus
+  comes back as itself. Add a part, never a scene of its own: the parts
+  multiply. All its letters are one mesh (`Sheet`), as quads of the font's
+  picture: lay out every word before asking that picture's size (`words`), or
+  letters are wrong as it grows. A new `Lay` must keep every word in the window
+  (`every_word_lies_in_the_window`).
+- **Messages is a chat of many kinds of message** (`chat.rs`, from 1.29.0; the
+  owner, with a film: "I don't want so much movement but I want more
+  personality like this"). Bubbles, a picture of the song's place (`place.rs`,
+  small), voice messages in long rests, notes gone over with a marker, shouts
+  cut out and taped down, typing dots, hearts. A word lands (small, over, at
+  rest) and some do what they say (`Act`, by lists of words); then it rests.
+  What moves is the word sung, never the whole. Vowels are drawn out, and
+  strong words told, only where the words' times are the singer's own
+  (`Lyrics::timed_words`). The plan is made once (`Chat::new`); a frame looks
+  only at the messages on screen.
+- Ideas for both came of Stanza and JIZURA (both MIT, named in
+  THIRD-PARTY-NOTICES.txt) and the owner's films. No code of theirs is here;
+  should some come, credit it there.
 - **A star is a sparkle** (`Brush::sparkle`: four sharp points, its sides
   drawn in; `Brush::rays`), never a glowing ball with lines through it: "urs
   look like a plus with a circle" (the owner, 28 December 2026, with a film

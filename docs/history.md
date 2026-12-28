@@ -4,18 +4,33 @@ Newest first: what changed, at whose word, what was tested and where. No
 chat loads this file: search it when you need to know why something is as
 it is. Put a new entry at the top, in a few sentences.
 
-1.28.1 (28 December 2026), at the owner's word ("How nice and pretty the stars
-look. urs look like a plus with a circle", with a film of the stars they
-like):
+1.29.0 (28 December 2026), at the owner's word, with two films and two projects
+to learn from ("Our text animation is so flimsy", "I don't want so much
+movement but I want more personality like this", "U can mix/match and
+frankenstein them", and of jizura.net "this is kinda what I wanted but in a
+small pack"):
 
-- **Stars sparkle**: each a crisp star of four points, where it was a glowing
-  ball with two lines through it. Its rays flash as its word comes, a fine ring
-  opens while it is sung, and a small spark flies along the line to it. The
-  sky's brighter stars and the constellations gone by have the same shape.
+- **Moving words, made again**: every phrase a small poster that builds itself.
+  Twelve ways for the words to lie, ten to come, eight to be dressed, eight
+  drawings, four grounds from the cover and five ways to change them, chosen
+  by what the phrase says: over 100,000 posters from some fifty parts.
+- **Messages, made again**: a chat of many kinds of message (bubbles, a picture
+  of the song's place, voice messages, notes with a marker, shouts cut out and
+  taped down, typing dots, hearts). Words land with weight, held vowels are
+  drawn out ("slooow"), and some words do what they say (fall, fly, burn,
+  shake, break and ten more).
+- **Stars sparkle** ("How nice and pretty the stars look. urs look like a plus
+  with a circle"): each a crisp star of four points, its rays flashing as its
+  word comes, a fine ring while it is sung, and a spark that draws the line.
+
+The ideas came of the owner's films, Stanza and JIZURA (both MIT, thanked in
+THIRD-PARTY-NOTICES.txt; none of their code is here), Apple's text effects and
+a paper on lyric videos (Visual Lyrics, 2026: tie a word's motion to what it
+says or how it is sung). All of it added some 80 KB to the program.
 
 Tested on the Mac: the tests, Clippy, and the program itself in the demo, its
-window out of the way: about 10% of a core at 28 pictures a second. Not
-tested: with real songs, and on Windows.
+window out of the way: Moving words and Messages 7 to 8% of a core, nothing
+while paused, 244 and 232 MB. Not tested: with real songs, and on Windows.
 
 1.28.0 (28 December 2026), at the owner's word ("the edge lightings should be
 more low key. The big words, I don't think they're needed. And the stars, can

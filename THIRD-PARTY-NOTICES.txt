@@ -423,7 +423,12 @@ Both are by Carmine Paolino, under the licence below.
 YTFast's requests to YouTube Music, and the actions and numbers in its
 changes to playlists (sharing, joining, voting and their order among
 them), follow ytmusicapi (https://github.com/sigma67/ytmusicapi), by
-sigma67, under the same licence:
+sigma67, under the same licence.
+
+The lyrics stage's Moving words and Messages follow ideas of JIZURA
+(https://github.com/852wa/JIZURA), by hakoniwa, and of Stanza
+(https://github.com/Rayhanson-Git/stanza), by Harvey Rayhanson. Both are
+under the same licence too; none of their code or pictures is here.
 
 MIT License
 

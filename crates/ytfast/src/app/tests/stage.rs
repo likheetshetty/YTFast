@@ -121,6 +121,16 @@ fn sung(w: &mut Window, id: &str, lines: &[&str], seconds: f64) {
     at(&mut w.h, seconds);
 }
 
+/// Whether letters are drawn as shapes of their own, as Moving words' are
+/// (its places are tested where they are made: `stage/titles.rs`).
+fn lettered(w: &Window) -> bool {
+    w.shapes.iter().any(|shape| {
+        matches!(shape, egui::Shape::Mesh(mesh)
+            if mesh.texture_id == egui::TextureId::default()
+                && mesh.vertices.iter().any(|v| v.uv != egui::epaint::WHITE_UV))
+    })
+}
+
 /// Everything drawn, as numbers that tell one picture from another.
 fn drawn(w: &Window) -> Vec<[i32; 3]> {
     let mut all = Vec::new();
@@ -260,6 +270,7 @@ fn the_words_fit_in_any_window() {
                         let words = text.galley.text().replace('\n', "").to_lowercase();
                         words.contains(word) && !text.galley.elided && window.contains_rect(place)
                     });
+                    let seen = seen || style == Style::Titles && lettered(&w);
                     assert!(seen, "{style:?} {size:?} {word:?} of {:?}", line.text);
                 }
             }
@@ -366,7 +377,8 @@ fn the_songs_name_waits_for_the_first_words() {
                 })
             };
             let word = name.split_whitespace().last().unwrap();
-            assert!(says(word), "{style:?} {name:?} {lines:?}");
+            let says = says(word) || style == Style::Titles && lettered(&w);
+            assert!(says, "{style:?} {name:?} {lines:?}");
         }
     }
     crate::theme::set(Theme::YouTubeMusic);
@@ -599,6 +611,9 @@ fn the_words_do_not_wait_for_a_slow_cover() {
         w.h.act(Action::ToggleStage);
         w.h.app.notice = None;
         let says = |w: &Window| {
+            if style == Style::Titles {
+                return lettered(w);
+            }
             w.shapes.iter().any(|shape| {
                 matches!(shape, egui::Shape::Text(text)
                     if text.galley.text().to_lowercase().contains("here"))

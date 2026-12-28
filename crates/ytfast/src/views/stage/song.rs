@@ -65,7 +65,7 @@ impl Air {
 
 /// Words that name a place. Those in letters are whole words (also with an
 /// s); those of scripts without spaces are found anywhere.
-fn names_of(land: Land) -> &'static str {
+pub fn names_of(land: Land) -> &'static str {
     match land {
         Land::City => {
             "city town street avenue window neon skyline downtown traffic subway metro building \
@@ -116,7 +116,7 @@ fn names_in(air: Air) -> &'static str {
 }
 
 /// How often `names` come in `words` (small letters).
-fn told(words: &str, names: &str) -> usize {
+pub fn told(words: &str, names: &str) -> usize {
     let mut whole = words
         .split(|c: char| !c.is_alphanumeric())
         .filter(|word| !word.is_empty());
