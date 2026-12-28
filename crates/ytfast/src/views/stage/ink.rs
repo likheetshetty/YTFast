@@ -257,6 +257,50 @@ impl Brush {
         self.mark(Mark::Disc, centre, Vec2::splat(round), 0.0, color);
     }
 
+    /// A star as it sparkles: four sharp points, its sides drawn in between
+    /// them, from `core` in its middle to `tips`. Its edge is soft.
+    pub fn sparkle(&mut self, centre: Pos2, reach: f32, turn: f32, core: Color32, tips: Color32) {
+        /// Steps from one point to the next.
+        const STEPS: usize = 9;
+        /// How far the sides are drawn in.
+        const DRAWN: f32 = 4.3;
+        const SOFT: f32 = 0.7;
+        let middle = self.point(centre, core);
+        let count = 4 * STEPS as u32;
+        let first = middle + 1;
+        for step in 0..4 * STEPS {
+            let quarter = (step / STEPS) as f32 * std::f32::consts::FRAC_PI_2;
+            let part = (step % STEPS) as f32 / STEPS as f32 * std::f32::consts::FRAC_PI_2;
+            let (x, y) = (part.cos().powf(DRAWN), part.sin().powf(DRAWN));
+            let way = Vec2::angled(quarter + turn);
+            let out = way * x - way.rot90() * y;
+            let far = out.length();
+            self.point(centre + out * reach, core.lerp_to_gamma(tips, far));
+            let past = out * (reach + SOFT / far.max(1e-3));
+            self.point(centre + past, Color32::TRANSPARENT);
+        }
+        for step in 0..count {
+            let (at, next) = (first + step * 2, first + (step + 1) % count * 2);
+            self.0.add_triangle(middle, at, next);
+            self.0.add_triangle(at, at + 1, next + 1);
+            self.0.add_triangle(at, next + 1, next);
+        }
+    }
+
+    /// Two hairs of light across each other, brightest where they meet and
+    /// gone at `reach`.
+    pub fn rays(&mut self, centre: Pos2, reach: f32, wide: f32, color: Color32) {
+        for quarter in 0..4 {
+            let way = Vec2::angled(quarter as f32 * std::f32::consts::FRAC_PI_2);
+            self.ribbon((0..=8).map(|step| {
+                let t = step as f32 / 8.0;
+                let left = (1.0 - t).powi(2);
+                let half = way.rot90() * wide * (0.35 + 0.65 * left);
+                (centre + way * reach * t, half, color.gamma_multiply(left))
+            }));
+        }
+    }
+
     /// Everything under a line of points from the left to the right, down to
     /// `foot`: from `top` at the line to `low`. The line's edge is soft.
     pub fn under(&mut self, line: &[Pos2], foot: f32, top: Color32, low: Color32) {
@@ -322,6 +366,25 @@ pub fn contrast(a: Color32, b: Color32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Its points are sharp and as far as they should be, its sides drawn in.
+    #[test]
+    fn a_star_has_four_points_and_hollow_sides() {
+        let mut brush = Brush::new(TextureId::default());
+        let centre = pos2(50.0, 40.0);
+        brush.sparkle(centre, 10.0, 0.0, Color32::WHITE, Color32::WHITE);
+        let vertices = brush.0.vertices.iter().skip(1);
+        let edge = vertices.filter(|v| v.color == Color32::WHITE);
+        let edge: Vec<Vec2> = edge.map(|v| v.pos - centre).collect();
+        let far = |way: Vec2| edge.iter().map(|at| at.dot(way)).fold(0.0, f32::max);
+        for way in [Vec2::X, Vec2::Y, -Vec2::X, -Vec2::Y] {
+            assert!((far(way) - 10.0).abs() < 0.01);
+        }
+        // Halfway between two points it is well inside a square's side.
+        let near = edge.iter().map(|at| at.length()).fold(f32::MAX, f32::min);
+        assert!(near > 1.0 && near < 5.0, "{near}");
+        assert!(brush.0.is_valid());
+    }
 
     #[test]
     fn a_thing_is_kept_in_its_room_whatever_the_numbers() {

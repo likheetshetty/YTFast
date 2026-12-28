@@ -35,6 +35,9 @@ fn warmth(n: u64) -> Color32 {
     }
 }
 
+/// How far the ring about the star being sung goes, in the window's height.
+const RING: f32 = 0.034;
+
 /// The constellations made for the lines sung of late, for one size of
 /// the window.
 #[derive(Default)]
@@ -189,9 +192,12 @@ fn sky(brush: &mut Brush, scene: &Scene<'_>) {
         let shown = mix(0.34, 1.0, bright) * (1.0 - 0.28 * (0.5 + 0.5 * turn));
         let size = h * mix(0.0008, 0.0022, bright);
         let color = warmth(key + 6);
-        brush.disc(place, size.max(0.7), faint(color, shown));
         if bright > 0.35 {
-            brush.glow(place, size * 9.0, light(color, 0.35 * shown));
+            brush.glow(place, size * 9.0, light(color, 0.22 * shown));
+            let core = light(Color32::WHITE, shown);
+            brush.sparkle(place, size * 4.4, 0.0, core, light(color, 0.8 * shown));
+        } else {
+            brush.disc(place, size.max(0.7), faint(color, shown));
         }
     }
 }
@@ -328,7 +334,7 @@ impl Figure {
             let mut bad = 0.0;
             for i in 0..count {
                 let (at, size) = (places[i], sizes[i]);
-                let off = base * 0.42;
+                let off = (base * 0.42).max(h * (RING + 0.007));
                 // Its word on the side with the most room.
                 let sides = [
                     vec2(0.0, -off - size.y / 2.0),
@@ -456,9 +462,6 @@ impl Figure {
                 view.place(self.stars[from].at),
                 view.place(self.stars[to].at),
             );
-            // (It stops short of each star.)
-            let way = (b - a).normalized() * h * 0.013 * view.scale;
-            let (a, b) = (a + way, b - way);
             let color = faint(Color32::from_rgb(214, 226, 255), strength * shown);
             painter.line_segment([a, a + (b - a) * t], Stroke::new(thin, color));
         };
@@ -474,6 +477,8 @@ impl Figure {
         for (a, b) in &self.last {
             line(*a, *b, whole, 0.26);
         }
+        // (The cover's own light in them.)
+        let tint = scene.song.palette.accent.tone(0.84, 0.07, 0.14).rgb();
         let mut brush = Brush::new(scene.marks);
         for (n, star) in self.stars.iter().enumerate() {
             let (_, start, end) = &self.words[n];
@@ -482,34 +487,54 @@ impl Figure {
                 continue;
             }
             let singing = if live {
-                1.0 - coming(at, *end, 0.9)
+                1.0 - coming(at, *end, 0.6)
             } else {
                 0.0
             };
             let place = view.place(star.at);
-            let color = warmth(self.key + n as u64 * 3 + 1);
-            let size = h * mix(0.0036, 0.0068, star.bright) * view.scale.sqrt() * come;
-            let glow = mix(0.45, 0.9, singing) + 0.25 * whole * (1.0 - coming(at, end + 0.4, 1.6));
+            let color = warmth(self.key + n as u64 * 3 + 1).lerp_to_gamma(tint, 0.6);
+            let small = view.scale.sqrt();
+            // (Each twinkles in its own time.)
+            let pace = 1.1 + 1.6 * f64::from(chance(self.key + n as u64 * 7));
+            let twinkle = 1.0 + 0.10 * (at * pace + n as f64 * 2.4).sin() as f32;
+            let full = whole * (1.0 - coming(at, end + 0.4, 1.6));
+            let halo = mix(0.16, 0.34 + 0.12 * bass, singing.max(0.5 * full));
+            let round = h * mix(0.030, 0.062, singing) * small;
+            brush.glow(place, round, light(color, halo * shown));
+            // Its rays flash as it comes, and stay short while it is sung.
+            let flash = 1.0 - coming(at + 0.05, *start, 0.55);
+            let long = mix(mix(0.018, 0.027, star.bright), 0.052, singing) + 0.080 * flash;
+            let wide = (h * 0.0011).max(0.7) * mix(0.8, 1.25, singing);
+            let strength = mix(0.55, 0.95, singing) * shown * come;
+            brush.rays(
+                place,
+                h * long * small * twinkle,
+                wide,
+                light(color, strength),
+            );
+            let reach = h * mix(mix(0.0100, 0.0140, star.bright), 0.0225, singing);
+            let core = faint(Color32::WHITE, shown);
+            let tips = faint(color, shown);
+            brush.sparkle(place, reach * small * come * twinkle, 0.0, core, tips);
             brush.glow(
                 place,
-                size * mix(9.0, 15.0 + 4.0 * bass, singing),
-                light(color, glow * shown),
+                reach * small * 0.9,
+                light(Color32::WHITE, 0.55 * shown * come),
             );
-            brush.disc(
-                place,
-                size,
-                faint(color.lerp_to_gamma(Color32::WHITE, 0.55), shown),
-            );
-            // Four fine rays on the bright ones.
-            let ray = size * mix(2.0, 6.5, star.bright) * mix(0.8, 1.35, singing);
-            for turn in 0..4 {
-                let way = Vec2::angled(turn as f32 * std::f32::consts::FRAC_PI_2);
-                let side = way.rot90() * size * 0.30;
-                let (gone, lit) = (Color32::TRANSPARENT, light(color, 0.85 * shown));
-                brush.quad(
-                    [place + side, place + way * ray, place - side, place],
-                    [lit, gone, lit, lit],
-                );
+            // A fine ring opens about it, there while it is sung.
+            if singing > 0.0 {
+                let open = mix(0.35, 1.0, coming(at + 0.05, *start, 0.45));
+                let round = h * RING * (open + 0.05 * bass + 0.25 * (1.0 - singing));
+                let ring = Stroke::new((h * 0.0014).max(1.0), faint(color, 0.62 * singing * shown));
+                painter.circle_stroke(place, round, ring);
+            }
+            // A spark draws the line to it, turning as it flies.
+            let drawn = coming(at + 0.05, *start, 0.35);
+            if let Some(from) = star.joined.filter(|_| live && drawn < 1.0) {
+                let from = view.place(self.stars[from].at);
+                let head = from + (place - from) * drawn;
+                brush.glow(head, h * 0.020, light(color, 0.35 * shown));
+                brush.sparkle(head, h * 0.0115, 5.0 * drawn, core, tips);
             }
         }
         brush.paint(painter);

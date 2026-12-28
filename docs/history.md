@@ -4,6 +4,19 @@ Newest first: what changed, at whose word, what was tested and where. No
 chat loads this file: search it when you need to know why something is as
 it is. Put a new entry at the top, in a few sentences.
 
+1.28.1 (28 December 2026), at the owner's word ("How nice and pretty the stars
+look. urs look like a plus with a circle", with a film of the stars they
+like):
+
+- **Stars sparkle**: each a crisp star of four points, where it was a glowing
+  ball with two lines through it. Its rays flash as its word comes, a fine ring
+  opens while it is sung, and a small spark flies along the line to it. The
+  sky's brighter stars and the constellations gone by have the same shape.
+
+Tested on the Mac: the tests, Clippy, and the program itself in the demo, its
+window out of the way: about 10% of a core at 28 pictures a second. Not
+tested: with real songs, and on Windows.
+
 1.28.0 (28 December 2026), at the owner's word ("the edge lightings should be
 more low key. The big words, I don't think they're needed. And the stars, can
 you like randomize them more?", and ideas "from those" best lyric apps); shown

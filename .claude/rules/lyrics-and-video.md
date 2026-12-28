@@ -60,6 +60,12 @@ paths:
   (`the_stages_letters_can_write_their_songs`), a place in `song::letters`, its
   size beside the others (`Letters::size`, `row`) and its notice in
   THIRD-PARTY-NOTICES.txt. The rest of the app keeps its fonts.
+- **A star is a sparkle** (`Brush::sparkle`: four sharp points, its sides
+  drawn in; `Brush::rays`), never a glowing ball with lines through it: "urs
+  look like a plus with a circle" (the owner, 28 December 2026, with a film
+  of the stars they like). Its rays flash as its word comes, a fine ring opens
+  while it is sung (words keep clear of it: `stars::RING`), and a spark draws
+  the line to it.
 - **Easy to get wrong on the stage** (from 1.28.0). egui's `clamp` on a
   place panics where rounding leaves it no room: keep a thing in the window
   with `ink::within`. The view of One page goes on from wherever it is
