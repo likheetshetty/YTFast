@@ -74,21 +74,31 @@ covers and the player page answer what you do.
 
 ## Get it
 
-1. **Sign in** to [music.youtube.com](https://music.youtube.com) in your
-   browser with your Premium account. On **Windows**, use **Firefox**
-   (Chrome, Edge and Brave lock their sign-in away from other programs).
-   On a **Mac**, Chrome, Firefox, Edge, Brave or Safari.
-2. **Download** from the [newest release](https://github.com/likheetshetty/YTFast/releases/latest):
-   **YTFast.exe** for Windows (64-bit) or **YTFast.dmg** for a Mac with
-   Apple Silicon (M1 or newer).
-3. **Open it** and choose that browser. The first time, YTFast downloads
-   two helpers (yt-dlp and Deno, about 250 MB) and gets ready in a minute
-   or two. After that it signs in by itself.
+You need a YouTube Music **Premium** account.
 
-YTFast is not signed with a paid certificate, so Windows says "Windows
-protected your PC" (click **More info**, then **Run anyway**) and a Mac asks
-you to allow it once in **System Settings**, **Privacy & Security**. The
-full guide, with every step and what to do if something goes wrong:
+| | Windows (64-bit) | Mac (M1 or newer) |
+|---|---|---|
+| **1. Sign in** to [music.youtube.com](https://music.youtube.com) | in **Firefox** (the others lock their sign-in away from other programs) | in Chrome, Firefox, Edge, Brave or Safari |
+| **2. Download** | **[YTFast-Setup.exe](https://github.com/likheetshetty/YTFast/releases/latest/download/YTFast-Setup.exe)** | **[YTFast.dmg](https://github.com/likheetshetty/YTFast/releases/latest/download/YTFast.dmg)** |
+| **3. Open it** | and click **Install** | and drag **YTFast** onto **Applications** |
+
+The first time, YTFast downloads two helpers (yt-dlp and Deno, about 250 MB)
+and gets ready in a minute or two. After that it signs in by itself.
+
+YTFast is not signed with a paid certificate, so your computer stops it the
+first time. This is what to press:
+
+<p align="center">
+  <img src="docs/images/blocked-windows.png" alt="Windows says: Windows protected your PC. Click More info, then Run anyway." width="88%">
+</p>
+<p align="center">
+  <img src="docs/images/blocked-mac.png" alt="A Mac says: YTFast Not Opened. Click Done, not Move to Bin. In System Settings, Privacy and Security, scroll down, click Open Anyway, then Open." width="88%">
+</p>
+
+After that, YTFast shows you the rest itself: choose your browser, and a
+small guide beside your Mac's question shows what to click.
+
+Every step, and what to do if something goes wrong:
 **[How to run YTFast](docs/run-the-app.md)**.
 
 Want to look around first? Start it with `--demo` for made-up music, with

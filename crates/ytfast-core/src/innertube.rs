@@ -7,7 +7,7 @@
 
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock, PoisonError, RwLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -100,6 +100,10 @@ pub struct Session {
     renewals: AtomicU64,
     /// Held while renewing: when the browser's sign-in was last read.
     renewing: tokio::sync::Mutex<Option<Instant>>,
+    /// YouTube's replies said that the account has no Premium, and that it
+    /// has ([`Session::lacks_premium`]).
+    without_premium: AtomicBool,
+    with_premium: AtomicBool,
 }
 
 impl Session {
@@ -136,7 +140,38 @@ impl Session {
             renewer: OnceLock::new(),
             renewals: AtomicU64::new(0),
             renewing: tokio::sync::Mutex::new(None),
+            without_premium: AtomicBool::new(false),
+            with_premium: AtomicBool::new(false),
         }
+    }
+
+    /// Whether the account has no YouTube Music Premium, by what YouTube's
+    /// replies said. False while none has said so, and for good once one
+    /// said that it has: an odd reply must not stop the music of somebody
+    /// who pays.
+    pub fn lacks_premium(&self) -> bool {
+        self.without_premium.load(Ordering::Acquire) && !self.with_premium.load(Ordering::Acquire)
+    }
+
+    /// Takes from `reply` whether the account has Premium. Only replies to
+    /// the web page's own requests (`own_client`) for a signed-in account
+    /// tell.
+    pub(crate) fn noted(
+        &self,
+        reply: Result<Value, ApiError>,
+        own_client: bool,
+    ) -> Result<Value, ApiError> {
+        if own_client && let Ok(reply) = &reply {
+            let flags = read::account_flags(reply);
+            if flags.logged_in == Some(true) {
+                match flags.premium {
+                    Some(true) => self.with_premium.store(true, Ordering::Release),
+                    Some(false) => self.without_premium.store(true, Ordering::Release),
+                    None => {}
+                }
+            }
+        }
+        reply
     }
 
     pub fn config(&self) -> &WebConfig {
@@ -352,7 +387,7 @@ impl Session {
         let used = self.renewals.load(Ordering::Acquire);
         let reply = self.post(&url, query, &body).await;
         if !not_accepted(&reply, own_client) {
-            return reply;
+            return self.noted(reply, own_client);
         }
         let reply = if self.renew(used).await {
             self.post(&url, query, &body).await
@@ -365,7 +400,7 @@ impl Session {
         if not_accepted(&reply, own_client) {
             return Err(ApiError::SignedOut);
         }
-        reply
+        self.noted(reply, own_client)
     }
 
     async fn post(
@@ -876,10 +911,10 @@ fn shelves_body(browse_id: &str, params: Option<&str>) -> Value {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
-    fn session(config: WebConfig) -> Session {
+    pub(crate) fn session(config: WebConfig) -> Session {
         let cookies = CookieJar::parse_netscape(
             ".youtube.com\tTRUE\t/\tTRUE\t4102444800\tSAPISID\tsap\n\
              #HttpOnly_.youtube.com\tTRUE\t/\tTRUE\t4102444800\tLOGIN_INFO\tlogin\n",
@@ -985,6 +1020,39 @@ mod tests {
         assert!(!not_accepted(&Ok(signed_in), true));
         assert!(!not_accepted(&Ok(json!({})), true));
         assert!(!not_accepted(&Err(ApiError::Network("x".into())), true));
+    }
+
+    /// A reply to the web page's own request, with YouTube's two flags.
+    pub(crate) fn flagged(logged_in: &str, premium: &str) -> Result<Value, ApiError> {
+        Ok(json!({ "responseContext": { "serviceTrackingParams": [
+                { "service": "GFEEDBACK", "params": [
+                    { "key": "logged_in", "value": logged_in },
+                    { "key": "has_unlimited_entitlement", "value": premium }
+                ] }
+            ] } }))
+    }
+
+    #[test]
+    fn a_reply_says_when_the_account_has_no_premium() {
+        let s = session(WebConfig::default());
+        assert!(!s.lacks_premium(), "not known yet");
+        let _ = s.noted(Ok(json!({})), true);
+        let _ = s.noted(flagged("0", "False"), true);
+        let _ = s.noted(flagged("1", "False"), false);
+        assert!(!s.lacks_premium(), "none of these is about the account");
+        assert!(s.noted(flagged("1", "False"), true).is_ok());
+        assert!(s.lacks_premium());
+    }
+
+    /// One odd reply must never take the music from somebody who pays.
+    #[test]
+    fn an_account_seen_with_premium_keeps_it() {
+        let s = session(WebConfig::default());
+        let _ = s.noted(flagged("1", "False"), true);
+        let _ = s.noted(flagged("1", "True"), true);
+        assert!(!s.lacks_premium(), "Premium bought meanwhile");
+        let _ = s.noted(flagged("1", "False"), true);
+        assert!(!s.lacks_premium());
     }
 
     #[test]

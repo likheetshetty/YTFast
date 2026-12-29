@@ -4,6 +4,36 @@ Newest first: what changed, at whose word, what was tested and where. No
 chat loads this file: search it when you need to know why something is as
 it is. Put a new entry at the top, in a few sentences.
 
+1.32.0 (29 December 2026), at the owner's word ("I'm getting 403 error, fix", with
+an account without Premium; "make setup easier, like the things it needs to
+bypass/allow on mac or windows"):
+
+- **An account without Premium is told so.** Its songs stopped with "YouTube
+  refused the stream (403)": YTFast never looked whether an account has Premium,
+  though YouTube's replies say it. Now it says "YTFast needs YouTube Music
+  Premium, which this account doesn't have.", and asks for none of its songs
+  (`Session::lacks_premium`, `PrepareError::NeedsPremium`). Playing for free
+  accounts, with ads or without, was considered and left: YouTube's terms allow
+  it only in its own player.
+- **Signing in is shown, not told** ("It needs to be very visual, also add the
+  logos for the browsers", "random apps like Forel ... guides me through on how
+  to give it permission and makes a popup as well"). The browsers have their
+  logos and say what the Mac wants for each. A small window beside the Mac's
+  password box, beside System Settings, or over the browser shows in a moving
+  picture what to press, and goes by itself; for Safari it sees the permission
+  given and signs in. Studied for it: Forel (GPL, nothing copied),
+  PermissionGuide, PermissionFlow; and macOS 27.3, which lists no app by itself
+  any more, takes no icon dragged into the list, and warns before Full Disk
+  Access.
+- **Getting it is one table** in the README, with links straight to the two
+  downloads, and pictures of what to press when Windows or a Mac stops YTFast.
+  The Mac's disk image holds its picture ("If your Mac blocks YTFast").
+
+Tested on the Mac: the tests, Clippy, every sign-in screen and the guide in the
+demo. A second window scrambled the letters of the first (found there, and
+mended). Not tested: with a real account, with Premium or without; the guide
+beside the Mac's real questions; on Windows.
+
 1.31.0 (28 December 2026), at the owner's word, with a friend's two pictures ("in
 the search area when it shows the song you should be able to add that song to
 queue etc from there") and a question ("what does spotify do for queue? Like

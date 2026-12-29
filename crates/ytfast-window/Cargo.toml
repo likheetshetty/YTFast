@@ -12,9 +12,15 @@ raw-window-handle = "0.6"
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Dwm"] }
 
+[target.'cfg(target_os = "macos")'.dependencies]
+# Where System Settings' window is (`window_of`), as winit's own versions.
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFArray", "CFDictionary", "CFNumber", "CFString", "CFCGTypes"] }
+objc2-core-graphics = { version = "0.3.2", default-features = false, features = ["std", "CGWindow", "CGGeometry"] }
+
 # Not the workspace's lints: those forbid `unsafe` with no exception, and
-# asking Windows to cloak a window takes one such call. This crate holds
-# that call and nothing else, so every other crate stays without.
+# asking Windows to cloak a window, or a Mac where a window is, takes such
+# calls. This crate holds them and nothing else, so every other crate stays
+# without.
 [lints.rust]
 unsafe_code = "deny"
 rust_2018_idioms = { level = "warn", priority = -1 }

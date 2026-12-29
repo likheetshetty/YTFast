@@ -98,13 +98,20 @@ paths:
   The demo is signed in at once, so the sign-in screen never shows in it;
   `YTFAST_DEMO_SIGNIN` keeps the demo on that screen in one state, on a
   made-up computer: `loading`, `windows`, `windows-no-firefox`,
-  `windows-failed`, `mac` or `mac-failed` (`App::sign_in_for_pictures`).
+  `windows-failed`, `mac`, `mac-loading`, `mac-safari`, `mac-failed`, or the
+  guide at `guide-password`, `guide-disk` or `guide-browser` (inside the window:
+  a second one would open on the owner's screen)
+  (`App::sign_in_for_pictures`).
   `YTFAST_DEMO_OPENING` (seconds) opens the demo as YTFast is opened: the
   last run's Home and menu at once, the sign-in taking so long, and then
   Home with its shelves in another order (`demo::seen`).
 - On a Mac (tried on 28 December 2026) the same flags work by hand:
-  `YTFAST_DEMO_AWAY=1 ytfast --demo &`, then `--press`, `--names`, `--shot`
-  and `--quit`; its window is on no screen. From 1.27.0 it never comes in
+  `YTFAST_DEMO_AWAY=1 ytfast --demo &`, then `ytfast --demo --press`,
+  `--demo --names`, `--demo --shot` and `--demo --quit`; its window was on no
+  screen then; on macOS 27.3.1 (29 December 2026) it opens at the screen's top
+  left all the same (behind the program in front, which keeps the keyboard):
+  not while the owner uses the Mac, until that is mended. Never leave `--demo` out of one: `ytfast --quit` closed the owner's
+  own YTFast (29 December 2026), and the next one opened in its place. From 1.27.0 it never comes in
   front (`native_options`: a program macOS may not put there; asking it not to
   did nothing). One built before takes the keyboard from whoever types, as it
   opens: never start one while the owner uses the Mac. Processor use: `ps -o cputime= -p <pid>` twice; memory:

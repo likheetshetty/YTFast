@@ -54,6 +54,18 @@ impl Browser {
         }
     }
 
+    /// What a Mac calls the key to this browser's sign-in, when it keeps
+    /// one: reading the sign-in then asks for the Mac's password, and the
+    /// question names it.
+    pub fn safe_storage(self) -> Option<&'static str> {
+        match self {
+            Self::Chrome => Some("Chrome Safe Storage"),
+            Self::Edge => Some("Microsoft Edge Safe Storage"),
+            Self::Brave => Some("Brave Safe Storage"),
+            Self::Firefox | Self::Safari => None,
+        }
+    }
+
     pub fn parse(name: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|b| {
             b.arg().eq_ignore_ascii_case(name.trim()) || b.label().eq_ignore_ascii_case(name.trim())
@@ -830,6 +842,20 @@ mod tests {
             b"ERROR: [youtube] abc: Requested format is not available.",
         );
         assert!(format.to_string().contains("newest yt-dlp"));
+    }
+
+    /// The names a Mac's password box shows (yt-dlp's `cookies.py` asks for
+    /// them).
+    #[test]
+    fn knows_whose_sign_in_a_mac_locks() {
+        assert_eq!(Browser::Chrome.safe_storage(), Some("Chrome Safe Storage"));
+        assert_eq!(
+            Browser::Edge.safe_storage(),
+            Some("Microsoft Edge Safe Storage")
+        );
+        assert_eq!(Browser::Brave.safe_storage(), Some("Brave Safe Storage"));
+        assert_eq!(Browser::Firefox.safe_storage(), None);
+        assert_eq!(Browser::Safari.safe_storage(), None);
     }
 
     #[test]

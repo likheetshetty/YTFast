@@ -10,6 +10,10 @@
 //!
 //! Elsewhere than on Windows there is no curtain, and none is needed.
 
+//!
+//! And where another program's window is on a Mac ([`window_of`]), for the
+//! guide that stands beside System Settings.
+
 use raw_window_handle::HasWindowHandle;
 
 /// Keeps a window out of sight until it is dropped.
@@ -65,4 +69,79 @@ fn cloak(window: std::num::NonZeroIsize, on: bool) -> bool {
         )
     };
     result >= 0
+}
+
+/// Where the frontmost window of `program` (its name, as the Mac shows it)
+/// is on the screen: left, top, width and height in points. `None` when it
+/// has none, and elsewhere than on a Mac. Asks for no permission: a window's
+/// place and its program's name are open to all, its title and picture not.
+#[cfg(target_os = "macos")]
+#[expect(unsafe_code)]
+pub fn window_of(program: &str) -> Option<[f32; 4]> {
+    use objc2_core_foundation::{
+        CFArray, CFDictionary, CFNumber, CFRetained, CFString, CFType, CGRect,
+    };
+    use objc2_core_graphics::{
+        CGRectMakeWithDictionaryRepresentation, CGWindowListCopyWindowInfo, CGWindowListOption,
+        kCGWindowBounds, kCGWindowLayer, kCGWindowOwnerName,
+    };
+    let windows = CGWindowListCopyWindowInfo(
+        CGWindowListOption::OptionOnScreenOnly | CGWindowListOption::ExcludeDesktopElements,
+        0,
+    )?;
+    // SAFETY: the system documents this array as one of dictionaries, each
+    // with strings for keys; the values are checked as they are read.
+    let windows: CFRetained<CFArray<CFDictionary<CFString, CFType>>> =
+        unsafe { CFRetained::cast_unchecked(windows) };
+    // SAFETY: constants of the system's, there as long as the program runs.
+    let (owner, layer, bounds) = unsafe { (kCGWindowOwnerName, kCGWindowLayer, kCGWindowBounds) };
+    windows.iter().find_map(|window| {
+        let name = window.get(owner)?.downcast::<CFString>().ok()?;
+        let layer = window.get(layer)?.downcast::<CFNumber>().ok()?;
+        if name.to_string() != program || layer.as_i32() != Some(0) {
+            return None;
+        }
+        let bounds = window.get(bounds)?.downcast::<CFDictionary>().ok()?;
+        let mut rect = CGRect::default();
+        // SAFETY: `rect` is written during the call only, and a dictionary
+        // that holds no rectangle is refused.
+        let read = unsafe { CGRectMakeWithDictionaryRepresentation(Some(&bounds), &mut rect) };
+        let place = [
+            rect.origin.x as f32,
+            rect.origin.y as f32,
+            rect.size.width as f32,
+            rect.size.height as f32,
+        ];
+        (read && is_a_window(place)).then_some(place)
+    })
+}
+
+/// Whether `place` is large enough for a window somebody works in. A program
+/// has strips and shades of its own too (Chrome in full screen, a bar 41 high
+/// above the screen), and one of them may come first.
+#[cfg(target_os = "macos")]
+fn is_a_window([_, _, width, height]: [f32; 4]) -> bool {
+    width >= 300.0 && height >= 200.0
+}
+
+/// Only a Mac is asked.
+#[cfg(not(target_os = "macos"))]
+pub fn window_of(_program: &str) -> Option<[f32; 4]> {
+    None
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    /// The menu bar's program has no window of the usual kind, and a name
+    /// nobody has none at all; asking harms nothing.
+    #[test]
+    fn a_program_without_a_window_has_no_place() {
+        assert_eq!(super::window_of("no program has this name"), None);
+    }
+
+    #[test]
+    fn a_strip_is_not_the_window() {
+        assert!(!super::is_a_window([0.0, -73.0, 1728.0, 41.0]));
+        assert!(super::is_a_window([120.0, 80.0, 715.0, 620.0]));
+    }
 }

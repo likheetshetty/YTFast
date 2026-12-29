@@ -1717,6 +1717,12 @@ async fn more_shelves(shared: &Shared, route: Route, load: u64, from: Option<Con
     }
 }
 
+/// What is said while `browser`'s sign-in is read (a Mac may ask for a
+/// password meanwhile: `app::guide`).
+pub fn reading(browser: Browser) -> String {
+    format!("Reading your sign-in from {}...", browser.label())
+}
+
 async fn sign_in(shared: &Arc<Shared>, browser: Browser, number: u64, settling: Option<Settling>) {
     if shared.demo {
         let takes = std::env::var(opening::DEMO_OPENING)
@@ -1767,10 +1773,7 @@ async fn try_sign_in(
         Some(helpers) => helpers.clone(),
         None => newest_helpers(shared).await?,
     };
-    shared.send(Event::Progress(format!(
-        "Reading your sign-in from {}...",
-        browser.label()
-    )));
+    shared.send(Event::Progress(reading(browser)));
     let read = |helpers: &helpers::Helpers| {
         let yt_dlp = YtDlp::new(helpers, shared.folders.yt_dlp_cache.clone());
         async move {
@@ -3796,6 +3799,15 @@ mod tests {
         };
         assert!(join_refused(&refused).contains("already"));
         assert!(join_refused(&ApiError::Network("x".into())).contains("internet"));
+    }
+
+    /// An account without Premium has the same trouble with every song: the
+    /// queue stops there and says so, rather than run through.
+    #[test]
+    fn needing_premium_stops_the_queue() {
+        let failure = classify(PrepareError::NeedsPremium);
+        assert!(!failure.song_only);
+        assert!(failure.message.contains("needs YouTube Music Premium"));
     }
 
     /// On a Mac without Full Disk Access, a browser's data that cannot be

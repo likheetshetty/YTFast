@@ -91,20 +91,22 @@ small file it keeps beside it, `ytfast-portable.txt`.
    Anyway** next to the message about YTFast. Confirm with your password
    or Touch ID, then click **Open**. You do this once for each new copy you
    download: YTFast is not checked by Apple, because that needs a paid
-   Apple developer account.
-4. Choose your browser (YTFast shows the ones on your Mac; **Other
-   browsers** shows the rest) and click **Continue**.
-   - **Chrome, Edge or Brave:** your Mac asks whether to allow access to
-     "Chrome Safe Storage" (or the browser's own). Type your Mac password and
-     click **Always Allow**. This is how YTFast reads your YouTube sign-in.
-   - **Safari,** and any browser whose data your Mac keeps from YTFast:
-     YTFast says Full Disk Access is not given. This happens at first, and
-     again after each new copy downloaded from GitHub. Click **Open Full
-     Disk Access** under the message, turn on **YTFast** in the list that
-     opens (if it is not there, click **+** and choose it in
-     Applications), and let your Mac reopen it. (A copy that Claude builds
-     on your Mac should keep the permission from one build to the next;
-     that is not yet confirmed.)
+   Apple developer account. (The disk image has these steps in it too:
+   **If your Mac blocks YTFast**.)
+4. Choose your browser: its logo says what your Mac will want for it. Then
+   click **Continue**. (Not signed in to YouTube Music there yet? Click
+   **Open YouTube Music**, sign in, and click **I've signed in** in the small
+   window that waits beside it.)
+   - **Firefox:** nothing to allow.
+   - **Chrome, Edge or Brave:** your Mac asks for your password to use
+     "Chrome Safe Storage" (or the browser's own). Type it and click **Always
+     Allow**. A small YTFast window beside the question shows where to click.
+   - **Safari:** your Mac wants you to give YTFast Full Disk Access, which
+     opens all your files to it, so another browser is the better choice.
+     Click **Show me how**: System Settings opens, and the small window
+     beside it shows what to press. YTFast notices when it is done and signs
+     in by itself. If your Mac asks to quit and reopen YTFast, let it.
+     After a new copy downloaded from GitHub you may have to do it again.
 
 From version 0.6.4, YTFast updates itself on a Mac too, as long as it is
 in **Applications**: once a day it looks for a new version and downloads
@@ -413,6 +415,10 @@ YTFast says what happened in plain words. Common fixes:
 
 - **Sign-in fails**: open music.youtube.com in that browser, check you are
   signed in to the right account, quit the browser, and click **Try again**.
+- **"YTFast needs YouTube Music Premium, which this account doesn't
+  have"**: click the round button at the top right, then **Sign out**. In
+  your browser, switch music.youtube.com to your Premium account, then sign
+  in again in YTFast.
 - **A song says YouTube no longer accepts the saved sign-in**: YTFast could
   not read a fresh sign-in from your browser. Check you are still signed
   in to music.youtube.com there, wait a minute, and press play again. If

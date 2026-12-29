@@ -166,7 +166,12 @@ paths:
   audio that cannot be decoded (`PlayFailure::song_only`). Anything else
   (the sign-in, the network, YouTube slowing the account down, a download
   that broke off part way) leaves the queue where it is, as
-  `PlayState::Failed`, and Play tries again. `App::song_failed` also stops
+  `PlayState::Failed`, and Play tries again. So does an account without
+  Premium (`PrepareError::NeedsPremium`, from 1.32.0): YouTube refuses its
+  streams (HTTP 403), and YTFast shows no ads, so it asks for no song of
+  such an account and says why. `Session::lacks_premium` knows from the
+  flags in YouTube's replies, and one reply that says Premium settles it:
+  never stop the music of somebody who pays. `App::song_failed` also stops
   after `MAX_SKIPS` songs in a row, so a problem every song has can never
   run through the queue.
 - **yt-dlp's solver scripts are not YTFast's.** They come inside each

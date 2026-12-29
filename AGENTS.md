@@ -192,7 +192,8 @@ page inside the app, visible or hidden.
   Put platform code behind `cfg`.
 - YTFast's own code and documents are MIT (`LICENSE`), the owner's choice
   (15 December 2026). That does not cover YouTube Music's icons
-  (`crates/ytfast/assets/`: Google's, under no open licence) or anything
+  (`crates/ytfast/assets/`: Google's, under no open licence), the browsers'
+  logos there or anything
   else that is another's (THIRD-PARTY-NOTICES.txt). Code copied from
   another project keeps that project's credit, as before.
 - Spotifast and fastframe: MIT, credit when copying. ytmusicapi fixtures:
@@ -399,6 +400,8 @@ crates/ytfast/        the app: an egui window on fastframe
   src/app.rs          the app's state, and what every action does
   src/app/tune.rs     "Tune Radar": its clips, and what played before put
                       aside meanwhile (its drawing: views/tune.rs)
+  src/app/guide.rs    the small window that shows what to press in the Mac's
+                      questions and the browser (views/guide.rs)
   src/app/linked.rs   one Radar on the listener's computers, and Radar's
                       playlist for the phone (views/linked.rs, records.rs)
   src/app/sharing.rs  playlists made with other people (their drawing:
@@ -445,12 +448,13 @@ crates/ytfast/        the app: an egui window on fastframe
                       Apple Music Refine's)
   assets/             icons (YouTube Music's own, from its web page, for
                       the owner's use: not open; Radar's is YTFast's
-                      own), the Roboto and Noto Emoji fonts and those of
+                      own), the browsers' logos (their makers'), the Roboto and Noto Emoji fonts and those of
                       the lyrics stage's letters (OFL), and the app's
                       own mark
   build.rs            the icon and name in the Windows program
 crates/ytfast-window/ the curtain over a new window on Windows, so it is
-                      first seen whole: the one crate with an `unsafe` call
+                      first seen whole, and where System Settings' window is
+                      on a Mac: the one crate with `unsafe` calls
 crates/ytfast-check/  step 0: the guided check program
 crates/ytfast-release/ making a release: the signing key, the update
                       archive, checksums.txt and its signature
@@ -489,10 +493,10 @@ Paolino), as `audio.rs` does.
 
 ## Current state
 
-- The newest release is 1.31.0 (28 December 2026), for Windows and the Mac.
+- The newest release is 1.32.0 (29 December 2026), for Windows and the Mac.
   What each version changed, and what was tested, is in
   [docs/history.md](docs/history.md), newest first.
-- Not yet tested: 1.19.0 to 1.31.0 with the owner's account (real covers, the
+- Not yet tested: 1.19.0 to 1.32.0 with the owner's account (real covers, the
   lyrics stage and lyrics put in time by listening with real songs, a real
   music video, songs in the place of videos, playlists shared with other
   people) and on the Mac; a daily check

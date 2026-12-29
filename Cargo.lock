@@ -6507,7 +6507,7 @@ dependencies = [
 
 [[package]]
 name = "ytfast"
-version = "1.31.0"
+version = "1.32.0"
 dependencies = [
  "anyhow",
  "directories",
@@ -6546,7 +6546,7 @@ dependencies = [
 
 [[package]]
 name = "ytfast-check"
-version = "1.31.0"
+version = "1.32.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -6562,7 +6562,7 @@ dependencies = [
 
 [[package]]
 name = "ytfast-core"
-version = "1.31.0"
+version = "1.32.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -6592,7 +6592,7 @@ dependencies = [
 
 [[package]]
 name = "ytfast-release"
-version = "1.31.0"
+version = "1.32.0"
 dependencies = [
  "anyhow",
  "ring",
@@ -6603,8 +6603,10 @@ dependencies = [
 
 [[package]]
 name = "ytfast-window"
-version = "1.31.0"
+version = "1.32.0"
 dependencies = [
+ "objc2-core-foundation",
+ "objc2-core-graphics",
  "raw-window-handle",
  "windows-sys 0.61.2",
 ]

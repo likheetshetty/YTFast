@@ -54,7 +54,21 @@ paths:
   and the card, when it shows, says the three steps and what is done
   ("Firefox is on this computer", Open it, Get Firefox). Where any
   browser can be read (a Mac), the browsers found stand as tiles, the
-  rest behind "Other browsers". A failure shows in the same card, set
+  rest behind "Other browsers". Each has its logo and what the Mac wants for it
+  (`signin::asks`), and `signin::journey` shows what comes after Continue.
+- **The guide** (`app/guide.rs`, `views/guide.rs`, from 1.32.0; the owner: "it
+  guides me through on how to give it permission and makes a popup") is a
+  second window, above the others, for when YTFast's own is covered: beside
+  the Mac's password box (Chrome, Edge, Brave), beside System Settings (Safari's
+  Full Disk Access, which it watches for and then signs in), and over the
+  browser while somebody signs in there. Its pictures have the Mac's own
+  colours, where the blue button is often the wrong one: what to press is
+  ringed in red, never recoloured. macOS 27.3 lists no app that was not added by
+  hand and warns first (`Machine::warns`); an app's icon can no longer be
+  dragged into the list there, so the guide shows the +. A second window must
+  say the same `max_texture_side` as the first (`guide::OneSheet`), or egui
+  throws away the letters the first was laid out with.
+- The sign-in, still: a failure shows in the same card, set
   apart, with Try again (and a Mac's Open Full Disk Access). Which card it
   is comes from `App.machine` (`Machine`: the kind of computer and its
   browsers), never from `cfg!`, so each can be drawn anywhere. In a short

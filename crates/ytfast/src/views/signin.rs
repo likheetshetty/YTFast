@@ -23,6 +23,7 @@ use ytfast_core::ytdlp::Browser;
 
 use crate::app::{Action, App, Auth};
 use crate::theme::{self, Icon, PALETTE};
+use crate::views::guide::paint_browser;
 
 /// The card's width, and the space around what it holds.
 const CARD: f32 = 480.0;
@@ -31,7 +32,10 @@ const PADDING: f32 = 24.0;
 pub fn show(app: &App, ui: &mut egui::Ui) {
     match &app.auth {
         Auth::SignedIn { .. } => {}
-        Auth::Working { progress, .. } => loading(ui, progress),
+        Auth::Working { browser, progress } => {
+            let key = browser.safe_storage().filter(|_| !app.machine.only_firefox);
+            loading(ui, progress, key);
+        }
         Auth::Choosing { browser } => choosing(app, ui, *browser, None),
         Auth::Failed { browser, message } => choosing(app, ui, *browser, Some(message)),
     }
@@ -63,8 +67,10 @@ const CROSSING: f64 = 1.5;
 
 /// A sign-in under way: nothing to answer, so only the logo, the name, a
 /// line with a light moving along it, and what is being done, in the
-/// window's middle (a little above it, where the eye rests).
-fn loading(ui: &mut egui::Ui, progress: &str) {
+/// window's middle (a little above it, where the eye rests). Under it, what
+/// to answer a Mac that asks for the password to the browser's `key`: its
+/// question comes up over this screen.
+fn loading(ui: &mut egui::Ui, progress: &str, key: Option<&str>) {
     let room = ui.available_height();
     ui.add_space(((room - LOADING_HEIGHT) * 0.42).max(16.0));
     ui.vertical_centered(|ui| {
@@ -90,6 +96,14 @@ fn loading(ui: &mut egui::Ui, progress: &str) {
         let width = 420.0_f32.min(ui.available_width() - 32.0).max(0.0);
         ui.allocate_ui_with_layout(vec2(width, 20.0), Layout::top_down(Align::Center), |ui| {
             theme::label(ui, progress, theme::regular(14.0), PALETTE.secondary);
+            if let Some(key) = key {
+                ui.add_space(18.0);
+                let ask = format!(
+                    "If your Mac asks for your password to use \u{201c}{key}\u{201d}, type it and \
+                     click Always Allow."
+                );
+                words(ui, &ask, 14.0, PALETTE.text);
+            }
         });
     });
 }
@@ -193,19 +207,30 @@ fn failure_box(ui: &mut egui::Ui, message: &str) {
     ui.add_space(14.0);
 }
 
+/// A browser's logo and the card's title beside it.
+fn title(ui: &mut egui::Ui, browser: Browser, text: &str, under: &str) {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 14.0;
+        let (rect, _) = ui.allocate_exact_size(Vec2::splat(44.0), Sense::hover());
+        paint_browser(ui, browser, rect);
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 2.0;
+            theme::label(ui, text, theme::bold(20.0), PALETTE.text);
+            words(ui, under, 14.0, PALETTE.secondary);
+        });
+    });
+}
+
 /// Where only Firefox's sign-in can be read (Windows): nothing to choose,
 /// so the card says what to do, a step a line, and what is done already.
 fn firefox_card(app: &App, ui: &mut egui::Ui, failure: Option<&str>) {
-    theme::label(ui, "Sign in with Firefox", theme::bold(20.0), PALETTE.text);
-    ui.add_space(6.0);
-    words(
+    title(
         ui,
-        "YTFast uses the YouTube Music sign-in from your web browser. On Windows, only \
-         Firefox lets other programs read it.",
-        14.0,
-        PALETTE.secondary,
+        Browser::Firefox,
+        "Sign in with Firefox",
+        "The one browser on Windows that lets YTFast in.",
     );
-    ui.add_space(14.0);
+    ui.add_space(16.0);
     let found = app.machine.found.contains(&Browser::Firefox);
     if found {
         step(ui, 1, "Firefox is on this computer.", Done::Yes);
@@ -217,8 +242,8 @@ fn firefox_card(app: &App, ui: &mut egui::Ui, failure: Option<&str>) {
     } else {
         Done::No
     };
-    if step(ui, 2, "Sign in to music.youtube.com in Firefox.", open) {
-        app.act(Action::OpenInFirefox);
+    if step(ui, 2, "Sign in there, with your Premium account.", open) {
+        app.act(Action::OpenMusicIn(Browser::Firefox));
     }
     step(ui, 3, "Come back here.", Done::No);
     ui.add_space(14.0);
@@ -305,20 +330,23 @@ fn step(ui: &mut egui::Ui, number: u8, text: &str, done: Done) -> bool {
         );
         let at = egui::pos2(left, row.center().y - galley.size().y / 2.0);
         ui.painter().galley(at, galley, color);
+        // Painted, so said for screen readers.
+        ui.interact(row, ui.id().with(("step", number)), Sense::hover())
+            .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, text));
     });
     ui.advance_cursor_after_rect(row);
     pressed
 }
 
 /// Where any browser's sign-in can be read (a Mac): the browsers found on
-/// the computer as tiles, the others behind "Other browsers".
+/// the computer as tiles, the others behind "Other browsers", and what comes
+/// after Continue with the one chosen.
 fn browsers_card(app: &App, ui: &mut egui::Ui, chosen: Browser, failure: Option<&str>) {
-    theme::label(ui, "Sign in", theme::bold(20.0), PALETTE.text);
-    ui.add_space(6.0);
+    theme::label(ui, "Choose your browser", theme::bold(20.0), PALETTE.text);
+    ui.add_space(2.0);
     words(
         ui,
-        "YTFast uses the YouTube Music sign-in from your web browser. Choose the browser \
-         you use music.youtube.com in:",
+        "The one where you use YouTube Music with Premium.",
         14.0,
         PALETTE.secondary,
     );
@@ -343,36 +371,111 @@ fn browsers_card(app: &App, ui: &mut egui::Ui, chosen: Browser, failure: Option<
             }
         }
     }
-    if chosen == Browser::Safari && failure.is_none() {
-        ui.add_space(8.0);
-        words(
-            ui,
-            "For Safari's sign-in, your Mac asks you to give YTFast Full Disk Access.",
-            12.5,
-            PALETTE.dim,
-        );
-    }
-    ui.add_space(16.0);
+    ui.add_space(12.0);
     if let Some(message) = failure {
         failure_box(ui, message);
+    } else {
+        journey(ui, chosen);
+        ui.add_space(if ui.ctx().content_rect().height() < 700.0 {
+            4.0
+        } else {
+            18.0
+        });
     }
     // The permission's switch is one click away when that is what is wrong.
     let blocked = failure.is_some_and(|message| message.contains("Full Disk Access"));
     ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 8.0;
         if blocked && theme::pill_button(ui, "Open Full Disk Access", true).clicked() {
             app.act(Action::OpenFullDiskAccess);
         }
         let go = if failure.is_some() {
             "Try again"
+        } else if app.needs_full_disk(chosen) {
+            "Show me how"
         } else {
             "Continue"
         };
         if theme::pill_button(ui, go, !blocked).clicked() {
             app.act(Action::SignIn);
         }
+        if theme::pill_button(ui, "Open YouTube Music", false).clicked() {
+            app.act(Action::OpenMusicIn(chosen));
+        }
     });
-    ui.add_space(16.0);
+    ui.add_space(14.0);
     words(ui, PRIVACY, 12.5, PALETTE.dim);
+}
+
+/// A browser's name as people say it. Screen readers get the whole one.
+fn short(browser: Browser) -> &'static str {
+    match browser {
+        Browser::Chrome => "Chrome",
+        Browser::Edge => "Edge",
+        other => other.label(),
+    }
+}
+
+/// What a Mac wants before YTFast can read `browser`'s sign-in, in the few
+/// words a tile has.
+fn asks(browser: Browser) -> &'static str {
+    match browser {
+        Browser::Firefox => "Nothing to allow",
+        Browser::Safari => "Full Disk Access",
+        Browser::Chrome | Browser::Edge | Browser::Brave => "Your Mac password",
+    }
+}
+
+/// What comes after Continue, as pictures in a row: the browser, what the
+/// Mac asks (a question out of nowhere looks like something to refuse), and
+/// the music.
+fn journey(ui: &mut egui::Ui, browser: Browser) {
+    let ask = match browser {
+        Browser::Firefox => None,
+        Browser::Safari => Some((Icon::Settings, "Turn on YTFast in System Settings")),
+        _ => Some((Icon::Lock, "Your Mac asks: click Always Allow")),
+    };
+    let height = 82.0;
+    let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
+    let stops = if ask.is_some() { 3 } else { 2 };
+    let step = row.width() / stops as f32;
+    let place = |at: usize| egui::pos2(row.left() + step * (at as f32 + 0.5), row.top() + 20.0);
+    for at in 1..stops {
+        let (from, to) = (place(at - 1).x + 30.0, place(at).x - 30.0);
+        let y = row.top() + 20.0;
+        ui.painter()
+            .hline(from..=to, y, Stroke::new(1.5, PALETTE.divider));
+        let tip = Rect::from_center_size(egui::pos2(to, y), Vec2::splat(16.0));
+        theme::paint_icon(ui, Icon::Forward, tip, 16.0, PALETTE.dim);
+    }
+    let mut caption = |at: usize, text: &str| {
+        let area = Rect::from_min_size(
+            egui::pos2(place(at).x - step / 2.0 + 6.0, row.top() + 46.0),
+            vec2(step - 12.0, 34.0),
+        );
+        let words = egui::RichText::new(text)
+            .font(theme::regular(12.5))
+            .color(PALETTE.secondary);
+        ui.scope_builder(
+            egui::UiBuilder::new()
+                .max_rect(area)
+                .layout(Layout::top_down(Align::Center)),
+            |ui| ui.add(egui::Label::new(words).wrap().selectable(false)),
+        );
+    };
+    caption(0, short(browser));
+    if let Some((_, text)) = ask {
+        caption(1, text);
+    }
+    caption(stops - 1, "Your music");
+    let mark = |at: usize| Rect::from_center_size(place(at), Vec2::splat(38.0));
+    paint_browser(ui, browser, mark(0));
+    if let Some((icon, _)) = ask {
+        ui.painter()
+            .circle_filled(place(1), 19.0, PALETTE.surface_hover);
+        theme::paint_icon(ui, icon, mark(1), 22.0, PALETTE.text);
+    }
+    theme::paint_logo(ui, mark(stops - 1));
 }
 
 /// Words alone that can be pressed, for what few need.
@@ -401,10 +504,10 @@ fn quiet_button(ui: &mut egui::Ui, text: &str) -> egui::Response {
 /// The gap between two tiles, and how many stand in a row at most.
 const TILE_GAP: f32 = 8.0;
 const TILES_A_ROW: usize = 3;
-const TILE_HEIGHT: f32 = 84.0;
+const TILE_HEIGHT: f32 = 112.0;
 
 /// Browsers as tiles, three to a row, each as wide as its share of the
-/// card: the browser's first letter in a disc, and its name under it.
+/// card: the browser's logo, its name, and what the Mac asks for it.
 fn tiles(app: &App, ui: &mut egui::Ui, browsers: &[Browser], chosen: Browser) {
     let room = ui.available_width();
     for row in browsers.chunks(TILES_A_ROW) {
@@ -457,40 +560,19 @@ fn tile(app: &App, ui: &mut egui::Ui, rect: Rect, browser: Browser, selected: bo
             egui::StrokeKind::Inside,
         );
     }
-    // Its short name, and that name's first letter in a disc (a browser's
-    // own mark is its maker's). Screen readers get the whole name.
-    let short = match browser {
-        Browser::Chrome => "Chrome",
-        Browser::Edge => "Edge",
-        other => other.label(),
-    };
-    let disc = egui::pos2(rect.center().x, rect.top() + 32.0);
-    ui.painter().circle_filled(
-        disc,
-        16.0,
-        if selected {
-            PALETTE.text
-        } else {
-            PALETTE.surface_hover
-        },
+    let logo = Rect::from_center_size(
+        egui::pos2(rect.center().x, rect.top() + 34.0),
+        Vec2::splat(42.0),
     );
-    ui.painter().text(
-        disc,
-        Align2::CENTER_CENTER,
-        short.chars().next().unwrap_or(' '),
-        theme::bold(15.0),
-        if selected { PALETTE.ink } else { PALETTE.text },
-    );
-    let name = theme::fit(
-        ui,
-        short,
-        theme::medium(13.5),
-        PALETTE.text,
-        rect.width() - 12.0,
-        1,
-    );
-    let at = egui::pos2(rect.center().x - name.size().x / 2.0, rect.top() + 56.0);
-    ui.painter().galley(at, name, PALETTE.text);
+    paint_browser(ui, browser, logo);
+    for (text, font, color, top) in [
+        (short(browser), theme::medium(14.0), PALETTE.text, 62.0),
+        (asks(browser), theme::regular(12.0), PALETTE.secondary, 84.0),
+    ] {
+        let line = theme::fit(ui, text, font, color, rect.width() - 8.0, 1);
+        let at = egui::pos2(rect.center().x - line.size().x / 2.0, rect.top() + top);
+        ui.painter().galley(at, line, color);
+    }
     if response.clicked() {
         app.act(Action::ChooseBrowser(browser));
     }

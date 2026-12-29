@@ -37,6 +37,13 @@ Most of YTFast's icons are YouTube Music's own, copied from its web page
 owner's own use. They are Google's, Copyright Google LLC, and come under
 no open licence: they are not shared here for any other use.
 
+The browsers' logos on the sign-in screen (Google Chrome, Firefox, Safari,
+Microsoft Edge, Brave) are their makers' trademarks and come under no open
+licence. They stand there only to name those browsers; none of their makers
+has anything to do with YTFast. The files are from browser-logos
+(https://github.com/alrra/browser-logos), Copyright (c) Catalin Maris, whose
+own part is under the MIT licence (its text is in section 4).
+
 Radar's icon is YTFast's own. The icons that come through fastframe are
 Lucide's. Their licence:
 

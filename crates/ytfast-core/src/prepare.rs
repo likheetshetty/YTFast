@@ -71,6 +71,11 @@ pub enum PrepareError {
     /// YouTube no longer accepts the sign-in, and it could not be renewed.
     #[error("{0}")]
     SignIn(String),
+    /// The account has no YouTube Music Premium. YouTube refuses its songs'
+    /// streams (HTTP 403), and YTFast shows no ads, so it does not ask for
+    /// them.
+    #[error("YTFast needs YouTube Music Premium, which this account doesn't have.")]
+    NeedsPremium,
     #[error("YouTube offered no audio YtFast can play for this song")]
     NoPlayableAudio,
     #[error("{0}")]
@@ -100,6 +105,22 @@ struct Located {
     details_problem: Option<String>,
 }
 
+/// Does `work` (getting a song) only for an account with Premium. That it
+/// has none may be known before, or come with the work's own replies.
+async fn with_premium<T>(
+    session: &Session,
+    work: impl Future<Output = Result<T, PrepareError>>,
+) -> Result<T, PrepareError> {
+    if session.lacks_premium() {
+        return Err(PrepareError::NeedsPremium);
+    }
+    let result = work.await;
+    if session.lacks_premium() {
+        return Err(PrepareError::NeedsPremium);
+    }
+    result
+}
+
 impl Preparer {
     /// Prepares `video_id`: finds its audio and returns once the first part
     /// has arrived. `resolved` skips finding when yt-dlp already did.
@@ -108,6 +129,14 @@ impl Preparer {
     /// goes, which ends the copy's), it is read again and the song
     /// prepared once more, so the user is not asked to sign in again.
     pub async fn prepare(
+        &self,
+        video_id: &str,
+        resolved: Option<Resolved>,
+    ) -> Result<Prepared, PrepareError> {
+        with_premium(&self.session, self.prepare_signed_in(video_id, resolved)).await
+    }
+
+    async fn prepare_signed_in(
         &self,
         video_id: &str,
         resolved: Option<Resolved>,
@@ -286,9 +315,55 @@ impl Preparer {
         let Some(direct) = &self.direct else {
             return;
         };
+        if self.session.lacks_premium() {
+            return;
+        }
         match direct.find_ahead(video_id).await {
             Ok(found) => stream::touch(&self.download, &found.source).await,
             Err(e) => log::debug!("could not find a song ahead of time: {e}"),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::innertube::tests::{flagged, session};
+    use crate::ytcfg::WebConfig;
+
+    #[tokio::test]
+    async fn an_account_without_premium_is_not_asked_for_songs() {
+        let session = session(WebConfig::default());
+        let _ = session.noted(flagged("1", "False"), true);
+        let mut asked = false;
+        let result = with_premium(&session, async {
+            asked = true;
+            Ok(())
+        })
+        .await;
+        assert!(matches!(result, Err(PrepareError::NeedsPremium)));
+        assert!(!asked);
+    }
+
+    /// The first song may be asked for before any reply said so: its own
+    /// does, beside YouTube refusing the stream (403).
+    #[tokio::test]
+    async fn a_refusal_that_is_about_premium_says_so() {
+        let session = session(WebConfig::default());
+        let refused = || PrepareError::Download("YouTube refused the stream (403)".into());
+        let result = with_premium(&session, async { Err::<(), _>(refused()) }).await;
+        assert!(matches!(result, Err(PrepareError::Download(_))));
+        let result = with_premium(&session, async {
+            let _ = session.noted(flagged("1", "False"), true);
+            Err::<(), _>(refused())
+        })
+        .await;
+        let Err(error) = result else {
+            panic!("it played");
+        };
+        assert_eq!(
+            error.to_string(),
+            "YTFast needs YouTube Music Premium, which this account doesn't have."
+        );
     }
 }

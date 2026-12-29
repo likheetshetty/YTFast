@@ -109,6 +109,7 @@ jobs:
           hdiutil attach -nobrowse -noautoopen -mountpoint "$inside" "$blank"
           ditto "$app" "$inside/YTFast.app"
           ln -s /Applications "$inside/Applications"
+          cp docs/images/blocked-mac.png "$inside/If your Mac blocks YTFast.png"
           sync
           # The volume can be busy for a moment (Spotlight): try again.
           for try in 1 2 3; do
